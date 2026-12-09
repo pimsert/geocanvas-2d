@@ -1,0 +1,152 @@
+/* Custom styles complementing Tailwind CSS and JSXGraph */
+
+* {
+  box-sizing: border-box;
+}
+
+/* Hide horizontal scrollbar on toolbar while keeping scrollability */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Toolbar mode buttons */
+.tool-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.45rem 0.72rem;
+  border-radius: 0.65rem;
+  font-size: 0.8rem;
+  font-weight: 500;
+  color: #475569;
+  background-color: transparent;
+  border: 1px solid transparent;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+  cursor: pointer;
+}
+
+.tool-btn:hover {
+  background-color: #f1f5f9;
+  color: #0f172a;
+}
+
+.tool-btn.active {
+  background-color: #eef2ff;
+  color: #4338ca;
+  border-color: #c7d2fe;
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(79, 70, 229, 0.08);
+}
+
+/* Right utility icon buttons */
+.util-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  height: 2.1rem;
+  padding: 0 0.55rem;
+  border-radius: 0.6rem;
+  color: #64748b;
+  background-color: #f8fafc;
+  border: 1px solid #e2e8f0;
+  transition: all 0.15s ease;
+  cursor: pointer;
+}
+
+.util-btn:hover {
+  background-color: #f1f5f9;
+  color: #0f172a;
+}
+
+.util-btn.active {
+  background-color: #eef2ff;
+  color: #4f46e5;
+  border-color: #c7d2fe;
+}
+
+/* JSXGraph board styling overrides */
+#jxgbox {
+  border: none !important;
+  border-radius: 0 !important;
+  background-color: #ffffff;
+  touch-action: none;
+}
+
+#jxgbox.mode-move {
+  cursor: grab;
+}
+
+#jxgbox.mode-move:active {
+  cursor: grabbing;
+}
+
+#jxgbox.mode-draw {
+  cursor: crosshair;
+}
+
+.JXGtext {
+  font-family: "Noto Sans Thai", system-ui, sans-serif !important;
+}
+
+.axis-label {
+  font-family: "JetBrains Mono", monospace !important;
+  font-size: 11px !important;
+  color: #64748b !important;
+}
+
+/* Sidebar collapse state */
+#sidebar.collapsed {
+  width: 0 !important;
+  min-width: 0 !important;
+  border-left-width: 0 !important;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Object item card */
+.obj-card {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.6rem;
+  padding: 0.65rem 0.75rem;
+  border-radius: 0.75rem;
+  border: 1px solid #e2e8f0;
+  background-color: #ffffff;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
+}
+
+.obj-card:hover {
+  border-color: #cbd5e1;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04);
+}
+
+.obj-card.is-hidden {
+  opacity: 0.55;
+  background-color: #f8fafc;
+}
+
+/* Custom thin scrollbar for sidebar */
+#object-list::-webkit-scrollbar {
+  width: 6px;
+}
+
+#object-list::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+#object-list::-webkit-scrollbar-thumb {
+  background-color: #cbd5e1;
+  border-radius: 999px;
+}
+
+#object-list::-webkit-scrollbar-thumb:hover {
+  background-color: #94a3b8;
+}
