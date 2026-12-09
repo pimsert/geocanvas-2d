@@ -1,13 +1,24 @@
 import type { BoundingBox, GeometryDocument, ObjectId } from '../model/document';
+import type { EvaluatedObject, TransientOverride, Vec2 } from '../evaluation/evaluator';
+import type { ToolPreview } from '../../stores/runtimeStore';
 import type { ActiveTool, ThemeMode } from '../../stores/uiStore';
 
 export interface EngineCallbacks {
-  onCreateFreePoint: (x: number, y: number) => void;
+  onBoardClick: (world: Vec2, hitObjectId: ObjectId | null) => void;
   onSelectObject: (id: ObjectId | null) => void;
-  onDragMove: (id: ObjectId, coords: readonly [number, number]) => void;
-  onDragEnd: (id: ObjectId, from: readonly [number, number], to: readonly [number, number]) => void;
+  onHoverObject: (id: ObjectId | null) => void;
+  onDragMove: (id: ObjectId, coords: Vec2, override: TransientOverride) => void;
+  onDragEndFree: (id: ObjectId, from: Vec2, to: Vec2) => void;
+  onDragEndConstrained: (
+    id: ObjectId,
+    fromParam: number,
+    toParam: number,
+    fromEdge?: number,
+    toEdge?: number
+  ) => void;
   onDragCancel: (id: ObjectId) => void;
-  onPointerMove: (coords: readonly [number, number] | null) => void;
+  onPointerMove: (coords: Vec2 | null) => void;
+  onEvaluationsUpdated: (evals: Record<ObjectId, EvaluatedObject>) => void;
   onViewportChange: (bbox: BoundingBox, zoomPercent: number, axisScaleRatio: number) => void;
 }
 
@@ -17,6 +28,7 @@ export interface GeometryEngine {
   isMounted(): boolean;
   syncDocument(doc: GeometryDocument, selectedId: ObjectId | null): void;
   setActiveTool(tool: ActiveTool): void;
+  setPreview(preview: ToolPreview | null): void;
   setTheme(theme: ThemeMode): void;
   setAxesVisible(visible: boolean): void;
   setGridVisible(visible: boolean): void;
@@ -24,8 +36,9 @@ export interface GeometryEngine {
   zoomOut(): void;
   resetViewport(): void;
   resize(): void;
-  screenToWorld(clientX: number, clientY: number): readonly [number, number] | null;
-  worldToScreen(worldX: number, worldY: number): readonly [number, number] | null;
+  screenToWorld(clientX: number, clientY: number): Vec2 | null;
+  worldToScreen(worldX: number, worldY: number): Vec2 | null;
+  hitTestWorld(world: Vec2, isTouch?: boolean): ObjectId | null;
   getRuntimeId(docId: ObjectId): string | undefined;
   getDocumentId(runtimeId: string): ObjectId | undefined;
   getRegisteredCount(): number;

@@ -1,8 +1,23 @@
 import { create } from 'zustand';
 import type { Locale } from '../i18n/messages';
-import type { ObjectId } from '../geometry/model/document';
+import type { ObjectId, RegularPolygonOrientation } from '../geometry/model/document';
 
-export type ActiveTool = 'select' | 'point';
+export type ActiveTool =
+  | 'select'
+  | 'point'
+  | 'point_on_object'
+  | 'line'
+  | 'segment'
+  | 'ray'
+  | 'vector'
+  | 'circle_center_point'
+  | 'circle_center_radius'
+  | 'circle_three_points'
+  | 'triangle'
+  | 'polygon'
+  | 'regular_polygon'
+  | 'text';
+
 export type ThemeMode = 'light' | 'dark';
 
 export interface UIStoreState {
@@ -12,6 +27,19 @@ export interface UIStoreState {
   locale: Locale;
   explorerOpen: boolean;
   inspectorOpen: boolean;
+
+  // Tool parameters
+  circleRadiusInput: number;
+  regularSidesInput: number;
+  regularOrientationInput: RegularPolygonOrientation;
+  textInput: string;
+
+  // Contextual feedback & cascade delete confirmation
+  toolStepHintOverride: string | null;
+  canFinishPolygon: boolean;
+  hasInProgressStep: boolean;
+  invalidFeedback: string | null;
+  pendingDeleteId: ObjectId | null;
 
   setActiveTool: (tool: ActiveTool) => void;
   setSelectedId: (id: ObjectId | null) => void;
@@ -23,6 +51,19 @@ export interface UIStoreState {
   toggleExplorer: () => void;
   setInspectorOpen: (open: boolean) => void;
   toggleInspector: () => void;
+
+  setCircleRadiusInput: (r: number) => void;
+  setRegularSidesInput: (n: number) => void;
+  setRegularOrientationInput: (o: RegularPolygonOrientation) => void;
+  setTextInput: (text: string) => void;
+
+  setToolStepState: (state: {
+    hint: string | null;
+    canFinishPolygon: boolean;
+    hasInProgressStep: boolean;
+  }) => void;
+  setInvalidFeedback: (msg: string | null) => void;
+  setPendingDeleteId: (id: ObjectId | null) => void;
 }
 
 const isNarrowInitial = () =>
@@ -36,16 +77,42 @@ export const useUIStore = create<UIStoreState>((set) => ({
   explorerOpen: !isNarrowInitial(),
   inspectorOpen: !isNarrowInitial(),
 
-  setActiveTool: (activeTool) => set({ activeTool }),
+  circleRadiusInput: 3,
+  regularSidesInput: 5,
+  regularOrientationInput: 'ccw',
+  textInput: 'ข้อความ',
+
+  toolStepHintOverride: null,
+  canFinishPolygon: false,
+  hasInProgressStep: false,
+  invalidFeedback: null,
+  pendingDeleteId: null,
+
+  setActiveTool: (activeTool) =>
+    set({
+      activeTool,
+      toolStepHintOverride: null,
+      canFinishPolygon: false,
+      hasInProgressStep: false,
+      invalidFeedback: null,
+    }),
   setSelectedId: (selectedId) => set({ selectedId }),
   setTheme: (theme) => set({ theme }),
-  toggleTheme: () =>
-    set((s) => ({ theme: s.theme === 'light' ? 'dark' : 'light' })),
+  toggleTheme: () => set((s) => ({ theme: s.theme === 'light' ? 'dark' : 'light' })),
   setLocale: (locale) => set({ locale }),
-  toggleLocale: () =>
-    set((s) => ({ locale: s.locale === 'th' ? 'en' : 'th' })),
+  toggleLocale: () => set((s) => ({ locale: s.locale === 'th' ? 'en' : 'th' })),
   setExplorerOpen: (explorerOpen) => set({ explorerOpen }),
   toggleExplorer: () => set((s) => ({ explorerOpen: !s.explorerOpen })),
   setInspectorOpen: (inspectorOpen) => set({ inspectorOpen }),
   toggleInspector: () => set((s) => ({ inspectorOpen: !s.inspectorOpen })),
+
+  setCircleRadiusInput: (circleRadiusInput) => set({ circleRadiusInput }),
+  setRegularSidesInput: (regularSidesInput) => set({ regularSidesInput }),
+  setRegularOrientationInput: (regularOrientationInput) => set({ regularOrientationInput }),
+  setTextInput: (textInput) => set({ textInput }),
+
+  setToolStepState: ({ hint, canFinishPolygon, hasInProgressStep }) =>
+    set({ toolStepHintOverride: hint, canFinishPolygon, hasInProgressStep }),
+  setInvalidFeedback: (invalidFeedback) => set({ invalidFeedback }),
+  setPendingDeleteId: (pendingDeleteId) => set({ pendingDeleteId }),
 }));

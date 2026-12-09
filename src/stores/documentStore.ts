@@ -1,24 +1,31 @@
 import { create } from 'zustand';
 import {
-  CreatePointCommand,
-  DeletePointCommand,
+  CascadeDeleteCommand,
+  CreateObjectsCommand,
+  MoveConstrainedPointCommand,
   MovePointCommand,
-  UpdatePointPropsCommand,
+  UpdateObjectCommand,
   type GeometryCommand,
   type PointStylePatch,
 } from '../commands/commandSystem';
 import {
+  getDependencyGraph,
+  validateDocumentGraph,
+} from '../geometry/dependencies/dependencyGraph';
+import {
   DEFAULT_BOUNDING_BOX,
   DEFAULT_POINT_STYLE,
+  GeoObjectDefinitionSchema,
   createEmptyDocument,
   generateNextPointName,
   generateObjectId,
   type BoundingBox,
   type FreePointObject,
+  type GeoObjectDefinition,
   type GeometryDocument,
   type ObjectId,
 } from '../geometry/model/document';
-import { distance2D, epsLen } from '../geometry/validation/tolerances';
+import { EPS_ABS, distance2D, epsLen } from '../geometry/validation/tolerances';
 
 export interface DocumentStoreState {
   document: GeometryDocument;
@@ -26,17 +33,32 @@ export interface DocumentStoreState {
   redoStack: GeometryCommand[];
 
   createFreePoint: (x: number, y: number, name?: string) => FreePointObject;
+  commitBatchCreate: (items: readonly GeoObjectDefinition[], description?: string) => boolean;
   commitMovePoint: (
     id: ObjectId,
     from: readonly [number, number],
     to: readonly [number, number]
   ) => boolean;
+  commitMoveConstrainedPoint: (
+    id: ObjectId,
+    fromParam: number,
+    toParam: number,
+    fromEdge?: number,
+    toEdge?: number
+  ) => boolean;
+  updateObject: (
+    id: ObjectId,
+    updater: (current: GeoObjectDefinition) => GeoObjectDefinition
+  ) => boolean;
   renameObject: (id: ObjectId, nextName: string) => boolean;
   setObjectVisibility: (id: ObjectId, visible: boolean) => void;
+  setObjectLocked: (id: ObjectId, locked: boolean) => void;
   updatePointStyle: (id: ObjectId, patch: PointStylePatch) => void;
-  deleteObject: (id: ObjectId) => void;
+  getCascadeDeleteIds: (id: ObjectId) => ObjectId[];
+  deleteObject: (id: ObjectId) => ObjectId[];
   setAxesVisible: (showAxes: boolean) => void;
   setGridVisible: (showGrid: boolean) => void;
+  setSnapToGrid: (snapToGrid: boolean) => void;
   setViewportBoundingBox: (bbox: BoundingBox) => void;
   resetViewportState: () => void;
   resetDocument: (locale?: 'th' | 'en') => void;
@@ -68,7 +90,7 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => ({
       style: { ...DEFAULT_POINT_STYLE },
     };
 
-    const cmd = new CreatePointCommand(point);
+    const cmd = new CreateObjectsCommand([point], `Create point ${name}`);
     set({
       document: cmd.apply(document),
       undoStack: [...undoStack, cmd],
@@ -77,10 +99,38 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => ({
     return point;
   },
 
+  commitBatchCreate: (items, description) => {
+    if (items.length === 0) return false;
+    const { document, undoStack } = get();
+
+    // Validate every item against Zod schema
+    for (const item of items) {
+      const parsed = GeoObjectDefinitionSchema.safeParse(item);
+      if (!parsed.success) return false;
+    }
+
+    const cmd = new CreateObjectsCommand(items, description);
+    const candidate = cmd.apply(document);
+    const validation = validateDocumentGraph(candidate);
+    if (!validation.valid) {
+      return false;
+    }
+
+    set({
+      document: candidate,
+      undoStack: [...undoStack, cmd],
+      redoStack: [],
+    });
+    return true;
+  },
+
   commitMovePoint: (id, from, to) => {
     const { document, undoStack } = get();
     const existing = document.objects[id];
-    if (!existing) return false;
+    if (!existing || (existing.kind !== 'free_point' && existing.kind !== 'text_annotation')) {
+      return false;
+    }
+    if (existing.locked) return false;
 
     const scale = Math.max(
       Math.abs(from[0]),
@@ -89,7 +139,6 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => ({
       Math.abs(to[1]),
       1
     );
-    // No-op drag guard: do not push an undo entry if displacement is within length tolerance
     if (distance2D(from[0], from[1], to[0], to[1]) <= epsLen(scale)) {
       return false;
     }
@@ -103,18 +152,17 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => ({
     return true;
   },
 
-  renameObject: (id, nextName) => {
-    const trimmed = nextName.trim();
-    if (!trimmed) return false;
+  commitMoveConstrainedPoint: (id, fromParam, toParam, fromEdge, toEdge) => {
     const { document, undoStack } = get();
     const existing = document.objects[id];
-    if (!existing || existing.name === trimmed) return false;
+    if (!existing || existing.kind !== 'point_on_object' || existing.locked) {
+      return false;
+    }
+    if (Math.abs(toParam - fromParam) <= EPS_ABS && fromEdge === toEdge) {
+      return false;
+    }
 
-    const cmd = new UpdatePointPropsCommand(
-      id,
-      { name: existing.name, visible: existing.visible, style: existing.style },
-      { name: trimmed, visible: existing.visible, style: existing.style }
-    );
+    const cmd = new MoveConstrainedPointCommand(id, fromParam, toParam, fromEdge, toEdge);
     set({
       document: cmd.apply(document),
       undoStack: [...undoStack, cmd],
@@ -123,51 +171,83 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => ({
     return true;
   },
 
-  setObjectVisibility: (id, visible) => {
+  updateObject: (id, updater) => {
     const { document, undoStack } = get();
     const existing = document.objects[id];
-    if (!existing || existing.visible === visible) return;
+    if (!existing) return false;
 
-    const cmd = new UpdatePointPropsCommand(
-      id,
-      { name: existing.name, visible: existing.visible, style: existing.style },
-      { name: existing.name, visible, style: existing.style }
-    );
+    const next = updater(structuredClone(existing));
+    const parsed = GeoObjectDefinitionSchema.safeParse(next);
+    if (!parsed.success) return false;
+
+    const cmd = new UpdateObjectCommand(existing, parsed.data);
+    const candidate = cmd.apply(document);
+    if (!validateDocumentGraph(candidate).valid) return false;
+
     set({
-      document: cmd.apply(document),
+      document: candidate,
       undoStack: [...undoStack, cmd],
       redoStack: [],
     });
+    return true;
+  },
+
+  renameObject: (id, nextName) => {
+    const trimmed = nextName.trim();
+    if (!trimmed) return false;
+    const existing = get().document.objects[id];
+    if (!existing || existing.name === trimmed) return false;
+    return get().updateObject(id, (obj) => ({ ...obj, name: trimmed }));
+  },
+
+  setObjectVisibility: (id, visible) => {
+    const existing = get().document.objects[id];
+    if (!existing || existing.visible === visible) return;
+    get().updateObject(id, (obj) => ({ ...obj, visible }));
+  },
+
+  setObjectLocked: (id, locked) => {
+    const existing = get().document.objects[id];
+    if (!existing || existing.locked === locked) return;
+    get().updateObject(id, (obj) => ({ ...obj, locked }));
   },
 
   updatePointStyle: (id, patch) => {
-    const { document, undoStack } = get();
-    const existing = document.objects[id];
+    const existing = get().document.objects[id];
     if (!existing) return;
-    const nextStyle = { ...existing.style, ...patch };
-    const cmd = new UpdatePointPropsCommand(
-      id,
-      { name: existing.name, visible: existing.visible, style: existing.style },
-      { name: existing.name, visible: existing.visible, style: nextStyle }
-    );
-    set({
-      document: cmd.apply(document),
-      undoStack: [...undoStack, cmd],
-      redoStack: [],
-    });
+    get().updateObject(id, (obj) => ({
+      ...obj,
+      style: { ...obj.style, ...patch },
+    }));
+  },
+
+  getCascadeDeleteIds: (id) => {
+    const doc = get().document;
+    if (!doc.objects[id]) return [];
+    return getDependencyGraph(doc).getCascadeDeleteSet([id]);
   },
 
   deleteObject: (id) => {
     const { document, undoStack } = get();
-    const existing = document.objects[id];
-    if (!existing) return;
-    const idx = document.constructionOrder.indexOf(id);
-    const cmd = new DeletePointCommand(existing, idx === -1 ? 0 : idx);
+    if (!document.objects[id]) return [];
+    const cascadeIds = getDependencyGraph(document).getCascadeDeleteSet([id]);
+    const snapshots = cascadeIds
+      .map((cid) => {
+        const def = document.objects[cid];
+        if (!def) return null;
+        const orderIndex = document.constructionOrder.indexOf(cid);
+        return { def, orderIndex: orderIndex === -1 ? 0 : orderIndex };
+      })
+      .filter((s): s is { def: GeoObjectDefinition; orderIndex: number } => s !== null);
+
+    if (snapshots.length === 0) return [];
+    const cmd = new CascadeDeleteCommand(snapshots);
     set({
       document: cmd.apply(document),
       undoStack: [...undoStack, cmd],
       redoStack: [],
     });
+    return cascadeIds;
   },
 
   setAxesVisible: (showAxes) => {
@@ -184,6 +264,15 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => ({
       document: {
         ...state.document,
         viewport: { ...state.document.viewport, showGrid },
+      },
+    }));
+  },
+
+  setSnapToGrid: (snapToGrid) => {
+    set((state) => ({
+      document: {
+        ...state.document,
+        viewport: { ...state.document.viewport, snapToGrid },
       },
     }));
   },
@@ -215,6 +304,10 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => ({
   },
 
   loadDocument: (doc) => {
+    const validation = validateDocumentGraph(doc);
+    if (!validation.valid) {
+      throw new Error(`Invalid GeometryDocument graph: ${validation.errors[0]?.detail ?? 'unknown'}`);
+    }
     set({
       document: structuredClone(doc),
       undoStack: [],

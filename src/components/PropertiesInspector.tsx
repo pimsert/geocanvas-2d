@@ -1,25 +1,41 @@
-import { Eye, EyeOff, Trash2 } from 'lucide-react';
-import { POINT_COLOR_PALETTE } from '../geometry/model/document';
+import { Eye, EyeOff, Lock, Trash2, Unlock } from 'lucide-react';
+import {
+  COLOR_PALETTE,
+  MAX_REGULAR_SIDES,
+  MIN_REGULAR_SIDES,
+  isCircleKind,
+  isLinearKind,
+  isPointKind,
+  isPolygonKind,
+} from '../geometry/model/document';
 import { MESSAGES } from '../i18n/messages';
 import { useDocumentStore } from '../stores/documentStore';
 import { useRuntimeStore } from '../stores/runtimeStore';
 import { useUIStore } from '../stores/uiStore';
+import { formatEvaluatedSummary } from './ObjectExplorer';
 
 export function PropertiesInspector() {
   const locale = useUIStore((s) => s.locale);
   const selectedId = useUIStore((s) => s.selectedId);
   const setSelectedId = useUIStore((s) => s.setSelectedId);
+  const setPendingDeleteId = useUIStore((s) => s.setPendingDeleteId);
 
   const selectedObj = useDocumentStore((s) =>
     selectedId ? s.document.objects[selectedId] ?? null : null
   );
   const renameObject = useDocumentStore((s) => s.renameObject);
   const setObjectVisibility = useDocumentStore((s) => s.setObjectVisibility);
+  const setObjectLocked = useDocumentStore((s) => s.setObjectLocked);
   const updatePointStyle = useDocumentStore((s) => s.updatePointStyle);
+  const updateObject = useDocumentStore((s) => s.updateObject);
+  const getCascadeDeleteIds = useDocumentStore((s) => s.getCascadeDeleteIds);
   const deleteObject = useDocumentStore((s) => s.deleteObject);
 
   const liveCoords = useRuntimeStore((s) =>
     selectedId ? s.transientCoords[selectedId] : undefined
+  );
+  const evaluation = useRuntimeStore((s) =>
+    selectedId ? s.evaluations[selectedId] : undefined
   );
 
   const t = MESSAGES[locale];
@@ -33,6 +49,24 @@ export function PropertiesInspector() {
       inputEl.value = selectedObj.name;
     }
   };
+
+  const handleRequestDelete = () => {
+    if (!selectedObj) return;
+    const affected = getCascadeDeleteIds(selectedObj.id);
+    if (affected.length > 1) {
+      setPendingDeleteId(selectedObj.id);
+    } else {
+      const id = selectedObj.id;
+      setSelectedId(null);
+      deleteObject(id);
+    }
+  };
+
+  const isPt = selectedObj ? isPointKind(selectedObj.kind) : false;
+  const isLin = selectedObj ? isLinearKind(selectedObj.kind) : false;
+  const isCir = selectedObj ? isCircleKind(selectedObj.kind) : false;
+  const isPoly = selectedObj ? isPolygonKind(selectedObj.kind) : false;
+  const isTxt = selectedObj?.kind === 'text_annotation';
 
   return (
     <aside
@@ -51,7 +85,7 @@ export function PropertiesInspector() {
           {t.inspector.empty}
         </div>
       ) : (
-        <div className="flex-1 overflow-y-auto p-3.5 space-y-4">
+        <div className="flex-1 overflow-y-auto p-3.5 space-y-3.5">
           {/* Stable ID */}
           <div>
             <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
@@ -79,7 +113,7 @@ export function PropertiesInspector() {
               data-testid="inspector-name-input"
               type="text"
               defaultValue={selectedObj.name}
-              maxLength={32}
+              maxLength={48}
               onBlur={(e) => commitRename(e.currentTarget.value, e.currentTarget)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter') {
@@ -90,35 +124,155 @@ export function PropertiesInspector() {
             />
           </div>
 
-          {/* Live Coordinates */}
+          {/* Live Coordinates / Mathematical Value */}
           <div>
             <span className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
-              {t.inspector.coordinates}
+              {isPt ? t.inspector.coordinates : t.inspector.measurement}
             </span>
             <div
               data-testid="inspector-coords"
               className="text-xs font-mono-math px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200"
             >
-              ({(liveCoords ? liveCoords[0] : selectedObj.x).toFixed(3)},{' '}
-              {(liveCoords ? liveCoords[1] : selectedObj.y).toFixed(3)})
+              {isPt && (liveCoords || (evaluation && 'x' in evaluation && evaluation.x !== undefined))
+                ? `(${(liveCoords ? liveCoords[0] : (evaluation as { x: number }).x).toFixed(3)}, ${(liveCoords ? liveCoords[1] : (evaluation as { y: number }).y).toFixed(3)})`
+                : formatEvaluatedSummary(selectedObj, evaluation, liveCoords)}
             </div>
           </div>
 
-          {/* Color Swatches */}
+          {/* Type-specific parameters: Fixed Radius */}
+          {selectedObj.kind === 'circle_center_radius' && (
+            <div>
+              <label
+                htmlFor="inspector-radius-input"
+                className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1"
+              >
+                {t.inspector.radius}
+              </label>
+              <input
+                id="inspector-radius-input"
+                data-testid="inspector-radius-input"
+                type="number"
+                min={0.1}
+                max={10000}
+                step={0.5}
+                value={selectedObj.radius}
+                onChange={(e) => {
+                  const val = Number(e.target.value);
+                  if (Number.isFinite(val) && val > 0) {
+                    updateObject(selectedObj.id, (obj) =>
+                      obj.kind === 'circle_center_radius' ? { ...obj, radius: val } : obj
+                    );
+                  }
+                }}
+                className="w-full px-2.5 py-1.5 text-xs font-mono-math rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+              />
+            </div>
+          )}
+
+          {/* Type-specific parameters: Regular Polygon sides & orientation */}
+          {selectedObj.kind === 'regular_polygon' && (
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label
+                  htmlFor="inspector-sides-input"
+                  className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1"
+                >
+                  {t.inspector.sides}
+                </label>
+                <input
+                  id="inspector-sides-input"
+                  data-testid="inspector-sides-input"
+                  type="number"
+                  min={MIN_REGULAR_SIDES}
+                  max={MAX_REGULAR_SIDES}
+                  value={selectedObj.sides}
+                  onChange={(e) => {
+                    const n = Math.round(Number(e.target.value));
+                    if (n >= MIN_REGULAR_SIDES && n <= MAX_REGULAR_SIDES) {
+                      updateObject(selectedObj.id, (obj) =>
+                        obj.kind === 'regular_polygon' ? { ...obj, sides: n } : obj
+                      );
+                    }
+                  }}
+                  className="w-full px-2 py-1 text-xs font-mono-math rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+                />
+              </div>
+              <div>
+                <span className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
+                  {t.inspector.orientation}
+                </span>
+                <button
+                  type="button"
+                  data-testid="inspector-orient-toggle"
+                  onClick={() =>
+                    updateObject(selectedObj.id, (obj) =>
+                      obj.kind === 'regular_polygon'
+                        ? { ...obj, orientation: obj.orientation === 'ccw' ? 'cw' : 'ccw' }
+                        : obj
+                    )
+                  }
+                  className="w-full px-2 py-1 text-xs font-medium rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 cursor-pointer"
+                >
+                  {selectedObj.orientation.toUpperCase()}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Type-specific parameters: Text Annotation */}
+          {isTxt && (
+            <div>
+              <label
+                htmlFor="inspector-text-input"
+                className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1"
+              >
+                {t.inspector.textContent}
+              </label>
+              <textarea
+                key={`${selectedObj.id}:${selectedObj.text}`}
+                id="inspector-text-input"
+                data-testid="inspector-text-input"
+                rows={2}
+                maxLength={500}
+                defaultValue={selectedObj.text}
+                onBlur={(e) => {
+                  const next = e.currentTarget.value.trim();
+                  if (next && next !== selectedObj.text) {
+                    updateObject(selectedObj.id, (obj) =>
+                      obj.kind === 'text_annotation' ? { ...obj, text: next } : obj
+                    );
+                  }
+                }}
+                className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+              />
+            </div>
+          )}
+
+          {/* Primary Color Swatches */}
           <div>
             <span className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1.5">
               {t.inspector.color}
             </span>
             <div className="flex items-center gap-2 flex-wrap">
-              {POINT_COLOR_PALETTE.map((hex) => {
-                const active = selectedObj.style.fillColor === hex;
+              {COLOR_PALETTE.map((hex) => {
+                const currentHex = isPt ? selectedObj.style.fillColor : selectedObj.style.strokeColor;
+                const active = currentHex === hex;
                 return (
                   <button
                     key={hex}
                     type="button"
                     aria-label={`Color ${hex}`}
                     data-testid={`inspector-color-${hex}`}
-                    onClick={() => updatePointStyle(selectedObj.id, { fillColor: hex })}
+                    onClick={() =>
+                      updatePointStyle(
+                        selectedObj.id,
+                        isPt
+                          ? { fillColor: hex }
+                          : isCir || isPoly
+                            ? { strokeColor: hex, fillColor: hex }
+                            : { strokeColor: hex }
+                      )
+                    }
                     className={`w-6 h-6 rounded-full border-2 transition cursor-pointer ${
                       active
                         ? 'border-slate-900 dark:border-white scale-110'
@@ -131,32 +285,157 @@ export function PropertiesInspector() {
             </div>
           </div>
 
-          {/* Point Size */}
-          <div>
-            <div className="flex items-center justify-between mb-1">
-              <label
-                htmlFor="inspector-size-range"
-                className="text-[11px] font-semibold text-slate-500 dark:text-slate-400"
-              >
-                {t.inspector.size}
-              </label>
-              <span className="text-[11px] font-mono-math text-slate-500 dark:text-slate-400">
-                {selectedObj.style.pointSize.toFixed(1)}
-              </span>
+          {/* Point Size (Points only) */}
+          {isPt && (
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <label
+                  htmlFor="inspector-size-range"
+                  className="text-[11px] font-semibold text-slate-500 dark:text-slate-400"
+                >
+                  {t.inspector.size}
+                </label>
+                <span className="text-[11px] font-mono-math text-slate-500 dark:text-slate-400">
+                  {selectedObj.style.pointSize.toFixed(1)}
+                </span>
+              </div>
+              <input
+                id="inspector-size-range"
+                data-testid="inspector-size-range"
+                type="range"
+                min={2.5}
+                max={9}
+                step={0.5}
+                value={selectedObj.style.pointSize}
+                onChange={(e) =>
+                  updatePointStyle(selectedObj.id, { pointSize: Number(e.target.value) })
+                }
+                className="w-full accent-indigo-600 cursor-pointer"
+              />
             </div>
-            <input
-              id="inspector-size-range"
-              data-testid="inspector-size-range"
-              type="range"
-              min={2.5}
-              max={9}
-              step={0.5}
-              value={selectedObj.style.pointSize}
-              onChange={(e) =>
-                updatePointStyle(selectedObj.id, { pointSize: Number(e.target.value) })
-              }
-              className="w-full accent-indigo-600 cursor-pointer"
-            />
+          )}
+
+          {/* Stroke Width & Line Style (Linear, Circle, Polygon) */}
+          {(isLin || isCir || isPoly) && (
+            <>
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label
+                    htmlFor="inspector-stroke-range"
+                    className="text-[11px] font-semibold text-slate-500 dark:text-slate-400"
+                  >
+                    {t.inspector.strokeWidth}
+                  </label>
+                  <span className="text-[11px] font-mono-math text-slate-500 dark:text-slate-400">
+                    {selectedObj.style.strokeWidth.toFixed(1)}
+                  </span>
+                </div>
+                <input
+                  id="inspector-stroke-range"
+                  data-testid="inspector-stroke-range"
+                  type="range"
+                  min={1}
+                  max={6}
+                  step={0.5}
+                  value={selectedObj.style.strokeWidth}
+                  onChange={(e) =>
+                    updatePointStyle(selectedObj.id, { strokeWidth: Number(e.target.value) })
+                  }
+                  className="w-full accent-indigo-600 cursor-pointer"
+                />
+              </div>
+
+              <div>
+                <span className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
+                  {t.inspector.lineStyle}
+                </span>
+                <div className="grid grid-cols-2 gap-1">
+                  {([0, 1, 2, 3] as const).map((d) => {
+                    const labels = [
+                      t.inspector.solid,
+                      t.inspector.dotted,
+                      t.inspector.dashed,
+                      t.inspector.dashDot,
+                    ];
+                    return (
+                      <button
+                        key={d}
+                        type="button"
+                        data-testid={`inspector-dash-${d}`}
+                        onClick={() => updatePointStyle(selectedObj.id, { dash: d })}
+                        className={`px-2 py-1 text-[11px] rounded border cursor-pointer ${
+                          selectedObj.style.dash === d
+                            ? 'bg-indigo-600 text-white border-indigo-600'
+                            : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700'
+                        }`}
+                      >
+                        {labels[d]}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </>
+          )}
+
+          {/* Fill Opacity (Circle, Polygon) */}
+          {(isCir || isPoly) && (
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <label
+                  htmlFor="inspector-opacity-range"
+                  className="text-[11px] font-semibold text-slate-500 dark:text-slate-400"
+                >
+                  {t.inspector.fillOpacity}
+                </label>
+                <span className="text-[11px] font-mono-math text-slate-500 dark:text-slate-400">
+                  {Math.round(selectedObj.style.fillOpacity * 100)}%
+                </span>
+              </div>
+              <input
+                id="inspector-opacity-range"
+                data-testid="inspector-opacity-range"
+                type="range"
+                min={0}
+                max={0.8}
+                step={0.05}
+                value={selectedObj.style.fillOpacity}
+                onChange={(e) =>
+                  updatePointStyle(selectedObj.id, { fillOpacity: Number(e.target.value) })
+                }
+                className="w-full accent-indigo-600 cursor-pointer"
+              />
+            </div>
+          )}
+
+          {/* Label visibility & Lock toggles */}
+          <div className="flex items-center justify-between gap-2 pt-1">
+            {!isTxt && (
+              <label className="inline-flex items-center gap-1.5 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  data-testid="inspector-label-visible"
+                  checked={selectedObj.style.labelVisible}
+                  onChange={(e) =>
+                    updatePointStyle(selectedObj.id, { labelVisible: e.target.checked })
+                  }
+                  className="accent-indigo-600"
+                />
+                <span>{t.inspector.labelVisible}</span>
+              </label>
+            )}
+
+            {isPt && (
+              <button
+                type="button"
+                data-testid="inspector-lock-toggle"
+                onClick={() => setObjectLocked(selectedObj.id, !selectedObj.locked)}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 cursor-pointer"
+              >
+                {selectedObj.locked ? <Lock className="w-3 h-3" /> : <Unlock className="w-3 h-3" />}
+                <span>{t.inspector.locked}</span>
+              </button>
+            )}
           </div>
 
           {/* Visibility & Delete */}
@@ -173,11 +452,7 @@ export function PropertiesInspector() {
 
             <button
               type="button"
-              onClick={() => {
-                const id = selectedObj.id;
-                setSelectedId(null);
-                deleteObject(id);
-              }}
+              onClick={handleRequestDelete}
               data-testid="inspector-delete"
               className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium border border-rose-200 dark:border-rose-900 bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400 hover:bg-rose-100 dark:hover:bg-rose-950 cursor-pointer"
             >

@@ -1,4 +1,10 @@
-import type { FreePointObject, GeometryDocument, ObjectId, PointStyle } from '../geometry/model/document';
+import type {
+  FreePointObject,
+  GeoObjectDefinition,
+  GeoStyle,
+  GeometryDocument,
+  ObjectId,
+} from '../geometry/model/document';
 
 export interface GeometryCommand {
   readonly type: string;
@@ -17,37 +23,54 @@ function touch(doc: GeometryDocument): GeometryDocument {
   };
 }
 
-export class CreatePointCommand implements GeometryCommand {
-  readonly type = 'CREATE_POINT';
+/**
+ * Atomic creation of one or more objects (e.g. auto-created parent points + derived line/polygon)
+ * as a single undoable transaction.
+ */
+export class CreateObjectsCommand implements GeometryCommand {
+  readonly type = 'CREATE_OBJECTS';
   readonly description: string;
-  private readonly point: FreePointObject;
+  private readonly items: GeoObjectDefinition[];
 
-  constructor(point: FreePointObject) {
-    this.point = structuredClone(point);
-    this.description = `Create point ${point.name}`;
+  constructor(items: readonly GeoObjectDefinition[], description?: string) {
+    this.items = items.map((item) => structuredClone(item));
+    const last = items[items.length - 1];
+    this.description = description ?? `Create ${last?.name ?? 'objects'}`;
   }
 
   apply(doc: GeometryDocument): GeometryDocument {
+    const nextObjects = { ...doc.objects };
+    const nextOrder = [...doc.constructionOrder];
+    for (const item of this.items) {
+      nextObjects[item.id] = structuredClone(item);
+      if (!nextOrder.includes(item.id)) {
+        nextOrder.push(item.id);
+      }
+    }
     return touch({
       ...doc,
-      objects: {
-        ...doc.objects,
-        [this.point.id]: structuredClone(this.point),
-      },
-      constructionOrder: doc.constructionOrder.includes(this.point.id)
-        ? doc.constructionOrder
-        : [...doc.constructionOrder, this.point.id],
+      objects: nextObjects,
+      constructionOrder: nextOrder,
     });
   }
 
   revert(doc: GeometryDocument): GeometryDocument {
-    const rest = { ...doc.objects };
-    delete rest[this.point.id];
+    const removeIds = new Set(this.items.map((i) => i.id));
+    const nextObjects = { ...doc.objects };
+    for (const id of removeIds) {
+      delete nextObjects[id];
+    }
     return touch({
       ...doc,
-      objects: rest,
-      constructionOrder: doc.constructionOrder.filter((id) => id !== this.point.id),
+      objects: nextObjects,
+      constructionOrder: doc.constructionOrder.filter((id) => !removeIds.has(id)),
     });
+  }
+}
+
+export class CreatePointCommand extends CreateObjectsCommand {
+  constructor(point: FreePointObject) {
+    super([point], `Create point ${point.name}`);
   }
 }
 
@@ -66,12 +89,14 @@ export class MovePointCommand implements GeometryCommand {
     this.id = id;
     this.from = [from[0], from[1]];
     this.to = [to[0], to[1]];
-    this.description = `Move point ${id}`;
+    this.description = `Move ${id}`;
   }
 
   apply(doc: GeometryDocument): GeometryDocument {
     const existing = doc.objects[this.id];
-    if (!existing) return doc;
+    if (!existing || (existing.kind !== 'free_point' && existing.kind !== 'text_annotation')) {
+      return doc;
+    }
     return touch({
       ...doc,
       objects: {
@@ -87,7 +112,9 @@ export class MovePointCommand implements GeometryCommand {
 
   revert(doc: GeometryDocument): GeometryDocument {
     const existing = doc.objects[this.id];
-    if (!existing) return doc;
+    if (!existing || (existing.kind !== 'free_point' && existing.kind !== 'text_annotation')) {
+      return doc;
+    }
     return touch({
       ...doc,
       objects: {
@@ -102,36 +129,41 @@ export class MovePointCommand implements GeometryCommand {
   }
 }
 
-export class UpdatePointPropsCommand implements GeometryCommand {
-  readonly type = 'UPDATE_POINT_PROPS';
+export class MoveConstrainedPointCommand implements GeometryCommand {
+  readonly type = 'MOVE_CONSTRAINED_POINT';
   readonly description: string;
-  private readonly id: ObjectId;
-  private readonly before: Pick<FreePointObject, 'name' | 'visible' | 'style'>;
-  private readonly after: Pick<FreePointObject, 'name' | 'visible' | 'style'>;
+  readonly id: ObjectId;
+  readonly fromParam: number;
+  readonly toParam: number;
+  readonly fromEdge?: number;
+  readonly toEdge?: number;
 
   constructor(
     id: ObjectId,
-    before: Pick<FreePointObject, 'name' | 'visible' | 'style'>,
-    after: Pick<FreePointObject, 'name' | 'visible' | 'style'>
+    fromParam: number,
+    toParam: number,
+    fromEdge?: number,
+    toEdge?: number
   ) {
     this.id = id;
-    this.before = { name: before.name, visible: before.visible, style: { ...before.style } };
-    this.after = { name: after.name, visible: after.visible, style: { ...after.style } };
-    this.description = `Update point ${id}`;
+    this.fromParam = fromParam;
+    this.toParam = toParam;
+    this.fromEdge = fromEdge;
+    this.toEdge = toEdge;
+    this.description = `Move constrained point ${id}`;
   }
 
   apply(doc: GeometryDocument): GeometryDocument {
     const existing = doc.objects[this.id];
-    if (!existing) return doc;
+    if (!existing || existing.kind !== 'point_on_object') return doc;
     return touch({
       ...doc,
       objects: {
         ...doc.objects,
         [this.id]: {
           ...existing,
-          name: this.after.name,
-          visible: this.after.visible,
-          style: { ...this.after.style },
+          parameter: this.toParam,
+          ...(this.toEdge !== undefined ? { edgeIndex: this.toEdge } : {}),
         },
       },
     });
@@ -139,57 +171,103 @@ export class UpdatePointPropsCommand implements GeometryCommand {
 
   revert(doc: GeometryDocument): GeometryDocument {
     const existing = doc.objects[this.id];
-    if (!existing) return doc;
+    if (!existing || existing.kind !== 'point_on_object') return doc;
     return touch({
       ...doc,
       objects: {
         ...doc.objects,
         [this.id]: {
           ...existing,
-          name: this.before.name,
-          visible: this.before.visible,
-          style: { ...this.before.style },
+          parameter: this.fromParam,
+          ...(this.fromEdge !== undefined ? { edgeIndex: this.fromEdge } : {}),
         },
       },
     });
   }
 }
 
-export class DeletePointCommand implements GeometryCommand {
-  readonly type = 'DELETE_POINT';
+export class UpdateObjectCommand implements GeometryCommand {
+  readonly type = 'UPDATE_OBJECT';
   readonly description: string;
-  private readonly snapshot: FreePointObject;
-  private readonly index: number;
+  private readonly id: ObjectId;
+  private readonly before: GeoObjectDefinition;
+  private readonly after: GeoObjectDefinition;
 
-  constructor(snapshot: FreePointObject, index: number) {
-    this.snapshot = structuredClone(snapshot);
-    this.index = index;
-    this.description = `Delete point ${snapshot.name}`;
+  constructor(before: GeoObjectDefinition, after: GeoObjectDefinition) {
+    this.id = before.id;
+    this.before = structuredClone(before);
+    this.after = structuredClone(after);
+    this.description = `Update ${after.name}`;
   }
 
   apply(doc: GeometryDocument): GeometryDocument {
-    const rest = { ...doc.objects };
-    delete rest[this.snapshot.id];
-    return touch({
-      ...doc,
-      objects: rest,
-      constructionOrder: doc.constructionOrder.filter((id) => id !== this.snapshot.id),
-    });
-  }
-
-  revert(doc: GeometryDocument): GeometryDocument {
-    const nextOrder = [...doc.constructionOrder];
-    const insertAt = Math.max(0, Math.min(this.index, nextOrder.length));
-    nextOrder.splice(insertAt, 0, this.snapshot.id);
+    if (!doc.objects[this.id]) return doc;
     return touch({
       ...doc,
       objects: {
         ...doc.objects,
-        [this.snapshot.id]: structuredClone(this.snapshot),
+        [this.id]: structuredClone(this.after),
       },
+    });
+  }
+
+  revert(doc: GeometryDocument): GeometryDocument {
+    if (!doc.objects[this.id]) return doc;
+    return touch({
+      ...doc,
+      objects: {
+        ...doc.objects,
+        [this.id]: structuredClone(this.before),
+      },
+    });
+  }
+}
+
+/**
+ * Atomic cascade deletion of a target object and all its transitive descendants.
+ * Undo restores all deleted objects with original IDs, parents, parameters, styles, and order.
+ */
+export class CascadeDeleteCommand implements GeometryCommand {
+  readonly type = 'CASCADE_DELETE';
+  readonly description: string;
+  private readonly snapshots: Array<{ def: GeoObjectDefinition; orderIndex: number }>;
+
+  constructor(snapshots: Array<{ def: GeoObjectDefinition; orderIndex: number }>) {
+    this.snapshots = snapshots
+      .map((s) => ({ def: structuredClone(s.def), orderIndex: s.orderIndex }))
+      .sort((a, b) => a.orderIndex - b.orderIndex);
+    this.description = `Delete ${this.snapshots.length} object(s)`;
+  }
+
+  apply(doc: GeometryDocument): GeometryDocument {
+    const ids = new Set(this.snapshots.map((s) => s.def.id));
+    const nextObjects = { ...doc.objects };
+    for (const id of ids) {
+      delete nextObjects[id];
+    }
+    return touch({
+      ...doc,
+      objects: nextObjects,
+      constructionOrder: doc.constructionOrder.filter((id) => !ids.has(id)),
+    });
+  }
+
+  revert(doc: GeometryDocument): GeometryDocument {
+    const nextObjects = { ...doc.objects };
+    const nextOrder = [...doc.constructionOrder];
+    for (const snap of this.snapshots) {
+      nextObjects[snap.def.id] = structuredClone(snap.def);
+      if (!nextOrder.includes(snap.def.id)) {
+        const idx = Math.max(0, Math.min(snap.orderIndex, nextOrder.length));
+        nextOrder.splice(idx, 0, snap.def.id);
+      }
+    }
+    return touch({
+      ...doc,
+      objects: nextObjects,
       constructionOrder: nextOrder,
     });
   }
 }
 
-export type PointStylePatch = Partial<PointStyle>;
+export type PointStylePatch = Partial<GeoStyle>;

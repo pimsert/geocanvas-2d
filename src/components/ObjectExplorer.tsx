@@ -1,27 +1,144 @@
-import { Eye, EyeOff, Trash2 } from 'lucide-react';
+import {
+  AlertTriangle,
+  ArrowUpRight,
+  Circle,
+  Dot,
+  Eye,
+  EyeOff,
+  Hexagon,
+  Minus,
+  MoveUpRight,
+  Pentagon,
+  Slash,
+  Target,
+  Trash2,
+  Triangle,
+  Type,
+} from 'lucide-react';
+import type { EvaluatedObject } from '../geometry/evaluation/evaluator';
+import type { GeoObjectDefinition } from '../geometry/model/document';
 import { MESSAGES } from '../i18n/messages';
 import { useDocumentStore } from '../stores/documentStore';
 import { useRuntimeStore } from '../stores/runtimeStore';
 import { useUIStore } from '../stores/uiStore';
 
-function formatCoord(n: number): string {
+function fmt(n: number, digits = 2): string {
   const cleaned = Math.abs(n) < 1e-9 ? 0 : n;
-  return cleaned.toFixed(2);
+  return cleaned.toFixed(digits);
+}
+
+function getKindIcon(kind: GeoObjectDefinition['kind']) {
+  switch (kind) {
+    case 'free_point':
+      return Dot;
+    case 'point_on_object':
+      return Target;
+    case 'line_two_points':
+      return Slash;
+    case 'segment_two_points':
+      return Minus;
+    case 'ray_two_points':
+      return MoveUpRight;
+    case 'vector_two_points':
+      return ArrowUpRight;
+    case 'circle_center_point':
+    case 'circle_center_radius':
+    case 'circle_three_points':
+      return Circle;
+    case 'triangle':
+      return Triangle;
+    case 'polygon':
+      return Pentagon;
+    case 'regular_polygon':
+      return Hexagon;
+    case 'text_annotation':
+      return Type;
+  }
+}
+
+export function formatEvaluatedSummary(
+  def: GeoObjectDefinition,
+  ev: EvaluatedObject | undefined,
+  liveCoord?: readonly [number, number]
+): string {
+  if (ev && ev.status !== 'defined') {
+    return ev.reason ? `undefined (${ev.reason})` : 'undefined';
+  }
+
+  switch (def.kind) {
+    case 'free_point': {
+      const x = liveCoord ? liveCoord[0] : ev && 'x' in ev && ev.x !== undefined ? ev.x : def.x;
+      const y = liveCoord ? liveCoord[1] : ev && 'y' in ev && ev.y !== undefined ? ev.y : def.y;
+      return `(${fmt(x)}, ${fmt(y)})`;
+    }
+    case 'point_on_object': {
+      const x = liveCoord ? liveCoord[0] : ev && 'x' in ev && ev.x !== undefined ? ev.x : 0;
+      const y = liveCoord ? liveCoord[1] : ev && 'y' in ev && ev.y !== undefined ? ev.y : 0;
+      return `(${fmt(x)}, ${fmt(y)})`;
+    }
+    case 'segment_two_points':
+      return ev && 'length' in ev && ev.length !== undefined ? `L = ${fmt(ev.length)}` : '—';
+    case 'vector_two_points':
+      return ev && 'dx' in ev && ev.dx !== undefined && ev.dy !== undefined
+        ? `⟨${fmt(ev.dx)}, ${fmt(ev.dy)}⟩ • |v| = ${fmt(ev.length ?? 0)}`
+        : '—';
+    case 'line_two_points':
+    case 'ray_two_points': {
+      if (ev && 'stdform' in ev && ev.stdform) {
+        const [c, a, b] = ev.stdform;
+        if (Math.abs(b) < 1e-7 && Math.abs(a) > 1e-9) return `x = ${fmt(-c / a)}`;
+        if (Math.abs(b) > 1e-9) {
+          const m = -a / b;
+          const k = -c / b;
+          const sign = k >= 0 ? '+' : '-';
+          return `y = ${fmt(m)}x ${sign} ${fmt(Math.abs(k))}`;
+        }
+      }
+      return '—';
+    }
+    case 'circle_center_point':
+    case 'circle_center_radius':
+    case 'circle_three_points':
+      return ev && 'radius' in ev && ev.radius !== undefined
+        ? `r = ${fmt(ev.radius)} • A = ${fmt(ev.area ?? 0)}`
+        : '—';
+    case 'triangle':
+    case 'polygon':
+    case 'regular_polygon':
+      return ev && 'area' in ev && 'perimeter' in ev && ev.area !== undefined
+        ? `A = ${fmt(ev.area)} • P = ${fmt(ev.perimeter ?? 0)}`
+        : '—';
+    case 'text_annotation':
+      return def.text.length > 28 ? `${def.text.slice(0, 28)}…` : def.text;
+  }
 }
 
 export function ObjectExplorer() {
   const locale = useUIStore((s) => s.locale);
   const selectedId = useUIStore((s) => s.selectedId);
   const setSelectedId = useUIStore((s) => s.setSelectedId);
+  const setPendingDeleteId = useUIStore((s) => s.setPendingDeleteId);
 
   const objects = useDocumentStore((s) => s.document.objects);
   const order = useDocumentStore((s) => s.document.constructionOrder);
   const setObjectVisibility = useDocumentStore((s) => s.setObjectVisibility);
+  const getCascadeDeleteIds = useDocumentStore((s) => s.getCascadeDeleteIds);
   const deleteObject = useDocumentStore((s) => s.deleteObject);
 
   const transientCoords = useRuntimeStore((s) => s.transientCoords);
+  const evaluations = useRuntimeStore((s) => s.evaluations);
 
   const t = MESSAGES[locale];
+
+  const handleRequestDelete = (id: string) => {
+    const affected = getCascadeDeleteIds(id);
+    if (affected.length > 1) {
+      setPendingDeleteId(id);
+    } else {
+      if (selectedId === id) setSelectedId(null);
+      deleteObject(id);
+    }
+  };
 
   return (
     <aside
@@ -47,18 +164,19 @@ export function ObjectExplorer() {
             <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">
               {t.explorer.emptyTitle}
             </p>
-            <p className="text-[11px] mt-1 leading-relaxed">
-              {t.explorer.emptySubtitle}
-            </p>
+            <p className="text-[11px] mt-1 leading-relaxed">{t.explorer.emptySubtitle}</p>
           </div>
         ) : (
           order.map((id) => {
             const obj = objects[id];
             if (!obj) return null;
+            const ev = evaluations[id];
+            const isUndefined = ev !== undefined && ev.status !== 'defined';
+            const isSelfIntersecting =
+              ev !== undefined && 'isSelfIntersecting' in ev && ev.isSelfIntersecting === true;
             const live = transientCoords[id];
-            const x = live ? live[0] : obj.x;
-            const y = live ? live[1] : obj.y;
             const isSelected = selectedId === id;
+            const Icon = getKindIcon(obj.kind);
 
             return (
               <div
@@ -79,28 +197,50 @@ export function ObjectExplorer() {
                     : 'bg-white dark:bg-slate-900 border-slate-200/80 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/70'
                 } ${!obj.visible ? 'opacity-55' : ''}`}
               >
-                <div className="flex items-center gap-2 min-w-0">
+                <div className="flex items-start gap-2 min-w-0">
                   <span
-                    className="w-2.5 h-2.5 rounded-full shrink-0 border border-white dark:border-slate-900"
-                    style={{ backgroundColor: obj.style.fillColor }}
-                  />
+                    className="mt-0.5 w-5 h-5 rounded-md flex items-center justify-center shrink-0"
+                    style={{
+                      backgroundColor: `${obj.kind === 'free_point' || obj.kind === 'point_on_object' ? obj.style.fillColor : obj.style.strokeColor}18`,
+                      color:
+                        obj.kind === 'free_point' || obj.kind === 'point_on_object'
+                          ? obj.style.fillColor
+                          : obj.style.strokeColor,
+                    }}
+                  >
+                    <Icon className="w-3.5 h-3.5" />
+                  </span>
                   <div className="min-w-0">
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-1.5 flex-wrap">
                       <span
                         className="text-xs font-bold text-slate-800 dark:text-slate-100 truncate"
                         data-testid={`explorer-name-${id}`}
                       >
                         {obj.name}
                       </span>
-                      <span className="text-[10px] text-slate-400 dark:text-slate-500">
-                        {t.explorer.freePoint}
+                      <span className="text-[10px] text-slate-400 dark:text-slate-500 truncate">
+                        {t.kinds[obj.kind]}
                       </span>
+                      {isUndefined && (
+                        <span
+                          data-testid={`explorer-undef-${id}`}
+                          className="inline-flex items-center gap-0.5 text-[10px] font-semibold px-1.5 py-0.2 rounded bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300"
+                        >
+                          <AlertTriangle className="w-2.5 h-2.5" />
+                          {t.explorer.undefinedStatus}
+                        </span>
+                      )}
+                      {isSelfIntersecting && (
+                        <span className="text-[10px] font-semibold px-1.5 py-0.2 rounded bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300">
+                          {t.explorer.selfIntersecting}
+                        </span>
+                      )}
                     </div>
                     <div
-                      className="text-[11px] font-mono-math text-slate-500 dark:text-slate-400"
+                      className="text-[11px] font-mono-math text-slate-500 dark:text-slate-400 truncate"
                       data-testid={`explorer-coords-${id}`}
                     >
-                      ({formatCoord(x)}, {formatCoord(y)})
+                      {formatEvaluatedSummary(obj, ev, live)}
                     </div>
                   </div>
                 </div>
@@ -117,18 +257,13 @@ export function ObjectExplorer() {
                     data-testid={`explorer-vis-${id}`}
                     className="p-1 rounded text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
                   >
-                    {obj.visible ? (
-                      <Eye className="w-3.5 h-3.5" />
-                    ) : (
-                      <EyeOff className="w-3.5 h-3.5" />
-                    )}
+                    {obj.visible ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
                   </button>
                   <button
                     type="button"
                     onClick={(e) => {
                       e.stopPropagation();
-                      if (selectedId === id) setSelectedId(null);
-                      deleteObject(id);
+                      handleRequestDelete(id);
                     }}
                     title={t.explorer.deleteObject}
                     aria-label={t.explorer.deleteObject}
