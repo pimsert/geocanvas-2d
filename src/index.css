@@ -1,0 +1,49 @@
+@import "tailwindcss";
+@import "../node_modules/jsxgraph/distrib/jsxgraph.css";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --font-sans: "Noto Sans Thai", "Sarabun", "Leelawadee UI", "Tahoma", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", "Cascadia Code", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  font-family: var(--font-sans);
+}
+
+.font-mono-math {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* JSXGraph board container overrides */
+.thaigeo-board {
+  border: none !important;
+  border-radius: 0 !important;
+  touch-action: none;
+  user-select: none;
+}
+
+.thaigeo-board .JXGtext {
+  font-family: var(--font-sans) !important;
+}
+
+.thaigeo-axis-label {
+  font-family: var(--font-mono) !important;
+  font-size: 11px !important;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
