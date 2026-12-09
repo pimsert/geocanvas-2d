@@ -10,6 +10,11 @@ import {
 } from '../../evaluation/evaluator';
 import {
   DEFAULT_BOUNDING_BOX,
+  isCircleKind,
+  isInfiniteLineKind,
+  isLinearKind,
+  isPointKind,
+  isPolygonKind,
   type BoundingBox,
   type GeoObjectDefinition,
   type GeometryDocument,
@@ -515,14 +520,14 @@ export class JSXGraphAdapter implements GeometryEngine {
     const [wx, wy] = world;
     const order = [...this.currentDoc.constructionOrder].reverse();
 
-    // Priority 1: Points
+    // Priority 1: Points (all free, constrained, and derived points)
     let bestPointId: ObjectId | null = null;
     let bestPointDist = worldTol;
     for (const id of order) {
       const def = this.currentDoc.objects[id];
       const ev = this.latestEvals.get(id);
       if (!def || !def.visible || !ev || ev.status !== 'defined') continue;
-      if ((ev.kind === 'free_point' || ev.kind === 'point_on_object') && ev.x !== undefined && ev.y !== undefined) {
+      if (isPointKind(ev.kind) && 'x' in ev && ev.x !== undefined && ev.y !== undefined) {
         const d = distance2D(wx, wy, ev.x, ev.y);
         if (d <= bestPointDist) {
           bestPointDist = d;
@@ -553,19 +558,13 @@ export class JSXGraphAdapter implements GeometryEngine {
       if (!def || !def.visible || !ev || ev.status !== 'defined') continue;
 
       let d = Infinity;
-      if (ev.kind === 'line_two_points' && ev.p1 && ev.p2) {
+      if (isInfiniteLineKind(ev.kind) && 'p1' in ev && ev.p1 && ev.p2) {
         d = distanceToLine(wx, wy, ev.p1, ev.p2);
       } else if ((ev.kind === 'segment_two_points' || ev.kind === 'vector_two_points') && ev.p1 && ev.p2) {
         d = distanceToSegment(wx, wy, ev.p1, ev.p2);
       } else if (ev.kind === 'ray_two_points' && ev.p1 && ev.p2) {
         d = distanceToRay(wx, wy, ev.p1, ev.p2);
-      } else if (
-        (ev.kind === 'circle_center_point' ||
-          ev.kind === 'circle_center_radius' ||
-          ev.kind === 'circle_three_points') &&
-        ev.center &&
-        ev.radius !== undefined
-      ) {
+      } else if (isCircleKind(ev.kind) && 'center' in ev && ev.center && ev.radius !== undefined) {
         d = Math.abs(distance2D(wx, wy, ev.center[0], ev.center[1]) - ev.radius);
       }
 
@@ -581,11 +580,7 @@ export class JSXGraphAdapter implements GeometryEngine {
       const def = this.currentDoc.objects[id];
       const ev = this.latestEvals.get(id);
       if (!def || !def.visible || !ev || ev.status !== 'defined') continue;
-      if (
-        (ev.kind === 'triangle' || ev.kind === 'polygon' || ev.kind === 'regular_polygon') &&
-        ev.vertices &&
-        ev.vertices.length >= 3
-      ) {
+      if (isPolygonKind(ev.kind) && 'vertices' in ev && ev.vertices && ev.vertices.length >= 3) {
         for (let i = 0; i < ev.vertices.length; i++) {
           const a = ev.vertices[i]!;
           const b = ev.vertices[(i + 1) % ev.vertices.length]!;
@@ -693,12 +688,51 @@ export class JSXGraphAdapter implements GeometryEngine {
       return;
     }
 
-    if (
-      def.kind === 'line_two_points' ||
-      def.kind === 'segment_two_points' ||
-      def.kind === 'ray_two_points' ||
-      def.kind === 'vector_two_points'
-    ) {
+    // Derived non-draggable points (Phase 3 + polygon_vertex)
+    if (isPointKind(def.kind)) {
+      const pt = this.board.create(
+        'point',
+        [
+          () => {
+            const e = this.latestEvals.get(def.id);
+            return e && 'x' in e && e.x !== undefined ? e.x : 0;
+          },
+          () => {
+            const e = this.latestEvals.get(def.id);
+            return e && 'y' in e && e.y !== undefined ? e.y : 0;
+          },
+        ],
+        {
+          name: def.name,
+          visible,
+          fixed: true,
+          size: isSelected ? def.style.pointSize + 1.5 : def.style.pointSize,
+          fillColor: def.style.fillColor,
+          strokeColor: isSelected ? palette.selectedStroke : def.style.strokeColor,
+          strokeWidth: isSelected ? def.style.strokeWidth + 1.2 : def.style.strokeWidth,
+          highlightFillColor: def.style.fillColor,
+          highlightStrokeColor: palette.selectedStroke,
+          highlightStrokeWidth: 3,
+          withLabel: def.style.labelVisible,
+          label: {
+            color: palette.pointLabel,
+            offset: [def.style.labelOffsetX, def.style.labelOffsetY],
+            fontSize: def.style.fontSize,
+          },
+        }
+      );
+
+      this.registry.set(def.id, {
+        kind: def.kind,
+        primary: pt,
+        auxiliaries,
+        signature: this.objectSignature(def),
+      });
+      this.runtimeToDoc.set(pt.id, def.id);
+      return;
+    }
+
+    if (isLinearKind(def.kind)) {
       const p1Fn: [() => number, () => number] = [
         () => {
           const e = this.latestEvals.get(def.id);
@@ -720,12 +754,13 @@ export class JSXGraphAdapter implements GeometryEngine {
         },
       ];
 
+      const isInf = isInfiniteLineKind(def.kind);
       const el = this.board.create('line', [p1Fn, p2Fn], {
         name: def.name,
         visible,
         fixed: true,
-        straightFirst: def.kind === 'line_two_points',
-        straightLast: def.kind === 'line_two_points' || def.kind === 'ray_two_points',
+        straightFirst: isInf,
+        straightLast: isInf || def.kind === 'ray_two_points',
         lastArrow: def.kind === 'vector_two_points' ? { type: 2, size: 7 } : false,
         strokeColor: isSelected ? palette.selectedStroke : def.style.strokeColor,
         strokeWidth: isSelected ? def.style.strokeWidth + 1.2 : def.style.strokeWidth,
@@ -747,11 +782,7 @@ export class JSXGraphAdapter implements GeometryEngine {
       return;
     }
 
-    if (
-      def.kind === 'circle_center_point' ||
-      def.kind === 'circle_center_radius' ||
-      def.kind === 'circle_three_points'
-    ) {
+    if (isCircleKind(def.kind)) {
       const centerFn: [() => number, () => number] = [
         () => {
           const e = this.latestEvals.get(def.id);
@@ -939,12 +970,25 @@ export class JSXGraphAdapter implements GeometryEngine {
       return;
     }
 
-    if (
-      def.kind === 'line_two_points' ||
-      def.kind === 'segment_two_points' ||
-      def.kind === 'ray_two_points' ||
-      def.kind === 'vector_two_points'
-    ) {
+    if (isPointKind(def.kind)) {
+      (entry.primary as unknown as RuntimeElement).setAttribute({
+        name: def.name,
+        visible,
+        size: isSelected ? def.style.pointSize + 1.5 : def.style.pointSize,
+        fillColor: def.style.fillColor,
+        strokeColor: isSelected ? palette.selectedStroke : def.style.strokeColor,
+        strokeWidth: isSelected ? def.style.strokeWidth + 1.2 : def.style.strokeWidth,
+        withLabel: def.style.labelVisible,
+        label: {
+          color: palette.pointLabel,
+          offset: [def.style.labelOffsetX, def.style.labelOffsetY],
+          fontSize: def.style.fontSize,
+        },
+      });
+      return;
+    }
+
+    if (isLinearKind(def.kind)) {
       (entry.primary as unknown as RuntimeElement).setAttribute({
         name: def.name,
         visible,
@@ -957,11 +1001,7 @@ export class JSXGraphAdapter implements GeometryEngine {
       return;
     }
 
-    if (
-      def.kind === 'circle_center_point' ||
-      def.kind === 'circle_center_radius' ||
-      def.kind === 'circle_three_points'
-    ) {
+    if (isCircleKind(def.kind)) {
       (entry.primary as unknown as RuntimeElement).setAttribute({
         name: def.name,
         visible,

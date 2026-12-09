@@ -20,9 +20,8 @@ export function PropertiesInspector() {
   const setSelectedId = useUIStore((s) => s.setSelectedId);
   const setPendingDeleteId = useUIStore((s) => s.setPendingDeleteId);
 
-  const selectedObj = useDocumentStore((s) =>
-    selectedId ? s.document.objects[selectedId] ?? null : null
-  );
+  const allObjects = useDocumentStore((s) => s.document.objects);
+  const selectedObj = selectedId ? allObjects[selectedId] ?? null : null;
   const renameObject = useDocumentStore((s) => s.renameObject);
   const setObjectVisibility = useDocumentStore((s) => s.setObjectVisibility);
   const setObjectLocked = useDocumentStore((s) => s.setObjectLocked);
@@ -123,6 +122,30 @@ export function PropertiesInspector() {
               className="w-full px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
             />
           </div>
+
+          {/* Parent Objects (Clickable Dependency Navigation) */}
+          {selectedObj.parents.length > 0 && (
+            <div>
+              <span className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
+                {t.inspector.parents}
+              </span>
+              <div className="flex flex-wrap gap-1" data-testid="inspector-parents">
+                {selectedObj.parents.map((pid) => {
+                  const parentObj = allObjects[pid];
+                  return (
+                    <button
+                      key={pid}
+                      type="button"
+                      onClick={() => setSelectedId(pid)}
+                      className="px-2 py-0.5 rounded-md text-[11px] font-medium bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 hover:bg-indigo-100 cursor-pointer"
+                    >
+                      {parentObj?.name ?? pid}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           {/* Live Coordinates / Mathematical Value */}
           <div>

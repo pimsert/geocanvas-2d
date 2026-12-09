@@ -6,16 +6,31 @@ export type ActiveTool =
   | 'select'
   | 'point'
   | 'point_on_object'
+  | 'intersect'
+  | 'midpoint'
+  | 'projection'
   | 'line'
   | 'segment'
   | 'ray'
   | 'vector'
+  | 'perpendicular'
+  | 'parallel'
+  | 'perpendicular_bisector'
+  | 'angle_bisector_internal'
+  | 'angle_bisector_external'
   | 'circle_center_point'
   | 'circle_center_radius'
   | 'circle_three_points'
+  | 'tangent'
   | 'triangle'
   | 'polygon'
   | 'regular_polygon'
+  | 'centroid'
+  | 'circumcenter'
+  | 'incenter'
+  | 'orthocenter'
+  | 'circumcircle'
+  | 'incircle'
   | 'text';
 
 export type ThemeMode = 'light' | 'dark';
@@ -28,13 +43,11 @@ export interface UIStoreState {
   explorerOpen: boolean;
   inspectorOpen: boolean;
 
-  // Tool parameters
   circleRadiusInput: number;
   regularSidesInput: number;
   regularOrientationInput: RegularPolygonOrientation;
   textInput: string;
 
-  // Contextual feedback & cascade delete confirmation
   toolStepHintOverride: string | null;
   canFinishPolygon: boolean;
   hasInProgressStep: boolean;

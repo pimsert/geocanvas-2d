@@ -23,20 +23,33 @@ export interface Messages {
     select: string;
     point: string;
     point_on_object: string;
+    intersect: string;
+    midpoint: string;
+    projection: string;
     line: string;
     segment: string;
     ray: string;
     vector: string;
+    perpendicular: string;
+    parallel: string;
+    perpendicular_bisector: string;
+    angle_bisector_internal: string;
+    angle_bisector_external: string;
     circle_center_point: string;
     circle_center_radius: string;
     circle_three_points: string;
+    tangent: string;
     triangle: string;
     polygon: string;
     regular_polygon: string;
+    centroid: string;
+    circumcenter: string;
+    incenter: string;
+    orthocenter: string;
+    circumcircle: string;
+    incircle: string;
     text: string;
-    perpendicular: string;
     angle: string;
-    comingPhase3: string;
     comingPhase4: string;
     radiusLabel: string;
     sidesLabel: string;
@@ -50,22 +63,38 @@ export interface Messages {
     select: string;
     point: string;
     point_on_object: string;
+    intersect: string;
+    midpoint: string;
+    projection: string;
     line: string;
     segment: string;
     ray: string;
     vector: string;
+    perpendicular: string;
+    parallel: string;
+    perpendicular_bisector: string;
+    angle_bisector_internal: string;
+    angle_bisector_external: string;
     circle_center_point: string;
     circle_center_radius: string;
     circle_three_points: string;
+    tangent: string;
     triangle: string;
     polygon: string;
     regular_polygon: string;
+    centroid: string;
+    circumcenter: string;
+    incenter: string;
+    orthocenter: string;
+    circumcircle: string;
+    incircle: string;
     text: string;
     dragging: string;
   };
   kinds: {
     free_point: string;
     point_on_object: string;
+    polygon_vertex: string;
     line_two_points: string;
     segment_two_points: string;
     ray_two_points: string;
@@ -77,6 +106,19 @@ export interface Messages {
     polygon: string;
     regular_polygon: string;
     text_annotation: string;
+    intersection_point: string;
+    midpoint_two_points: string;
+    midpoint_segment: string;
+    perpendicular_line: string;
+    parallel_line: string;
+    perpendicular_bisector: string;
+    angle_bisector: string;
+    orthogonal_projection: string;
+    tangent_line: string;
+    tangent_point: string;
+    triangle_center: string;
+    incircle: string;
+    circumcircle: string;
   };
   explorer: {
     title: string;
@@ -97,6 +139,7 @@ export interface Messages {
     empty: string;
     objectId: string;
     name: string;
+    parents: string;
     status: string;
     defined: string;
     undefined: string;
@@ -146,7 +189,7 @@ export const MESSAGES: Record<Locale, Messages> = {
   th: {
     appName: 'ThaiGeo Studio',
     appSubtitle: 'เรขาคณิตพลวัต 2 มิติ',
-    phaseBadge: 'Phase 2',
+    phaseBadge: 'Phase 3',
     menus: {
       newCanvas: 'ล้างกระดานใหม่',
       demos: 'ตัวอย่าง (Demo)',
@@ -166,20 +209,33 @@ export const MESSAGES: Record<Locale, Messages> = {
       select: 'เลือก/ลาก',
       point: 'จุดอิสระ',
       point_on_object: 'จุดบนวัตถุ',
+      intersect: 'จุดตัด',
+      midpoint: 'จุดกึ่งกลาง',
+      projection: 'จุดฉายตั้งฉาก',
       line: 'เส้นตรง',
       segment: 'ส่วนของเส้นตรง',
       ray: 'รังสี',
       vector: 'เวกเตอร์',
+      perpendicular: 'เส้นตั้งฉาก',
+      parallel: 'เส้นขนาน',
+      perpendicular_bisector: 'เส้นแบ่งครึ่งตั้งฉาก',
+      angle_bisector_internal: 'แบ่งครึ่งมุมใน',
+      angle_bisector_external: 'แบ่งครึ่งมุมนอก',
       circle_center_point: 'วงกลม (2 จุด)',
       circle_center_radius: 'วงกลม (รัศมี)',
       circle_three_points: 'วงกลม (3 จุด)',
+      tangent: 'เส้นสัมผัสวงกลม',
       triangle: 'สามเหลี่ยม',
-      polygon: 'รูปหลายเหลี่ยม',
-      regular_polygon: 'หลายเหลี่ยมด้านเท่า',
+      polygon: 'หลายเหลี่ยม',
+      regular_polygon: 'ด้านเท่า',
+      centroid: 'จุดเซนทรอยด์ (G)',
+      circumcenter: 'จุดล้อมรอบ (O)',
+      incenter: 'จุดแนบใน (I)',
+      orthocenter: 'จุดออร์โท (H)',
+      circumcircle: 'วงกลมล้อมรอบ',
+      incircle: 'วงกลมแนบใน',
       text: 'ข้อความ',
-      perpendicular: 'เส้นตั้งฉาก',
       angle: 'วัดมุม',
-      comingPhase3: 'พร้อมใช้งานใน Phase 3',
       comingPhase4: 'พร้อมใช้งานใน Phase 4',
       radiusLabel: 'รัศมี r',
       sidesLabel: 'จำนวนด้าน n',
@@ -193,22 +249,38 @@ export const MESSAGES: Record<Locale, Messages> = {
       select: 'คลิกเลือกหรือลากจุด • ลากพื้นที่ว่างเพื่อเลื่อนกระดาน',
       point: 'คลิกบนกระดานเพื่อวางจุดอิสระใหม่ (Esc เพื่อกลับโหมดเลือก)',
       point_on_object: 'คลิกบนเส้นตรง ส่วนของเส้นตรง รังสี วงกลม หรือขอบรูปหลายเหลี่ยม',
+      intersect: 'คลิกเลือกเส้นหรือวงกลม 2 วัตถุเพื่อสร้างจุดตัดแบบพลวัต',
+      midpoint: 'คลิกเลือกส่วนของเส้นตรง หรือเลือกจุด 2 จุดเพื่อหาจุดกึ่งกลาง',
+      projection: 'เลือกจุดและเส้นอ้างอิงเพื่อหาจุดฉายตั้งฉากบนเส้นตรง',
       line: 'เลือกหรือวาง 2 จุดเพื่อสร้างเส้นตรง',
       segment: 'เลือกหรือวาง 2 จุดเพื่อสร้างส่วนของเส้นตรง',
       ray: 'เลือกจุดเริ่มต้นและจุดกำหนดทิศทางของรังสี',
       vector: 'เลือกจุดเริ่มต้นและจุดปลายของเวกเตอร์',
+      perpendicular: 'เลือกจุดและเส้นอ้างอิงเพื่อสร้างเส้นตั้งฉาก',
+      parallel: 'เลือกจุดและเส้นอ้างอิงเพื่อสร้างเส้นขนาน',
+      perpendicular_bisector: 'เลือกส่วนของเส้นตรง หรือเลือก 2 จุดเพื่อสร้างเส้นแบ่งครึ่งตั้งฉาก',
+      angle_bisector_internal: 'เลือก 3 จุดตามลำดับ (แขน 1 → จุดยอดมุม → แขน 2) สำหรับเส้นแบ่งครึ่งมุมภายใน',
+      angle_bisector_external: 'เลือก 3 จุดตามลำดับ (แขน 1 → จุดยอดมุม → แขน 2) สำหรับเส้นแบ่งครึ่งมุมภายนอก',
       circle_center_point: 'เลือกจุดศูนย์กลาง แล้วเลือกจุดบนเส้นรอบวง',
       circle_center_radius: 'กำหนดรัศมีด้านบน แล้วคลิกเลือกจุดศูนย์กลางของวงกลม',
       circle_three_points: 'เลือกหรือวาง 3 จุดที่ไม่เรียงเป็นเส้นตรงเพื่อสร้างวงกลม',
+      tangent: 'เลือกจุดและวงกลมเพื่อสร้างเส้นสัมผัสและจุดสัมผัสวงกลม',
       triangle: 'เลือกหรือวาง 3 จุดยอดเพื่อสร้างสามเหลี่ยม',
       polygon: 'คลิกวางจุดยอดอย่างน้อย 3 จุด แล้วคลิกจุดแรกหรือกด "ปิดรูป" / Enter',
       regular_polygon: 'กำหนดจำนวนด้าน แล้วเลือก 2 จุดยอดที่อยู่ติดกัน',
+      centroid: 'คลิกสามเหลี่ยมหรือเลือก 3 จุดเพื่อสร้างจุดเซนทรอยด์ (G)',
+      circumcenter: 'คลิกสามเหลี่ยมหรือเลือก 3 จุดเพื่อสร้างจุดศูนย์กลางวงกลมล้อมรอบ (O)',
+      incenter: 'คลิกสามเหลี่ยมหรือเลือก 3 จุดเพื่อสร้างจุดศูนย์กลางวงกลมแนบใน (I)',
+      orthocenter: 'คลิกสามเหลี่ยมหรือเลือก 3 จุดเพื่อสร้างจุดตัดส่วนสูง (H)',
+      circumcircle: 'คลิกสามเหลี่ยมหรือเลือก 3 จุดเพื่อสร้างวงกลมล้อมรอบ',
+      incircle: 'คลิกสามเหลี่ยมหรือเลือก 3 จุดเพื่อสร้างวงกลมแนบใน',
       text: 'พิมพ์ข้อความด้านบน แล้วคลิกบนกระดานหรือบนวัตถุเพื่อปักหมุดข้อความ',
       dragging: 'กำลังลากจุด — ปล่อยเมาส์เพื่อบันทึก หรือกด Esc เพื่อยกเลิก',
     },
     kinds: {
       free_point: 'จุดอิสระ',
       point_on_object: 'จุดบนวัตถุ',
+      polygon_vertex: 'จุดยอดรูปด้านเท่า',
       line_two_points: 'เส้นตรง',
       segment_two_points: 'ส่วนของเส้นตรง',
       ray_two_points: 'รังสี',
@@ -220,6 +292,19 @@ export const MESSAGES: Record<Locale, Messages> = {
       polygon: 'รูปหลายเหลี่ยม',
       regular_polygon: 'หลายเหลี่ยมด้านเท่า',
       text_annotation: 'ข้อความ',
+      intersection_point: 'จุดตัด',
+      midpoint_two_points: 'จุดกึ่งกลาง',
+      midpoint_segment: 'จุดกึ่งกลางส่วนของเส้นตรง',
+      perpendicular_line: 'เส้นตั้งฉาก',
+      parallel_line: 'เส้นขนาน',
+      perpendicular_bisector: 'เส้นแบ่งครึ่งตั้งฉาก',
+      angle_bisector: 'เส้นแบ่งครึ่งมุม',
+      orthogonal_projection: 'จุดฉายตั้งฉาก',
+      tangent_line: 'เส้นสัมผัสวงกลม',
+      tangent_point: 'จุดสัมผัสวงกลม',
+      triangle_center: 'จุดศูนย์กลางสามเหลี่ยม',
+      incircle: 'วงกลมแนบใน',
+      circumcircle: 'วงกลมล้อมรอบ',
     },
     explorer: {
       title: 'รายการวัตถุ',
@@ -240,6 +325,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       empty: 'เลือกวัตถุบนกระดานหรือจากรายการด้านซ้ายเพื่อแก้ไขคุณสมบัติ',
       objectId: 'รหัสอ้างอิง (Stable ID)',
       name: 'ชื่อป้ายกำกับ',
+      parents: 'วัตถุต้นทาง (Parents)',
       status: 'สถานะทางคณิตศาสตร์',
       defined: 'นิยาม (Defined)',
       undefined: 'ไม่นิยาม / เสื่อมสภาพ',
@@ -287,7 +373,7 @@ export const MESSAGES: Record<Locale, Messages> = {
   en: {
     appName: 'ThaiGeo Studio',
     appSubtitle: '2D Dynamic Geometry',
-    phaseBadge: 'Phase 2',
+    phaseBadge: 'Phase 3',
     menus: {
       newCanvas: 'New Canvas',
       demos: 'Examples (Demo)',
@@ -307,20 +393,33 @@ export const MESSAGES: Record<Locale, Messages> = {
       select: 'Select/Move',
       point: 'Free Point',
       point_on_object: 'Point on Object',
+      intersect: 'Intersect',
+      midpoint: 'Midpoint',
+      projection: 'Projection',
       line: 'Line',
       segment: 'Segment',
       ray: 'Ray',
       vector: 'Vector',
+      perpendicular: 'Perpendicular',
+      parallel: 'Parallel',
+      perpendicular_bisector: 'Perp Bisector',
+      angle_bisector_internal: 'Int Bisector',
+      angle_bisector_external: 'Ext Bisector',
       circle_center_point: 'Circle (2 pts)',
       circle_center_radius: 'Circle (Radius)',
       circle_three_points: 'Circle (3 pts)',
+      tangent: 'Tangents',
       triangle: 'Triangle',
       polygon: 'Polygon',
-      regular_polygon: 'Regular Polygon',
+      regular_polygon: 'Regular Poly',
+      centroid: 'Centroid (G)',
+      circumcenter: 'Circumcenter (O)',
+      incenter: 'Incenter (I)',
+      orthocenter: 'Orthocenter (H)',
+      circumcircle: 'Circumcircle',
+      incircle: 'Incircle',
       text: 'Text',
-      perpendicular: 'Perpendicular',
       angle: 'Angle',
-      comingPhase3: 'Scheduled for Phase 3',
       comingPhase4: 'Scheduled for Phase 4',
       radiusLabel: 'Radius r',
       sidesLabel: 'Sides n',
@@ -334,22 +433,38 @@ export const MESSAGES: Record<Locale, Messages> = {
       select: 'Click or drag points • Drag empty canvas to pan',
       point: 'Click anywhere on the board to place a free point (Esc to cancel)',
       point_on_object: 'Click on a line, segment, ray, circle, or polygon boundary',
+      intersect: 'Select two lines or circles to construct their dynamic intersection(s)',
+      midpoint: 'Click a segment or select 2 points to construct the midpoint',
+      projection: 'Select a point and a reference line for orthogonal projection',
       line: 'Select or place 2 points to construct a line',
       segment: 'Select or place 2 points to construct a segment',
       ray: 'Select origin point and a direction point for the ray',
       vector: 'Select initial point and terminal point for the vector',
+      perpendicular: 'Select a point and a reference line for a perpendicular line',
+      parallel: 'Select a point and a reference line for a parallel line',
+      perpendicular_bisector: 'Click a segment or select 2 points for the perpendicular bisector',
+      angle_bisector_internal: 'Select 3 points (Arm 1 → Vertex → Arm 2) for internal angle bisector',
+      angle_bisector_external: 'Select 3 points (Arm 1 → Vertex → Arm 2) for external angle bisector',
       circle_center_point: 'Select center point, then a point on the circumference',
       circle_center_radius: 'Set radius above, then click center point',
       circle_three_points: 'Select or place 3 non-collinear points for the circle',
+      tangent: 'Select a point and a circle to construct tangent lines and tangent points',
       triangle: 'Select or place 3 vertices to construct a triangle',
       polygon: 'Click at least 3 vertices, then click the first vertex or press Finish / Enter',
       regular_polygon: 'Set side count, then select 2 adjacent vertices',
+      centroid: 'Click a triangle or 3 points for the Centroid (G)',
+      circumcenter: 'Click a triangle or 3 points for the Circumcenter (O)',
+      incenter: 'Click a triangle or 3 points for the Incenter (I)',
+      orthocenter: 'Click a triangle or 3 points for the Orthocenter (H)',
+      circumcircle: 'Click a triangle or 3 points for the Circumcircle',
+      incircle: 'Click a triangle or 3 points for the Incircle',
       text: 'Enter text above, then click the board or an object to anchor it',
       dragging: 'Dragging point — release to commit or press Esc to cancel',
     },
     kinds: {
       free_point: 'Free Point',
       point_on_object: 'Point on Object',
+      polygon_vertex: 'Regular Poly Vertex',
       line_two_points: 'Line',
       segment_two_points: 'Segment',
       ray_two_points: 'Ray',
@@ -361,6 +476,19 @@ export const MESSAGES: Record<Locale, Messages> = {
       polygon: 'Polygon',
       regular_polygon: 'Regular Polygon',
       text_annotation: 'Text Annotation',
+      intersection_point: 'Intersection',
+      midpoint_two_points: 'Midpoint',
+      midpoint_segment: 'Segment Midpoint',
+      perpendicular_line: 'Perpendicular Line',
+      parallel_line: 'Parallel Line',
+      perpendicular_bisector: 'Perp Bisector',
+      angle_bisector: 'Angle Bisector',
+      orthogonal_projection: 'Projection',
+      tangent_line: 'Tangent Line',
+      tangent_point: 'Tangent Point',
+      triangle_center: 'Triangle Center',
+      incircle: 'Incircle',
+      circumcircle: 'Circumcircle',
     },
     explorer: {
       title: 'Object Explorer',
@@ -381,6 +509,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       empty: 'Select an object on the board or explorer to edit its properties.',
       objectId: 'Stable Object ID',
       name: 'Label Name',
+      parents: 'Parent Objects',
       status: 'Mathematical Status',
       defined: 'Defined',
       undefined: 'Undefined / Degenerate',
