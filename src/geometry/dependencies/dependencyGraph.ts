@@ -189,6 +189,10 @@ export function getDependencyGraph(doc: GeometryDocument): DependencyGraph {
   return cached;
 }
 
+export function invalidateDependencyGraph(doc: GeometryDocument): void {
+  graphCache.delete(doc);
+}
+
 export function validateDocumentGraph(doc: GeometryDocument): GraphValidationResult {
   const errors: GraphValidationError[] = [];
 
