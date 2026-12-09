@@ -1,54 +1,65 @@
-# ENGINE_DECISIONS.md — Technology Decisions, Alternatives & Mathematical Risks
+# ENGINE_DECISIONS.md — Technology Stack, Compatibility Audit & Mathematical Risks
 
 ## 1. Geometry Engine Selection: JSXGraph
-### Decision
-Use **JSXGraph** (`jsxgraph@1.14.4`, dual-licensed `MIT OR LGPL-3.0-or-later`; we elect **MIT**) as the primary 2D dynamic geometry and rendering engine, wrapped behind `JSXGraphAdapter`.
+Use **JSXGraph** (`jsxgraph@1.14.4`, dual-licensed `MIT OR LGPL-3.0-or-later`; we elect **MIT**) wrapped behind an isolated `GeometryEngine` interface and `JSXGraphAdapter`.
 
 ### Alternatives Considered
 | Option | Pros | Cons | Verdict |
 | --- | --- | --- | --- |
-| **JSXGraph (Selected)** | Purpose-built for 2D dynamic geometry; native SVG & Canvas rendering; touch support; mature Euclidean primitives (circumcircle, perpendicular, intersections, conics); permissive MIT license. | Imperative API requires careful React lifecycle adapter; some internal naming/typing quirks need a strict wrapper. | **Selected** |
-| **Custom Geometry Engine + Konva/Pixi/SVG** | Complete control over every algorithm. | High risk of subtle bugs in circle-circle intersections, branch continuity, curve plotting, and hit-testing; massive engineering effort duplicating proven math. | Rejected |
-| **Forking / Embedding GeoGebra** | Feature-complete out of the box. | Heavy GWT/Java codebase; complex Non-Commercial / GPL / EUPL licensing restrictions on binaries, assets, and translations; violates independent-app objective. | Rejected |
-| **Desmos API** | Polished graphing UI. | Proprietary commercial API; not open-source; cannot be self-hosted independently. | Rejected |
+| **JSXGraph (Selected)** | Purpose-built 2D dynamic geometry engine; SVG/Canvas rendering; touch support; permissive MIT license. | Imperative API requires a strict React lifecycle adapter. | **Selected** |
+| **Custom Engine + Konva/SVG** | Full algorithmic control. | High effort & bug risk duplicating proven Euclidean/conic/hit-testing algorithms. | Rejected |
+| **Forking / Embedding GeoGebra** | Feature-rich out of the box. | Non-Commercial / GPL / EUPL licensing restrictions on binaries, assets, and translations; violates independent-app objective. | Rejected |
+| **Desmos API** | Polished graphing UX. | Proprietary commercial API; cannot be self-hosted freely. | Rejected |
 
 ---
 
-## 2. Core Frontend & Tooling Stack (Verified Versions)
-Package versions audited directly against the npm registry during Phase 0:
+## 2. Mutually Compatible Dependency Set (Phase 1 Baseline — Verified via npm Registry)
 
-| Category | Library | Latest Verified Version | License | Notes |
+All packages below were audited directly against `npm view <pkg> version engines peerDependencies` with **zero peer dependency conflicts** (no `--force` or `--legacy-peer-deps` required).
+
+- **Target Node.js Runtime**: **Node 22 LTS** (`>=22.13.0 <23.0.0`, `.nvmrc`: `22`) — compatible with local environment (`v22.20.0`), GitHub Actions (`22`), and Vercel Node 22.x runtime.
+
+### Runtime Dependencies (Phase 1)
+| Package | Selected Version | License | Node Engine | Peer Compatibility Notes |
 | --- | --- | --- | --- | --- |
-| UI Framework | `react` / `react-dom` | `19.3.1` | MIT | Mature concurrent UI |
-| Language | `typescript` | `7.0.2` (pin compatible 5.x/7.x with Vite/ESLint in Phase 1) | Apache-2.0 | `strict: true`, `noUncheckedIndexedAccess: true` |
-| Build Tool | `vite` | `8.4.2` | MIT | Fast HMR, native Vercel detection |
-| Geometry Engine | `jsxgraph` | `1.14.4` | MIT / LGPL-3.0-or-later | Elect MIT |
-| State Management | `zustand` | `5.1.0` | MIT | Minimal boilerplate, clean store slicing |
-| Styling | `tailwindcss` | `4.3.5` | MIT | Utility-first responsive & dark mode |
-| Icons | `lucide-react` | `1.89.0` | ISC | Clean vector icons + custom SVG for geometry tools |
-| Math Rendering | `katex` | `0.19.1` | MIT | Fast client-side LaTeX rendering |
-| Local DB | `dexie` | `4.4.7` | Apache-2.0 | IndexedDB autosave & crash recovery |
-| Schema Validation | `zod` | `4.6.7` | MIT | `.thaigeo` project validation & migrations |
-| Unit / Math Tests | `vitest` | `5.1.2` | MIT | Fast Vite-native test runner |
-| E2E Browser Tests | `@playwright/test` | `1.65.2` | Apache-2.0 | Real dragging & cross-browser tests |
+| `react` | `19.3.1` | `MIT` | `>=0.10.0` | Compatible with React DOM 19.3, Zustand 5, Lucide, RTL 16.3 |
+| `react-dom` | `19.3.1` | `MIT` | `>=0.10.0` | Matches `react@19.3.1` |
+| `jsxgraph` | `1.14.4` | `MIT OR LGPL-3.0-or-later` | `>=20.19.0` | Bundled locally (JS + CSS), MIT elected |
+| `zustand` | `5.1.0` | `MIT` | `>=12.20.0` | Peer `react >=18.0.0` satisfied |
+| `lucide-react` | `1.89.0` | `ISC` | — | Peer `react ^19.0.0` satisfied |
+| `zod` | `4.6.7` | `MIT` | — | Zero runtime deps; validates `GeometryDocument` |
 
-> **Compatibility Note for Phase 1**: Because `typescript@7.0.2` and `vite@8.4.2` are very recent major releases, Phase 1 installation will verify peer dependency compatibility across `eslint`, `typescript-eslint`, `@vitejs/plugin-react`, and `vitest`, pinning stable compatible versions in `package.json` and committing `package-lock.json`.
+### Development & Testing Dependencies (Phase 1)
+| Package | Selected Version | License | Why This Exact Version |
+| --- | --- | --- | --- |
+| `vite` | `8.4.2` | `MIT` | Latest stable Vite; native Vercel support; compatible with `@vitejs/plugin-react@6.3.1`, `@tailwindcss/vite@4.3.5`, `vitest@5.1.2` |
+| `@vitejs/plugin-react` | `6.3.1` | `MIT` | Peer `vite ^8.0.0`, `node >=22.12.0` |
+| `tailwindcss` + `@tailwindcss/vite` | `4.3.5` | `MIT` | Bundled Tailwind v4 CSS via Vite plugin (no CDN) |
+| `typescript` | `5.9.3` | `Apache-2.0` | **Chosen over `7.0.2`** because `typescript-eslint@8.75.0` requires `typescript >=4.8.4 <6.1.0` |
+| `eslint` + `@eslint/js` | `10.16.0` | `MIT` | Node `>=22.13.0`; flat config |
+| `typescript-eslint` | `8.75.0` | `MIT` | Peer `eslint ^10.0.0`, `typescript <6.1.0` |
+| `eslint-plugin-react-hooks` | `7.1.1` | `MIT` | Peer `eslint ^10.0.0` |
+| `vitest` | `5.1.2` | `MIT` | Peer `vite ^8.0.0`, `node ^22.12.0` |
+| `happy-dom` | `21.0.4` | `MIT` | **Chosen over `jsdom@31.0.1`** because `jsdom@31.0.1` requires `node ^22.22.2` while `happy-dom@21.0.4` supports `node >=20.0.0` |
+| `@testing-library/react` | `16.3.3` | `MIT` | Peer `react ^19.0.0` |
+| `@playwright/test` | `1.65.2` | `Apache-2.0` | Node `>=20`; real browser dragging & viewport tests |
+| `@types/react` / `@types/react-dom` | `19.3.3` / `19.3.0` | `MIT` | Exact React 19 types |
+| `@types/node` | `^22.15.0` | `MIT` | Matches Node 22 LTS & Vitest peer `^22.0.0` |
+
+> **Deferred Until Needed**: `katex` (Phase 4/6) and `dexie` (Phase 5) are audited in `LICENSE_AUDIT.md` and will be installed in the exact phase that uses them so Phase 1 carries zero unused dependencies.
 
 ---
 
-## 3. JSXGraph Adapter Guidelines
-- **Single Board Instance**: Strictly guard board creation in React `useEffect` (including React StrictMode double-mount in dev) by calling `JXG.JSXGraph.freeBoard(board)` on cleanup so no orphaned listeners or duplicate SVG roots ever occur.
-- **No Duplication Without Justification**: Delegate standard Euclidean constructions (lines, circles, perpendiculars, intersections, circumcircle, incircle) to JSXGraph. Write pure TypeScript math utilities only for:
-  1. Independent verification in tests (cross-checking JSXGraph outputs).
-  2. Export formatting (e.g., computing exact TikZ coordinates/arcs).
-  3. Specialized checks (e.g., DAG cycle detection, degeneracy classification).
+## 3. JSXGraph Adapter & Lifecycle Rules
+- **React StrictMode Safety**: In `useEffect`, initialize the JSXGraph board once per mount and unconditionally call `JXG.JSXGraph.freeBoard(board)` + remove all DOM/ResizeObserver listeners in the cleanup function.
+- **No Board Recreation on React State Changes**: Updating points, theme colors, axes/grid visibility, or locale updates attributes on the existing board instance rather than destroying and recreating the board.
+- **Equal Mathematical Axis Scaling**: Enforce `keepaspectratio: true` on board initialization and on resize so circles always render circular under default viewport scaling.
 
 ---
 
 ## 4. Mathematical & Engineering Risks
-1. **Collinear & Near-Degenerate Triangles**: Circumcenter shoots to infinity as triangle area approaches 0. *Mitigation*: Check normalized area `|AB × AC| / (|AB||AC|) < EPS_DET` and transition circumcenter/circumcircle to `degenerate`/`undefined` gracefully.
-2. **Intersection Branch Jumping**: Two circles or a line and circle have 2 intersection points that can swap indices when dragged through tangency. *Mitigation*: Use deterministic branch indexing + nearest-neighbor continuity checks where appropriate and document behavior in Phase 3 tests.
-3. **Coincident Points**: Creating a line/segment/circle from two identical points causes `NaN` slopes or zero-radius circles. *Mitigation*: Reject self-parenting at tool level and mark runtime state `degenerate` if dragged onto the same coordinate.
-4. **Undo/Redo Explosion During Dragging**: Recording every `mousemove` frame breaks Undo UX. *Mitigation*: Capture start position on `down`, commit a single `MovePointCommand` on `up`.
-5. **Expression Injection (Phase 4)**: Plotting `f(x)` with `eval`/`new Function` creates XSS vulnerabilities. *Mitigation*: Dedicated AST parser with explicit function allowlist only.
-6. **Thai Text & Math in Exports (Phase 6)**: SVG-to-PNG/PDF and TikZ exports often drop Thai glyphs or misplace KaTeX symbols. *Mitigation*: Embed/measure fonts properly for SVG/PNG/PDF and emit XeLaTeX (`fontspec` + Thai font) preambles for TikZ when Thai text is present.
+1. **Collinear & Extreme-Scale Degeneracies**: Addressed by scale-aware tolerances (`EPS_ABS`, `EPS_REL`, `EPS_LEN(L)`, `EPS_ANG`) documented in `docs/GEOMETRY_MODEL.md`.
+2. **Intersection Branch Continuity**: `branchIndex` is deterministic but cannot guarantee continuous identity through tangency; documented explicitly in `GEOMETRY_MODEL.md`.
+3. **Drag Transaction Integrity**: Pointer cancellation (`pointercancel`), `Escape`, lost pointer capture, no-op drags, and unmount mid-drag must never leave orphan transactions or corrupt `documentStore`.
+4. **Expression Security (Phase 4)**: Strictly AST allowlist parser; never `eval` or `new Function`.
+5. **Thai Text & Math Export (Phase 6)**: Bundled/measured fonts for SVG/PNG/PDF and XeLaTeX preambles for TikZ.

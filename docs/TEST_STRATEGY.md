@@ -1,43 +1,36 @@
-# TEST_STRATEGY.md — Testing & Mathematical Verification Strategy
+# TEST_STRATEGY.md — Testing & Independent Mathematical Verification Strategy
 
-## 1. Testing Pyramid for Dynamic Geometry
-Dynamic geometry software fails in two distinct ways: **UI/state regressions** and **silent mathematical inaccuracies**. ThaiGeo Studio tests both at every phase.
-
-| Layer | Tool | Scope | Run Frequency |
+## 1. Testing Pyramid
+| Layer | Tool | Scope | Frequency |
 | --- | --- | --- | --- |
-| **Static Analysis** | TypeScript (`strict`), ESLint | Type safety, unused vars, hook rules, no `any` leaks | Every commit & CI |
-| **Unit Tests** | Vitest | DAG topological sort, cycle detection, Undo/Redo stack, Zod schemas, migrations, safe math parser | Every commit & CI |
-| **Mathematical Invariant Tests** | Vitest | Deterministic & seeded-random tests over valid and near-degenerate Euclidean constructions | Every commit & CI (Phase 2+) |
-| **E2E Browser Tests** | Playwright | Real pointer clicks, dragging parent points, verifying live coordinate/measurement updates, reload recovery, exports | Every PR & CI |
-| **Visual & Manual Audit** | Browser Agent / Manual | Responsive layout, Thai typography, dark/light themes, exported file inspection | End of every Phase |
+| **Static Analysis** | TypeScript (`strict: true`), ESLint | Strict types, hook rules, zero unused/unsafe code | Every commit & CI |
+| **Unit Tests** | Vitest (`happy-dom`) | Document serialization, stable IDs, stores, single-transaction drag commands, Undo/Redo, StrictMode lifecycle, DAG, parser | Every commit & CI |
+| **Independent Mathematical Tests** | Vitest | Pure TypeScript reference formulas cross-checking geometric invariants, scale-aware tolerances, degenerate & recovery cases | Every commit & CI |
+| **E2E Browser Tests** | Playwright (Chromium) | Real pointer clicks/drags, coordinate sync, single-transaction drag, undo/redo, viewport/grid/axes/theme/i18n, responsive viewports | Every PR & CI |
+| **Visual Inspection** | Browser Agent / Manual | Desktop (`1440×900`), Laptop (`1280×720`), Tablet (`768×1024`), Mobile (`390×844`) | End of every Phase |
 
 ---
 
-## 2. Mathematical Invariants to Verify (Phases 2–4)
-All randomized mathematical tests MUST use a **deterministic PRNG seed** so failures are 100% reproducible in CI.
-
-- **Perpendicularity**: Normalized dot product `|(u · v) / (|u||v|)| < 1e-8`.
-- **Parallelism**: Normalized 2D cross product `|(u × v) / (|u||v|)| < 1e-8`.
-- **Circumcenter `O` & Circumcircle**: `|OA - OB| < 1e-7` and `|OB - OC| < 1e-7` across non-degenerate triangles.
-- **Incenter `I` & Incircle**: Equal perpendicular distances `d(I, AB) = d(I, BC) = d(I, CA)` within `1e-7`.
-- **Centroid `G`**: `G = ((A + B + C) / 3)` within `1e-9`.
-- **Orthocenter `H`**: Concurrency of all three altitudes (`AH ⊥ BC`, `BH ⊥ AC`, `CH ⊥ AB`).
-- **Euler Line**: Collinearity of `O, G, H` and division ratio `|GH| / |OG| = 2.0` (within `1e-6`) for non-equilateral, non-degenerate triangles.
-- **Nine-Point Circle**: Midpoints of sides, feet of altitudes, and midpoints from vertices to `H` all lie equidistant from the nine-point center `N = (O + H)/2`.
-- **Degeneracy Recovery**: Moving `A, B, C` to collinear positions produces `undefined`/`degenerate` without exceptions, and moving `A` away restores all valid invariants.
+## 2. Independent Mathematical Verification Policy
+- **Never trust engine-displayed labels alone.** Tests compute independent expected values directly from parent coordinates (e.g., exact circumcenter via perpendicular bisector intersection, projection foot `D = B + ((A-B)·u)u`, normalized dot product `(u·v)/(|u||v|)` with zero-vector guards).
+- **Scale-Aware Tolerances**: Apply `EPS_ABS`, `EPS_REL`, `EPS_LEN(L)`, and `EPS_ANG` from `docs/GEOMETRY_MODEL.md` rather than a single fixed epsilon.
+- **Degeneracy & Recovery Coverage**: Every dynamic construction suite must test:
+  1. Valid non-degenerate configurations (including deterministic seeded random sets).
+  2. Collinear / near-collinear / coincident / zero-radius / parallel configurations (must transition to `degenerate`/`undefined` without uncaught exceptions or `NaN` propagation).
+  3. Automatic recovery when parent points return to valid configurations.
 
 ---
 
-## 3. Playwright E2E Verification Rules
-- Never rely solely on static screenshots or DOM existence checks.
-- Every geometry phase MUST include Playwright tests that:
-  1. Construct shapes via actual toolbar clicks and canvas clicks.
-  2. Drag a parent point across the canvas using mouse events.
-  3. Assert that dependent measurements in the UI update numerically and match expected geometric values.
-  4. Assert zero `pageerror` / uncaught console errors.
+## 3. Playwright Viewport Matrix
+Every phase E2E suite verifies usability and layout integrity across:
+- **Desktop**: `1440 × 900`
+- **Laptop**: `1280 × 720`
+- **Tablet**: `768 × 1024`
+- **Mobile**: `390 × 844`
 
 ---
 
-## 4. Non-Negotiable Test Policy
-- Never weaken or delete an assertion to make a failing test pass.
-- Report exact command outputs and pass/fail counts at the end of every phase.
+## 4. Non-Negotiable QA Rules
+- Never relax assertions to hide a real defect.
+- Report measured performance timings separately from target goals, alongside exact test environment specs.
+- Report all actual command outputs, pass/fail counts, and known limitations honestly.

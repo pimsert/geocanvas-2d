@@ -4,8 +4,8 @@ Last Updated: 2026-12-09
 
 | Phase | Name | Branch | Status | Verification Summary |
 | --- | --- | --- | --- | --- |
-| **Phase 0** | Research & Architecture | `phase-0-architecture` | **Completed (Awaiting Approval)** | All 10 governance/architecture docs authored; isolated JSXGraph PoC (`poc/index.html`) verified in real browser (0 console errors; circumradius max error `4.44e-16`, perpendicularity `90.0000°` during mouse drag). |
-| **Phase 1** | Foundation & Deployment | `phase-1-foundation` | Not Started | Waiting for Phase 0 approval. |
+| **Phase 0** | Research & Architecture | `phase-0-architecture` | **Verified & Hardened (PASS)** | Stage A independent audit complete: mutually compatible dependency set pinned, scale-aware tolerances & dynamic identity hardened, `THIRD_PARTY_NOTICES.md` & `docs/PHASE_0_VERIFICATION.md` added, PoC verified for mouse drag, collinear/near-collinear degeneracy, and recovery (0 console errors). |
+| **Phase 1** | Foundation & Deployment | `phase-1-foundation` | **In Progress** | Branched from hardened `phase-0-architecture`. |
 | **Phase 2** | Core Geometry Tools | `phase-2-core-geometry` | Not Started | — |
 | **Phase 3** | Dynamic Construction Engine | `phase-3-dynamic-construction` | Not Started | — |
 | **Phase 4** | Advanced Mathematical Tools | `phase-4-advanced-mathematics` | Not Started | — |
