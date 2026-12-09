@@ -1,12 +1,27 @@
-# GeoCanvas 2D — เว็บแอปวาดรูปเรขาคณิต 2 มิติแบบ Interactive
+# ThaiGeo Studio
 
-เว็บแอปพลิเคชันสำหรับสร้างและสำรวจรูปเรขาคณิต 2 มิติสไตล์ GeoGebra Geometry พัฒนาด้วย **HTML**, **Tailwind CSS** และ **JSXGraph** (โหลดผ่าน CDN) พร้อมรองรับภาษาไทยเต็มรูปแบบ
+**ThaiGeo Studio** is an independently developed, browser-based 2D Dynamic Geometry application inspired by GeoGebra Geometry, designed for mathematics teachers, university lecturers, students, and researchers (Thai & English).
 
-## ฟีเจอร์หลัก
-- กระดานพิกัด X-Y เต็มหน้าจอ ซูมเข้า-ออก และเลื่อนกระดาน (Pan) ได้อิสระ
-- เครื่องมือวาดเรขาคณิตครบ 8 โหมด: เลือก/ลากจุด, วางจุด, ส่วนของเส้นตรง, เส้นตรง, วงกลม, รูปหลายเหลี่ยม, เส้นตั้งฉาก และวัดมุม
-- แถบข้อมูลด้านข้างแสดงรายการวัตถุ พร้อมค่าพิกัด ความยาว รัศมี สมการ พื้นที่ เส้นรอบรูป และขนาดมุมแบบ Real-time
-- ปุ่มซ่อน/แสดง, ลบวัตถุรายชิ้น, ล้างกระดานทั้งหมด, เปิด/ปิดกริด และดูดติดกริด (Snap to Grid)
+> **Current Status**: **Phase 0 (Research, Architecture & Proof of Concept)** in progress on branch `phase-0-architecture`.  
+> The initial v0 static prototype (`index.html`, `style.css`, `app.js`) remains deployed on `main` until Phase 1 is approved and merged.
 
-## การ Deploy ขึ้น Vercel
-โปรเจกต์นี้เป็น Static Web App (`index.html`, `style.css`, `app.js`) สามารถเชื่อมต่อ Repository จาก GitHub เข้ากับ [Vercel](https://vercel.com/) และกด **Deploy** ได้ทันทีโดยไม่ต้องตั้งค่า Build Command เพิ่มเติม
+## Planned Architecture & Tech Stack (v1.0)
+- **Frontend**: React + TypeScript (strict) + Vite + Tailwind CSS + Lucide React
+- **Geometry Engine**: JSXGraph (MIT / LGPL-3.0-or-later) behind an isolated Engine Adapter
+- **State & Persistence**: Zustand (serializable Geometry Document as Single Source of Truth) + Dexie (IndexedDB) + Zod
+- **Mathematics & Academic Export**: KaTeX, safe AST expression parser, SVG / PNG / PDF / TikZ-PGF export
+- **Testing & CI/CD**: Vitest (unit & mathematical invariant tests), Playwright (E2E browser tests), GitHub Actions, Vercel
+
+## Key Documentation
+- [AGENTS.md](./AGENTS.md) — Engineering rules, architectural invariants, and phase workflow
+- [ROADMAP.md](./ROADMAP.md) — Detailed 9-phase plan (Phases 0–8)
+- [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) — Layered architecture, data flow, and repository structure
+- [docs/GEOMETRY_MODEL.md](./docs/GEOMETRY_MODEL.md) — Geometry Document schema, DAG dependency model, and numerical tolerances
+- [docs/ENGINE_DECISIONS.md](./docs/ENGINE_DECISIONS.md) — Tech stack decisions, JSXGraph adapter strategy, and alternatives
+- [docs/TEST_STRATEGY.md](./docs/TEST_STRATEGY.md) — Mathematical verification, Playwright E2E, and regression policy
+- [docs/DEPLOYMENT.md](./docs/DEPLOYMENT.md) — GitHub branching, GitHub Actions CI, and Vercel deployment guide
+- [docs/LICENSE_AUDIT.md](./docs/LICENSE_AUDIT.md) — Third-party license audit and GeoGebra boundary policy
+- [docs/PHASE_STATUS.md](./docs/PHASE_STATUS.md) — Live phase tracking and verification evidence
+
+## Phase 0 Proof of Concept
+An isolated JSXGraph Proof of Concept demonstrating a draggable triangle, dynamically updated circumcircle, and perpendicular line with real-time mathematical invariant checks is available in [poc/index.html](./poc/index.html).

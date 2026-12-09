@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ThaiGeo Studio — Phase 0 JSXGraph Proof of Concept</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/jsxgraph@1.14.4/distrib/jsxgraph.css" />
+  <script src="https://cdn.jsdelivr.net/npm/jsxgraph@1.14.4/distrib/jsxgraphcore.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+      background: #f8fafc;
+      color: #0f172a;
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+    }
+    header {
+      padding: 12px 20px;
+      background: #ffffff;
+      border-bottom: 1px solid #e2e8f0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    header h1 {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 700;
+    }
+    header p {
+      margin: 2px 0 0;
+      font-size: 12px;
+      color: #64748b;
+    }
+    .badge {
+      display: inline-block;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .badge-pass { background: #dcfce7; color: #166534; }
+    .badge-warn { background: #fef3c7; color: #92400e; }
+    main {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 1fr 340px;
+      min-height: 0;
+    }
+    #jxgbox {
+      width: 100%;
+      height: 100%;
+      background: #ffffff;
+    }
+    aside {
+      border-left: 1px solid #e2e8f0;
+      background: #ffffff;
+      padding: 16px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .card {
+      border: 1px solid #e2e8f0;
+      border-radius: 10px;
+      padding: 12px;
+      background: #f8fafc;
+    }
+    .card h2 {
+      margin: 0 0 8px;
+      font-size: 13px;
+      font-weight: 700;
+      color: #334155;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .mono {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12px;
+      line-height: 1.65;
+      color: #1e293b;
+    }
+    button {
+      padding: 8px 12px;
+      border-radius: 8px;
+      border: 1px solid #cbd5e1;
+      background: #ffffff;
+      color: #0f172a;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:hover { background: #f1f5f9; }
+    .btn-row { display: flex; gap: 8px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>ThaiGeo Studio — Phase 0 JSXGraph Proof of Concept</h1>
+      <p>Draggable Triangle △ABC • Dynamic Circumcircle (O) • Perpendicular Altitude (A ⊥ BC)</p>
+    </div>
+    <span id="overall-status" class="badge badge-pass">INVARIANTS: PASS</span>
+  </header>
+
+  <main>
+    <div id="jxgbox"></div>
+    <aside>
+      <div class="card">
+        <h2>Parent Vertices (Draggable)</h2>
+        <div id="coords-readout" class="mono"></div>
+      </div>
+
+      <div class="card">
+        <h2>
+          Circumcircle Invariant
+          <span id="circum-badge" class="badge badge-pass">PASS</span>
+        </h2>
+        <div id="circum-readout" class="mono"></div>
+      </div>
+
+      <div class="card">
+        <h2>
+          Perpendicularity (p ⊥ BC)
+          <span id="perp-badge" class="badge badge-pass">PASS</span>
+        </h2>
+        <div id="perp-readout" class="mono"></div>
+      </div>
+
+      <div class="card">
+        <h2>Interactive Controls</h2>
+        <div class="btn-row">
+          <button id="btn-reset" type="button">Reset △ABC</button>
+          <button id="btn-move-a" type="button">Shift Vertex A</button>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <script>
+    (() => {
+      const EPS = 1e-7;
+
+      const board = JXG.JSXGraph.initBoard('jxgbox', {
+        boundingbox: [-8, 6, 8, -6],
+        axis: true,
+        grid: true,
+        keepaspectratio: true,
+        showCopyright: false,
+        showNavigation: false,
+        pan: { enabled: true, needShift: false },
+        zoom: { enabled: true, wheel: true, needShift: false }
+      });
+
+      // 1. Free draggable parent vertices A, B, C
+      const A = board.create('point', [-3, -1], {
+        name: 'A', size: 4.5, fillColor: '#4f46e5', strokeColor: '#ffffff', strokeWidth: 2
+      });
+      const B = board.create('point', [4, -2], {
+        name: 'B', size: 4.5, fillColor: '#4f46e5', strokeColor: '#ffffff', strokeWidth: 2
+      });
+      const C = board.create('point', [1, 3], {
+        name: 'C', size: 4.5, fillColor: '#4f46e5', strokeColor: '#ffffff', strokeWidth: 2
+      });
+
+      // 2. Dynamic triangle polygon & side BC
+      const triangle = board.create('polygon', [A, B, C], {
+        fillColor: '#6366f1',
+        fillOpacity: 0.12,
+        borders: { strokeColor: '#4338ca', strokeWidth: 2.2 }
+      });
+      const lineBC = board.create('line', [B, C], {
+        visible: false
+      });
+
+      // 3. Dynamic Circumcenter & Circumcircle
+      const O = board.create('circumcenter', [A, B, C], {
+        name: 'O', size: 3.5, fillColor: '#059669', strokeColor: '#ffffff', strokeWidth: 1.5
+      });
+      const circumcircle = board.create('circumcircle', [A, B, C], {
+        strokeColor: '#059669', strokeWidth: 2, fillColor: '#059669', fillOpacity: 0.04
+      });
+
+      // 4. Dynamic Perpendicular Line through A perpendicular to BC
+      const perpLine = board.create('perpendicular', [lineBC, A], {
+        name: 'p', strokeColor: '#e11d48', strokeWidth: 2, dash: 2
+      });
+      const footD = board.create('intersection', [perpLine, lineBC, 0], {
+        name: 'D', size: 3, fillColor: '#e11d48', strokeColor: '#ffffff', strokeWidth: 1.5
+      });
+      board.create('angle', [B, footD, A], {
+        radius: 0.45, orthoType: 'square', strokeColor: '#e11d48', fillColor: '#e11d48', fillOpacity: 0.15, name: ''
+      });
+
+      // DOM refs
+      const coordsEl = document.getElementById('coords-readout');
+      const circumEl = document.getElementById('circum-readout');
+      const perpEl = document.getElementById('perp-readout');
+      const circumBadge = document.getElementById('circum-badge');
+      const perpBadge = document.getElementById('perp-badge');
+      const overallStatus = document.getElementById('overall-status');
+
+      const dist = (p1, p2) => Math.hypot(p1.X() - p2.X(), p1.Y() - p2.Y());
+      const fmt = (n, d = 3) => (Number.isFinite(n) ? n.toFixed(d) : 'undefined');
+
+      function updateReadout() {
+        const ax = A.X(), ay = A.Y();
+        const bx = B.X(), by = B.Y();
+        const cx = C.X(), cy = C.Y();
+        const ox = O.X(), oy = O.Y();
+
+        coordsEl.innerHTML =
+          `A = (${fmt(ax, 2)}, ${fmt(ay, 2)})<br>` +
+          `B = (${fmt(bx, 2)}, ${fmt(by, 2)})<br>` +
+          `C = (${fmt(cx, 2)}, ${fmt(cy, 2)})<br>` +
+          `O = (${fmt(ox, 2)}, ${fmt(oy, 2)})`;
+
+        // Check degeneracy (triangle area)
+        const area2 = Math.abs((bx - ax) * (cy - ay) - (by - ay) * (cx - ax));
+        const isDegenerate = area2 < 1e-5;
+
+        let circumOk = false;
+        if (isDegenerate || !Number.isFinite(ox) || !Number.isFinite(oy)) {
+          circumEl.innerHTML = `Status: Degenerate (collinear vertices)`;
+          circumBadge.textContent = 'DEGENERATE';
+          circumBadge.className = 'badge badge-warn';
+        } else {
+          const oa = dist(O, A);
+          const ob = dist(O, B);
+          const oc = dist(O, C);
+          const maxErr = Math.max(Math.abs(oa - ob), Math.abs(ob - oc), Math.abs(oc - oa));
+          circumOk = maxErr < EPS;
+          circumEl.innerHTML =
+            `|OA| = ${fmt(oa, 6)}<br>` +
+            `|OB| = ${fmt(ob, 6)}<br>` +
+            `|OC| = ${fmt(oc, 6)}<br>` +
+            `max error = ${maxErr.toExponential(2)}`;
+          circumBadge.textContent = circumOk ? 'PASS' : 'FAIL';
+          circumBadge.className = `badge ${circumOk ? 'badge-pass' : 'badge-warn'}`;
+        }
+
+        // Check perpendicularity via normalized dot product of BC and perpLine direction
+        // perpLine.stdform = [c, a, b] -> direction vector is (-b, a)
+        const [, pa, pb] = perpLine.stdform;
+        const pDirX = -pb, pDirY = pa;
+        const bcX = cx - bx, bcY = cy - by;
+        const pNorm = Math.hypot(pDirX, pDirY);
+        const bcNorm = Math.hypot(bcX, bcY);
+
+        let perpOk = false;
+        if (pNorm < 1e-9 || bcNorm < 1e-9) {
+          perpEl.innerHTML = `Status: Degenerate (B = C)`;
+          perpBadge.textContent = 'DEGENERATE';
+          perpBadge.className = 'badge badge-warn';
+        } else {
+          const cosTheta = Math.abs((pDirX * bcX + pDirY * bcY) / (pNorm * bcNorm));
+          const angleDeg = (Math.acos(Math.min(1, cosTheta)) * 180) / Math.PI;
+          perpOk = cosTheta < EPS;
+          perpEl.innerHTML =
+            `Foot D = (${fmt(footD.X(), 2)}, ${fmt(footD.Y(), 2)})<br>` +
+            `|û · v̂| = ${cosTheta.toExponential(2)}<br>` +
+            `∠(p, BC) = ${fmt(angleDeg, 4)}°`;
+          perpBadge.textContent = perpOk ? 'PASS' : 'FAIL';
+          perpBadge.className = `badge ${perpOk ? 'badge-pass' : 'badge-warn'}`;
+        }
+
+        const allOk = circumOk && perpOk;
+        overallStatus.textContent = isDegenerate
+          ? 'STATE: DEGENERATE (SAFE)'
+          : allOk ? 'INVARIANTS: PASS' : 'INVARIANTS: CHECK';
+        overallStatus.className = `badge ${allOk ? 'badge-pass' : 'badge-warn'}`;
+      }
+
+      board.on('update', updateReadout);
+      updateReadout();
+
+      document.getElementById('btn-reset').addEventListener('click', () => {
+        A.moveTo([-3, -1]);
+        B.moveTo([4, -2]);
+        C.moveTo([1, 3]);
+      });
+
+      let shiftStep = 0;
+      document.getElementById('btn-move-a').addEventListener('click', () => {
+        const targets = [[-5, 2], [-1, -3], [0, 4], [-3, -1]];
+        const [tx, ty] = targets[shiftStep % targets.length];
+        shiftStep++;
+        A.moveTo([tx, ty], 200);
+      });
+    })();
+  </script>
+</body>
+</html>
