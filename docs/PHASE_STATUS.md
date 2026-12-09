@@ -5,8 +5,8 @@ Last Updated: 2026-12-09
 | Phase | Name | Branch | Status | Verification Summary |
 | --- | --- | --- | --- | --- |
 | **Phase 0** | Research & Architecture | `phase-0-architecture` | **Verified & Hardened (PASS)** | Stage A independent audit complete: mutually compatible dependency set pinned, scale-aware tolerances & dynamic identity hardened, `THIRD_PARTY_NOTICES.md` & `docs/PHASE_0_VERIFICATION.md` added, PoC verified for mouse drag, collinear/near-collinear degeneracy, and recovery (0 console errors). |
-| **Phase 1** | Foundation & Deployment | `phase-1-foundation` | **Completed (Awaiting Approval)** | React 19 + Strict TS 5.9 + Vite 8 + JSXGraph 1.14 + Zustand 5 + Tailwind 4 + Lucide + Zod; `JSXGraphAdapter` + 3 stores + single-transaction `MovePointCommand` + Light/Dark + TH/EN; `npm ci`, `typecheck`, `lint`, Vitest (12/12), Vite build (745ms), Playwright E2E (5/5 across 4 viewports) all PASS with 0 errors. |
-| **Phase 2** | Core Geometry Tools | `phase-2-core-geometry` | Not Started | — |
+| **Phase 1** | Foundation & Deployment | `phase-1-foundation` | **Locally Verified (Remote CI Pending)** | Verified baseline `4b7d04b`; `npm ci`, `lint`, `typecheck`, Vitest (12/12), Vite build, Playwright E2E (5/5) all PASS; remote push pending `gh auth refresh -s workflow`. |
+| **Phase 2** | Core Geometry Tools | `phase-2-core-geometry` | **Locally Verified (Awaiting Approval)** | Schema v2 + v1→v2 migration, derived DAG, pure topological evaluator, 13 object types, Tool FSM with live previews & atomic transactions, cascade delete dialog, 6 Demo projects; Vitest (23/23), Playwright E2E (9/9), `lint`, `typecheck`, `build` all PASS with 0 errors. |
 | **Phase 3** | Dynamic Construction Engine | `phase-3-dynamic-construction` | Not Started | — |
 | **Phase 4** | Advanced Mathematical Tools | `phase-4-advanced-mathematics` | Not Started | — |
 | **Phase 5** | Project Management & Editor | `phase-5-project-management` | Not Started | — |

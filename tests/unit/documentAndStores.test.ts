@@ -30,8 +30,12 @@ describe('GeometryDocument, Stores & Transactional Drag Commands', () => {
 
     const doc = useDocumentStore.getState().document;
     expect(doc.constructionOrder).toEqual([pA.id, pB.id]);
-    expect(doc.objects[pA.id]?.x).toBe(1);
-    expect(doc.objects[pA.id]?.y).toBe(2);
+    const storedA = doc.objects[pA.id];
+    expect(storedA?.kind).toBe('free_point');
+    if (storedA?.kind === 'free_point') {
+      expect(storedA.x).toBe(1);
+      expect(storedA.y).toBe(2);
+    }
   });
 
   it('preserves stable ID across renames and generates next name without collisions', () => {
@@ -68,7 +72,8 @@ describe('GeometryDocument, Stores & Transactional Drag Commands', () => {
     useRuntimeStore.getState().setDragging(p.id, [2.0, 2.5]);
     useRuntimeStore.getState().setDragging(p.id, [3.0, 4.0]);
 
-    expect(useDocumentStore.getState().document.objects[p.id]?.x).toBe(1);
+    const pBefore = useDocumentStore.getState().document.objects[p.id];
+    expect(pBefore?.kind === 'free_point' ? pBefore.x : null).toBe(1);
     expect(useDocumentStore.getState().undoStack).toHaveLength(1);
 
     // No-op drag must produce 0 history transactions
@@ -80,17 +85,17 @@ describe('GeometryDocument, Stores & Transactional Drag Commands', () => {
     const committed = useDocumentStore.getState().commitMovePoint(p.id, [1, 1], [3.0, 4.0]);
     expect(committed).toBe(true);
     expect(useDocumentStore.getState().undoStack).toHaveLength(2);
-    expect(useDocumentStore.getState().document.objects[p.id]?.x).toBe(3.0);
-    expect(useDocumentStore.getState().document.objects[p.id]?.y).toBe(4.0);
+    const pAfter = useDocumentStore.getState().document.objects[p.id];
+    expect(pAfter?.kind === 'free_point' ? [pAfter.x, pAfter.y] : null).toEqual([3.0, 4.0]);
 
     // Undo restores original coordinates; Redo reapplies moved coordinates
     expect(useDocumentStore.getState().undo()).toBe(true);
-    expect(useDocumentStore.getState().document.objects[p.id]?.x).toBe(1);
-    expect(useDocumentStore.getState().document.objects[p.id]?.y).toBe(1);
+    const pUndo = useDocumentStore.getState().document.objects[p.id];
+    expect(pUndo?.kind === 'free_point' ? [pUndo.x, pUndo.y] : null).toEqual([1, 1]);
 
     expect(useDocumentStore.getState().redo()).toBe(true);
-    expect(useDocumentStore.getState().document.objects[p.id]?.x).toBe(3.0);
-    expect(useDocumentStore.getState().document.objects[p.id]?.y).toBe(4.0);
+    const pRedo = useDocumentStore.getState().document.objects[p.id];
+    expect(pRedo?.kind === 'free_point' ? [pRedo.x, pRedo.y] : null).toEqual([3.0, 4.0]);
   });
 
   it('supports visibility, style updates, and undoable deletion', () => {

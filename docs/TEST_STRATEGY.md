@@ -30,6 +30,10 @@ Every phase E2E suite verifies usability and layout integrity across:
 
 ---
 
+- **Phase 2 Core Geometry Coverage**: `tests/mathematics/phase2Invariants.test.ts` (C1–C4, C6 seeded randomized scales `1e-4`, `1`, `1e4`, `1e5` offset), `tests/unit/phase2GraphAndTools.test.ts` (C5 DAG, migration, cascade delete + undo, atomic tool FSM), and `tests/e2e/phase2.spec.ts` (17 real browser workflows including touch tap on `390×844`).
+
+---
+
 ## 4. Non-Negotiable QA Rules
 - Never relax assertions to hide a real defect.
 - Report measured performance timings separately from target goals, alongside exact test environment specs.
