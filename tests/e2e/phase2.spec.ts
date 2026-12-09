@@ -169,17 +169,17 @@ test.describe('ThaiGeo Studio — Phase 2 Core Geometry E2E Suite', () => {
     await page.getByTestId('btn-finish-polygon').click();
     await expect(page.getByTestId('explorer-count')).toHaveText('9');
 
-    // 9. Create Regular Pentagon (5 sides)
+    // 9. Create Regular Pentagon (5 sides: 2 auto pts + regular_polygon + 3 polygon_vertex = +6 -> 15 objects)
     await page.getByTestId('tool-regular_polygon').click();
     await page.getByTestId('param-sides-input').fill('5');
     await page.mouse.click(box.x + box.width * 0.7, box.y + box.height * 0.6);
     await page.mouse.click(box.x + box.width * 0.8, box.y + box.height * 0.6);
-    await expect(page.getByTestId('explorer-count')).toHaveText('12');
+    await expect(page.getByTestId('explorer-count')).toHaveText('15');
 
     // 14. Change style (dash + color) on selected regular pentagon without breaking geometry
     await page.getByTestId('inspector-dash-2').click();
     await page.getByTestId('inspector-color-#e11d48').click();
-    await expect(page.getByTestId('explorer-count')).toHaveText('12');
+    await expect(page.getByTestId('explorer-count')).toHaveText('15');
 
     // 11–12. Cascade delete a parent vertex of the triangle -> confirmation dialog -> confirm -> Undo restores all
     const firstDelBtn = page.locator('[data-testid^="explorer-del-"]').first();
@@ -187,18 +187,18 @@ test.describe('ThaiGeo Studio — Phase 2 Core Geometry E2E Suite', () => {
     await expect(page.getByTestId('cascade-delete-dialog')).toBeVisible();
     await expect(page.getByTestId('cascade-delete-count')).toHaveText('2'); // vertex + triangle
     await page.getByTestId('cascade-delete-confirm').click();
-    await expect(page.getByTestId('explorer-count')).toHaveText('10');
+    await expect(page.getByTestId('explorer-count')).toHaveText('13');
 
     // Undo cascade delete restores both vertex and triangle
     await page.getByTestId('btn-undo').click();
-    await expect(page.getByTestId('explorer-count')).toHaveText('12');
+    await expect(page.getByTestId('explorer-count')).toHaveText('15');
 
     // 15. Switch Theme and Locale without resetting the board
     await page.getByTestId('btn-toggle-theme').click();
     await expect(page.locator('html')).toHaveClass(/dark/);
     await page.getByTestId('btn-toggle-locale').click();
     await expect(page.locator('html')).toHaveAttribute('lang', 'en');
-    await expect(page.getByTestId('explorer-count')).toHaveText('12');
+    await expect(page.getByTestId('explorer-count')).toHaveText('15');
     await expect(board.locator('svg')).toHaveCount(1);
 
     expect(errors).toEqual([]);

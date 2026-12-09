@@ -62,7 +62,7 @@ describe('Stage C5: Dependency Graph, Migration, Atomic Transactions & Tool FSM'
     });
 
     const migrated = parseDocument(v1Raw);
-    expect(migrated.schemaVersion).toBe(2);
+    expect(migrated.schemaVersion).toBe(3);
     expect(migrated.objects.p1?.style.dash).toBe(0);
     expect(migrated.objects.p1?.style.fontSize).toBe(13);
 
@@ -156,24 +156,24 @@ describe('Stage C5: Dependency Graph, Migration, Atomic Transactions & Tool FSM'
     expect(useDocumentStore.getState().document.constructionOrder).toHaveLength(0);
     expect(useDocumentStore.getState().undoStack).toHaveLength(0);
 
-    // Complete regular pentagon -> commits 2 auto points + 1 regular_polygon in ONE transaction
+    // Complete regular pentagon -> commits 2 auto points + 1 regular_polygon + 3 polygon_vertex = 6 objects in ONE transaction
     ctrl.handleClick({ ...baseCtx, world: [0, 0], doc: useDocumentStore.getState().document });
     const step2 = ctrl.handleClick({
       ...baseCtx,
       world: [3, 0],
       doc: useDocumentStore.getState().document,
     });
-    expect(step2.commitItems).toHaveLength(3);
+    expect(step2.commitItems).toHaveLength(6);
     expect(useDocumentStore.getState().commitBatchCreate(step2.commitItems!, step2.commitDescription)).toBe(true);
-    expect(useDocumentStore.getState().document.constructionOrder).toHaveLength(3);
+    expect(useDocumentStore.getState().document.constructionOrder).toHaveLength(6);
     expect(useDocumentStore.getState().undoStack).toHaveLength(1);
 
-    // Single Undo removes all 3 objects atomically
+    // Single Undo removes all 6 objects atomically
     useDocumentStore.getState().undo();
     expect(useDocumentStore.getState().document.constructionOrder).toHaveLength(0);
-    // Single Redo restores all 3 objects deterministically
+    // Single Redo restores all 6 objects deterministically
     useDocumentStore.getState().redo();
-    expect(useDocumentStore.getState().document.constructionOrder).toHaveLength(3);
+    expect(useDocumentStore.getState().document.constructionOrder).toHaveLength(6);
   });
 
   it('preserves constrained point definition across move and undo/redo without converting to free_point', () => {
