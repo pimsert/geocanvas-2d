@@ -2,8 +2,8 @@
 
 **ThaiGeo Studio** is an independently developed, browser-based 2D Dynamic Geometry application inspired by GeoGebra Geometry, designed for mathematics teachers, university lecturers, students, and researchers (Thai & English).
 
-> **Current Status**: **Phase 0 (Research, Architecture & Proof of Concept)** in progress on branch `phase-0-architecture`.  
-> The initial v0 static prototype (`index.html`, `style.css`, `app.js`) remains deployed on `main` until Phase 1 is approved and merged.
+> **Current Status**: **Phase 1 (Production Foundation)** completed on branch `phase-1-foundation` (awaiting approval before merge to `main`).  
+> Phase 0 architecture & hardening completed on `phase-0-architecture` (`c205094`).
 
 ## Planned Architecture & Tech Stack (v1.0)
 - **Frontend**: React + TypeScript (strict) + Vite + Tailwind CSS + Lucide React
