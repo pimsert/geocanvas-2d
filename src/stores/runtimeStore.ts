@@ -41,6 +41,8 @@ export interface RuntimeStoreState {
   ) => void;
   setHoveredId: (id: ObjectId | null) => void;
   setEvaluations: (evals: Record<ObjectId, EvaluatedObject>) => void;
+  setTransientSliderValue: (id: ObjectId, value: number) => void;
+  clearTransientSliderValue: (id: ObjectId) => void;
   setPreview: (preview: ToolPreview | null) => void;
   clearTransientCoord: (id: ObjectId) => void;
   setPointerCoords: (coords: readonly [number, number] | null) => void;
@@ -88,6 +90,22 @@ export const useRuntimeStore = create<RuntimeStoreState>((set) => ({
   setHoveredId: (hoveredId) => set({ hoveredId }),
 
   setEvaluations: (evaluations) => set({ evaluations }),
+
+  setTransientSliderValue: (id, value) =>
+    set((state) => ({
+      transientOverrides: {
+        ...state.transientOverrides,
+        [id]: { value },
+      },
+    })),
+
+  clearTransientSliderValue: (id) =>
+    set((state) => {
+      if (!(id in state.transientOverrides)) return state;
+      const next = { ...state.transientOverrides };
+      delete next[id];
+      return { transientOverrides: next };
+    }),
 
   setPreview: (preview) => set({ preview }),
 

@@ -7,16 +7,25 @@ import {
   Disc,
   Dot,
   Equal,
+  FlipHorizontal2,
   GitCommitHorizontal,
   Hexagon,
+  Maximize2,
   Minus,
   MousePointer2,
+  Move,
   MoveUpRight,
   Pentagon,
   Plus,
+  RotateCw,
+  Ruler,
   Slash,
+  SlidersHorizontal,
+  Spline,
   Split,
+  Square,
   Target,
+  TrendingUp,
   Triangle,
   Type,
   X,
@@ -33,7 +42,7 @@ interface ToolDescriptor {
   activeTool?: ActiveTool;
   available: boolean;
   labelKey: keyof (typeof MESSAGES)['en']['tools'];
-  futureNoteKey?: 'comingPhase4';
+  futureNoteKey?: 'comingPhase5';
   icon: typeof MousePointer2;
 }
 
@@ -102,10 +111,32 @@ const TOOL_GROUPS: ToolGroup[] = [
     ],
   },
   {
-    groupId: 'misc',
+    groupId: 'measure',
     tools: [
+      { id: 'distance', activeTool: 'distance', available: true, labelKey: 'distance', icon: Ruler },
+      { id: 'angle', activeTool: 'angle', available: true, labelKey: 'angle', icon: Compass },
+      { id: 'area', activeTool: 'area', available: true, labelKey: 'area', icon: Square },
+      { id: 'slope', activeTool: 'slope', available: true, labelKey: 'slope', icon: TrendingUp },
+    ],
+  },
+  {
+    groupId: 'transform',
+    tools: [
+      { id: 'translate', activeTool: 'translate', available: true, labelKey: 'translate', icon: Move },
+      { id: 'reflect_line', activeTool: 'reflect_line', available: true, labelKey: 'reflect_line', icon: FlipHorizontal2 },
+      { id: 'reflect_point', activeTool: 'reflect_point', available: true, labelKey: 'reflect_point', icon: Target },
+      { id: 'rotate', activeTool: 'rotate', available: true, labelKey: 'rotate', icon: RotateCw },
+      { id: 'dilate', activeTool: 'dilate', available: true, labelKey: 'dilate', icon: Maximize2 },
+    ],
+  },
+  {
+    groupId: 'algebra_conics',
+    tools: [
+      { id: 'slider', activeTool: 'slider', available: true, labelKey: 'slider', icon: SlidersHorizontal },
+      { id: 'parabola', activeTool: 'parabola', available: true, labelKey: 'parabola', icon: Spline },
+      { id: 'ellipse', activeTool: 'ellipse', available: true, labelKey: 'ellipse', icon: Circle },
+      { id: 'hyperbola', activeTool: 'hyperbola', available: true, labelKey: 'hyperbola', icon: Spline },
       { id: 'text', activeTool: 'text', available: true, labelKey: 'text', icon: Type },
-      { id: 'angle', available: false, labelKey: 'angle', futureNoteKey: 'comingPhase4', icon: Compass },
     ],
   },
 ];
@@ -123,6 +154,10 @@ export function Toolbar() {
   const setRegularOrientationInput = useUIStore((s) => s.setRegularOrientationInput);
   const textInput = useUIStore((s) => s.textInput);
   const setTextInput = useUIStore((s) => s.setTextInput);
+  const rotateAngleInput = useUIStore((s) => s.rotateAngleInput);
+  const setRotateAngleInput = useUIStore((s) => s.setRotateAngleInput);
+  const dilateFactorInput = useUIStore((s) => s.dilateFactorInput);
+  const setDilateFactorInput = useUIStore((s) => s.setDilateFactorInput);
 
   const t = MESSAGES[locale];
 
@@ -272,6 +307,46 @@ export function Toolbar() {
             value={textInput}
             onChange={(e) => setTextInput(e.target.value)}
             className="w-64 max-w-full px-2 py-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs"
+          />
+        </div>
+      )}
+
+      {activeTool === 'rotate' && (
+        <div
+          data-testid="tool-params-rotate"
+          className="px-3 py-1.5 border-t border-slate-200/70 dark:border-slate-800 flex items-center gap-2 text-xs bg-white/80 dark:bg-slate-900"
+        >
+          <label htmlFor="param-rotate-input" className="font-medium text-slate-600 dark:text-slate-300">
+            {t.tools.rotateAngleLabel}:
+          </label>
+          <input
+            id="param-rotate-input"
+            data-testid="param-rotate-input"
+            type="text"
+            maxLength={100}
+            value={rotateAngleInput}
+            onChange={(e) => setRotateAngleInput(e.target.value)}
+            className="w-36 px-2 py-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 font-mono-math text-xs"
+          />
+        </div>
+      )}
+
+      {activeTool === 'dilate' && (
+        <div
+          data-testid="tool-params-dilate"
+          className="px-3 py-1.5 border-t border-slate-200/70 dark:border-slate-800 flex items-center gap-2 text-xs bg-white/80 dark:bg-slate-900"
+        >
+          <label htmlFor="param-dilate-input" className="font-medium text-slate-600 dark:text-slate-300">
+            {t.tools.dilateFactorLabel}:
+          </label>
+          <input
+            id="param-dilate-input"
+            data-testid="param-dilate-input"
+            type="text"
+            maxLength={100}
+            value={dilateFactorInput}
+            onChange={(e) => setDilateFactorInput(e.target.value)}
+            className="w-36 px-2 py-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 font-mono-math text-xs"
           />
         </div>
       )}

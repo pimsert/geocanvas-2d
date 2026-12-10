@@ -48,14 +48,28 @@ export interface Messages {
     orthocenter: string;
     circumcircle: string;
     incircle: string;
-    text: string;
+    distance: string;
     angle: string;
-    comingPhase4: string;
+    area: string;
+    slope: string;
+    translate: string;
+    reflect_line: string;
+    reflect_point: string;
+    rotate: string;
+    dilate: string;
+    slider: string;
+    parabola: string;
+    ellipse: string;
+    hyperbola: string;
+    text: string;
+    comingPhase5: string;
     radiusLabel: string;
     sidesLabel: string;
     ccw: string;
     cw: string;
     textLabel: string;
+    rotateAngleLabel: string;
+    dilateFactorLabel: string;
     finishPolygon: string;
     cancelStep: string;
   };
@@ -88,6 +102,19 @@ export interface Messages {
     orthocenter: string;
     circumcircle: string;
     incircle: string;
+    distance: string;
+    angle: string;
+    area: string;
+    slope: string;
+    translate: string;
+    reflect_line: string;
+    reflect_point: string;
+    rotate: string;
+    dilate: string;
+    slider: string;
+    parabola: string;
+    ellipse: string;
+    hyperbola: string;
     text: string;
     dragging: string;
   };
@@ -119,6 +146,16 @@ export interface Messages {
     triangle_center: string;
     incircle: string;
     circumcircle: string;
+    numeric_slider: string;
+    numeric_expression: string;
+    measurement: string;
+    point_expression: string;
+    transformed_object: string;
+    function_plot: string;
+    parametric_curve: string;
+    conic_parabola: string;
+    conic_ellipse: string;
+    conic_hyperbola: string;
   };
   explorer: {
     title: string;
@@ -188,8 +225,8 @@ export interface Messages {
 export const MESSAGES: Record<Locale, Messages> = {
   th: {
     appName: 'ThaiGeo Studio',
-    appSubtitle: 'เรขาคณิตพลวัต 2 มิติ',
-    phaseBadge: 'Phase 3',
+    appSubtitle: 'เรขาคณิตพลวัตและคณิตศาสตร์ขั้นสูง 2 มิติ',
+    phaseBadge: 'Phase 4',
     menus: {
       newCanvas: 'ล้างกระดานใหม่',
       demos: 'ตัวอย่าง (Demo)',
@@ -234,14 +271,28 @@ export const MESSAGES: Record<Locale, Messages> = {
       orthocenter: 'จุดออร์โท (H)',
       circumcircle: 'วงกลมล้อมรอบ',
       incircle: 'วงกลมแนบใน',
-      text: 'ข้อความ',
+      distance: 'วัดระยะทาง',
       angle: 'วัดมุม',
-      comingPhase4: 'พร้อมใช้งานใน Phase 4',
+      area: 'วัดพื้นที่',
+      slope: 'วัดความชัน',
+      translate: 'เลื่อนขนาน',
+      reflect_line: 'สะท้อนเส้น',
+      reflect_point: 'สะท้อนจุด',
+      rotate: 'หมุน',
+      dilate: 'ย่อ/ขยาย',
+      slider: 'ตัวเลื่อน (Slider)',
+      parabola: 'พาราโบลา',
+      ellipse: 'วงรี',
+      hyperbola: 'ไฮเพอร์โบลา',
+      text: 'ข้อความ',
+      comingPhase5: 'พร้อมใช้งานใน Phase 5',
       radiusLabel: 'รัศมี r',
       sidesLabel: 'จำนวนด้าน n',
       ccw: 'ทวนเข็ม (CCW)',
       cw: 'ตามเข็ม (CW)',
       textLabel: 'ข้อความ',
+      rotateAngleLabel: 'มุมหมุน (เช่น 45° หรือ theta)',
+      dilateFactorLabel: 'อัตราส่วน k (เช่น 2 หรือ k)',
       finishPolygon: 'ปิดรูป',
       cancelStep: 'ยกเลิก',
     },
@@ -274,6 +325,19 @@ export const MESSAGES: Record<Locale, Messages> = {
       orthocenter: 'คลิกสามเหลี่ยมหรือเลือก 3 จุดเพื่อสร้างจุดตัดส่วนสูง (H)',
       circumcircle: 'คลิกสามเหลี่ยมหรือเลือก 3 จุดเพื่อสร้างวงกลมล้อมรอบ',
       incircle: 'คลิกสามเหลี่ยมหรือเลือก 3 จุดเพื่อสร้างวงกลมแนบใน',
+      distance: 'เลือกจุด 2 จุด ส่วนของเส้นตรง หรือจุดกับเส้น เพื่อวัดระยะทางแบบพลวัต',
+      angle: 'เลือก 3 จุด (แขน 1 → จุดยอดมุม → แขน 2) เพื่อวัดมุมแบบพลวัต',
+      area: 'คลิกรูปหลายเหลี่ยมหรือวงกลมเพื่อวัดพื้นที่แบบพลวัต',
+      slope: 'คลิกเส้นตรง ส่วนของเส้นตรง หรือรังสีเพื่อวัดความชัน',
+      translate: 'เลือกวัตถุที่จะเลื่อนขนาน แล้วเลือกเวกเตอร์กำหนดทิศทางและระยะ',
+      reflect_line: 'เลือกวัตถุที่จะสะท้อน แล้วเลือกเส้นตรงเป็นแกนสะท้อน',
+      reflect_point: 'เลือกวัตถุที่จะสะท้อน แล้วเลือกจุดศูนย์กลางการสะท้อน',
+      rotate: 'กำหนดมุมหมุนด้านบน แล้วเลือกวัตถุและจุดศูนย์กลางการหมุน',
+      dilate: 'กำหนดอัตราส่วน k ด้านบน แล้วเลือกวัตถุและจุดศูนย์กลางการย่อขยาย',
+      slider: 'คลิกบนกระดานเพื่อสร้างตัวเลื่อนพารามิเตอร์ (Slider) ใหม่',
+      parabola: 'เลือกจุดโฟกัสและเส้นไดเรกตริกซ์เพื่อสร้างพาราโบลา',
+      ellipse: 'เลือกจุดโฟกัส 2 จุด แล้วเลือกจุดบนวงรี (หรือจุดที่ 3)',
+      hyperbola: 'เลือกจุดโฟกัส 2 จุด แล้วเลือกจุดบนไฮเพอร์โบลา (หรือจุดที่ 3)',
       text: 'พิมพ์ข้อความด้านบน แล้วคลิกบนกระดานหรือบนวัตถุเพื่อปักหมุดข้อความ',
       dragging: 'กำลังลากจุด — ปล่อยเมาส์เพื่อบันทึก หรือกด Esc เพื่อยกเลิก',
     },
@@ -305,6 +369,16 @@ export const MESSAGES: Record<Locale, Messages> = {
       triangle_center: 'จุดศูนย์กลางสามเหลี่ยม',
       incircle: 'วงกลมแนบใน',
       circumcircle: 'วงกลมล้อมรอบ',
+      numeric_slider: 'ตัวเลื่อน (Slider)',
+      numeric_expression: 'นิพจน์ตัวเลข',
+      measurement: 'การวัดค่าพลวัต',
+      point_expression: 'จุดจากนิพจน์',
+      transformed_object: 'วัตถุแปลงเรขาคณิต',
+      function_plot: 'กราฟฟังก์ชัน',
+      parametric_curve: 'เส้นโค้งพาราเมตริก',
+      conic_parabola: 'พาราโบลา',
+      conic_ellipse: 'วงรี',
+      conic_hyperbola: 'ไฮเพอร์โบลา',
     },
     explorer: {
       title: 'รายการวัตถุ',
@@ -354,8 +428,8 @@ export const MESSAGES: Record<Locale, Messages> = {
     },
     commandBar: {
       label: 'คำสั่งคณิตศาสตร์',
-      placeholder: 'ช่องป้อนคำสั่งคณิตศาสตร์ เช่น Point(2, 3), Line(A, B) — เปิดใช้งานใน Phase 4',
-      badge: 'Phase 4',
+      placeholder: 'พิมพ์คำสั่ง เช่น f(x) = a*x^2 + b*x + c, a = Slider(-5, 5, 0.1), Point(2, f(2))',
+      badge: 'Active',
     },
     statusBar: {
       objects: 'วัตถุ',
@@ -372,8 +446,8 @@ export const MESSAGES: Record<Locale, Messages> = {
   },
   en: {
     appName: 'ThaiGeo Studio',
-    appSubtitle: '2D Dynamic Geometry',
-    phaseBadge: 'Phase 3',
+    appSubtitle: '2D Dynamic Geometry & Advanced Math',
+    phaseBadge: 'Phase 4',
     menus: {
       newCanvas: 'New Canvas',
       demos: 'Examples (Demo)',
@@ -418,14 +492,28 @@ export const MESSAGES: Record<Locale, Messages> = {
       orthocenter: 'Orthocenter (H)',
       circumcircle: 'Circumcircle',
       incircle: 'Incircle',
-      text: 'Text',
+      distance: 'Distance',
       angle: 'Angle',
-      comingPhase4: 'Scheduled for Phase 4',
+      area: 'Area',
+      slope: 'Slope',
+      translate: 'Translate',
+      reflect_line: 'Reflect Line',
+      reflect_point: 'Reflect Point',
+      rotate: 'Rotate',
+      dilate: 'Dilate',
+      slider: 'Slider',
+      parabola: 'Parabola',
+      ellipse: 'Ellipse',
+      hyperbola: 'Hyperbola',
+      text: 'Text',
+      comingPhase5: 'Scheduled for Phase 5',
       radiusLabel: 'Radius r',
       sidesLabel: 'Sides n',
       ccw: 'CCW',
       cw: 'CW',
       textLabel: 'Text',
+      rotateAngleLabel: 'Angle (e.g. 45° or theta)',
+      dilateFactorLabel: 'Scale k (e.g. 2 or k)',
       finishPolygon: 'Finish',
       cancelStep: 'Cancel',
     },
@@ -458,6 +546,19 @@ export const MESSAGES: Record<Locale, Messages> = {
       orthocenter: 'Click a triangle or 3 points for the Orthocenter (H)',
       circumcircle: 'Click a triangle or 3 points for the Circumcircle',
       incircle: 'Click a triangle or 3 points for the Incircle',
+      distance: 'Select 2 points, a segment, or a point and line to measure distance',
+      angle: 'Select 3 points (Arm 1 → Vertex → Arm 2) to measure the dynamic angle',
+      area: 'Click a polygon or circle to measure its dynamic area',
+      slope: 'Click a line, segment, or ray to measure its slope',
+      translate: 'Select an object to translate, then select a translation vector',
+      reflect_line: 'Select an object to reflect, then select a reflection line',
+      reflect_point: 'Select an object to reflect, then select a center point',
+      rotate: 'Set rotation angle above, then select object and center point',
+      dilate: 'Set scale factor k above, then select object and center point',
+      slider: 'Click on the board to create a new numeric slider parameter',
+      parabola: 'Select a focus point and a directrix line for the parabola',
+      ellipse: 'Select 2 focus points and a point on the ellipse',
+      hyperbola: 'Select 2 focus points and a point on the hyperbola',
       text: 'Enter text above, then click the board or an object to anchor it',
       dragging: 'Dragging point — release to commit or press Esc to cancel',
     },
@@ -489,6 +590,16 @@ export const MESSAGES: Record<Locale, Messages> = {
       triangle_center: 'Triangle Center',
       incircle: 'Incircle',
       circumcircle: 'Circumcircle',
+      numeric_slider: 'Slider',
+      numeric_expression: 'Numeric Expression',
+      measurement: 'Measurement',
+      point_expression: 'Expression Point',
+      transformed_object: 'Transformed Object',
+      function_plot: 'Function Graph',
+      parametric_curve: 'Parametric Curve',
+      conic_parabola: 'Parabola',
+      conic_ellipse: 'Ellipse',
+      conic_hyperbola: 'Hyperbola',
     },
     explorer: {
       title: 'Object Explorer',
@@ -538,8 +649,8 @@ export const MESSAGES: Record<Locale, Messages> = {
     },
     commandBar: {
       label: 'Math Command',
-      placeholder: 'Mathematical command bar e.g. Point(2, 3), Line(A, B) — scheduled for Phase 4',
-      badge: 'Phase 4',
+      placeholder: 'Enter command e.g. f(x) = a*x^2 + b*x + c, a = Slider(-5, 5, 0.1), Point(2, f(2))',
+      badge: 'Active',
     },
     statusBar: {
       objects: 'Objects',

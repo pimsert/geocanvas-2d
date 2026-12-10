@@ -67,7 +67,7 @@ export function Header({ onResetViewport }: HeaderProps) {
     }`;
 
   return (
-    <header className="h-12 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-3 flex items-center justify-between gap-2 shrink-0 z-30">
+    <header className="h-12 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-3 flex items-center justify-between gap-2 shrink-0 z-40">
       {/* Left: Brand, File, Demo & History */}
       <div className="flex items-center gap-1.5 min-w-0">
         <button
@@ -128,7 +128,7 @@ export function Header({ onResetViewport }: HeaderProps) {
             {demoOpen && (
               <div
                 data-testid="demos-menu"
-                className="absolute left-0 mt-1 w-72 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-lg py-1.5 z-50"
+                className="absolute left-0 mt-1 w-80 max-h-[70vh] overflow-y-auto bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-lg py-1.5 z-50"
               >
                 {DEMO_PROJECTS.map((demo) => (
                   <button

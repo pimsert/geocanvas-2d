@@ -46,6 +46,8 @@ export interface DocumentStoreState {
     fromEdge?: number,
     toEdge?: number
   ) => boolean;
+  commitSliderValue: (id: ObjectId, fromValue: number, toValue: number) => boolean;
+  setSliderAnimation: (id: ObjectId, animating: boolean) => void;
   updateObject: (
     id: ObjectId,
     updater: (current: GeoObjectDefinition) => GeoObjectDefinition
@@ -169,6 +171,38 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => ({
       redoStack: [],
     });
     return true;
+  },
+
+  commitSliderValue: (id, fromValue, toValue) => {
+    const { document, undoStack } = get();
+    const existing = document.objects[id];
+    if (!existing || existing.kind !== 'numeric_slider' || existing.locked) return false;
+    const clamped = Math.max(existing.min, Math.min(existing.max, toValue));
+    if (!Number.isFinite(clamped) || Math.abs(clamped - fromValue) <= EPS_ABS) return false;
+    const before = { ...existing, value: fromValue };
+    const after = { ...existing, value: clamped };
+    const cmd = new UpdateObjectCommand(before, after);
+    set({
+      document: cmd.apply(document),
+      undoStack: [...undoStack, cmd],
+      redoStack: [],
+    });
+    return true;
+  },
+
+  setSliderAnimation: (id, animate) => {
+    const { document } = get();
+    const existing = document.objects[id];
+    if (!existing || existing.kind !== 'numeric_slider' || existing.animate === animate) return;
+    set({
+      document: {
+        ...document,
+        objects: {
+          ...document.objects,
+          [id]: { ...existing, animate },
+        },
+      },
+    });
   },
 
   updateObject: (id, updater) => {

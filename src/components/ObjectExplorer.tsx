@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import {
   AlertTriangle,
   ArrowUpRight,
@@ -5,11 +6,17 @@ import {
   Dot,
   Eye,
   EyeOff,
+  FunctionSquare,
   Hexagon,
   Minus,
   MoveUpRight,
+  Pause,
   Pentagon,
+  Play,
+  Ruler,
   Slash,
+  SlidersHorizontal,
+  Spline,
   Target,
   Trash2,
   Triangle,
@@ -18,6 +25,7 @@ import {
 import type { EvaluatedObject } from '../geometry/evaluation/evaluator';
 import {
   isCircleKind,
+  isConicKind,
   isLinearKind,
   isPointKind,
   isPolygonKind,
@@ -45,6 +53,13 @@ function getKindIcon(kind: GeoObjectDefinition['kind']) {
   if (kind === 'triangle') return Triangle;
   if (kind === 'regular_polygon') return Hexagon;
   if (isPolygonKind(kind)) return Pentagon;
+  if (kind === 'numeric_slider') return SlidersHorizontal;
+  if (kind === 'numeric_expression' || kind === 'function_plot' || kind === 'parametric_curve') {
+    return FunctionSquare;
+  }
+  if (kind === 'measurement') return Ruler;
+  if (isConicKind(kind)) return Spline;
+  if (kind === 'transformed_object') return Target;
   return Type;
 }
 
@@ -101,6 +116,59 @@ export function formatEvaluatedSummary(
   if (def.kind === 'text_annotation') {
     return def.text.length > 28 ? `${def.text.slice(0, 28)}…` : def.text;
   }
+  if (def.kind === 'numeric_slider') {
+    const val = ev && ev.kind === 'numeric_slider' && ev.value !== undefined ? ev.value : def.value;
+    return `${def.name} = ${fmt(val, 2)} [${def.min}, ${def.max}]`;
+  }
+  if (def.kind === 'numeric_expression') {
+    const val = ev && ev.kind === 'numeric_expression' ? ev.value : undefined;
+    return val !== undefined ? `${def.expression} = ${fmt(val, 3)}` : def.expression;
+  }
+  if (def.kind === 'measurement') {
+    if (ev && ev.kind === 'measurement' && ev.value !== undefined) {
+      if (def.metric === 'angle_three_points' || def.metric === 'angle_lines') {
+        return `${fmt(ev.angleDeg ?? ev.value, 2)}°`;
+      }
+      return fmt(ev.value, 3);
+    }
+    return '—';
+  }
+  if (def.kind === 'transformed_object' && ev && ev.kind === 'transformed_object') {
+    if (ev.shapeKind === 'point' && ev.x !== undefined && ev.y !== undefined) {
+      return `(${fmt(ev.x)}, ${fmt(ev.y)})`;
+    }
+    if (ev.shapeKind === 'circle' && ev.radius !== undefined) {
+      return `r = ${fmt(ev.radius)}`;
+    }
+    if (ev.shapeKind === 'polygon' && ev.area !== undefined) {
+      return `A = ${fmt(ev.area)} • P = ${fmt(ev.perimeter ?? 0)}`;
+    }
+    if (ev.length !== undefined) {
+      return `L = ${fmt(ev.length)}`;
+    }
+    return def.op;
+  }
+  if (def.kind === 'function_plot') {
+    return `${def.name}(${def.paramName}) = ${def.expression}`;
+  }
+  if (def.kind === 'parametric_curve') {
+    return `(${def.xExpr}, ${def.yExpr})`;
+  }
+  if (def.kind === 'conic_parabola') {
+    return ev && ev.kind === 'conic_parabola' && ev.conicVertex
+      ? `V(${fmt(ev.conicVertex[0])}, ${fmt(ev.conicVertex[1])})`
+      : 'Parabola';
+  }
+  if (def.kind === 'conic_ellipse') {
+    return ev && ev.kind === 'conic_ellipse' && ev.semiMajorA !== undefined && ev.semiMinorB !== undefined
+      ? `a = ${fmt(ev.semiMajorA)} • b = ${fmt(ev.semiMinorB)}`
+      : 'Ellipse';
+  }
+  if (def.kind === 'conic_hyperbola') {
+    return ev && ev.kind === 'conic_hyperbola' && ev.semiMajorA !== undefined && ev.semiMinorB !== undefined
+      ? `a = ${fmt(ev.semiMajorA)} • b = ${fmt(ev.semiMinorB)}`
+      : 'Hyperbola';
+  }
   return '—';
 }
 
@@ -113,11 +181,68 @@ export function ObjectExplorer() {
   const objects = useDocumentStore((s) => s.document.objects);
   const order = useDocumentStore((s) => s.document.constructionOrder);
   const setObjectVisibility = useDocumentStore((s) => s.setObjectVisibility);
+  const commitSliderValue = useDocumentStore((s) => s.commitSliderValue);
+  const setSliderAnimation = useDocumentStore((s) => s.setSliderAnimation);
   const getCascadeDeleteIds = useDocumentStore((s) => s.getCascadeDeleteIds);
   const deleteObject = useDocumentStore((s) => s.deleteObject);
 
   const transientCoords = useRuntimeStore((s) => s.transientCoords);
+  const transientOverrides = useRuntimeStore((s) => s.transientOverrides);
+  const setTransientSliderValue = useRuntimeStore((s) => s.setTransientSliderValue);
+  const clearTransientSliderValue = useRuntimeStore((s) => s.clearTransientSliderValue);
   const evaluations = useRuntimeStore((s) => s.evaluations);
+
+  const sliderDragStartRef = useRef<Record<string, number>>({});
+  const animDirectionRef = useRef<Record<string, 1 | -1>>({});
+
+  // Bounded animation loop for active numeric sliders; cleans up on unmount or pause
+  const hasAnimatingSlider = order.some((id) => {
+    const o = objects[id];
+    return o?.kind === 'numeric_slider' && o.animate;
+  });
+
+  useEffect(() => {
+    if (!hasAnimatingSlider) return;
+    let rafId = 0;
+    let lastTime = performance.now();
+
+    const stepFrame = (now: number) => {
+      const dt = Math.min(0.05, Math.max(0, (now - lastTime) / 1000));
+      lastTime = now;
+      const docObjs = useDocumentStore.getState().document.objects;
+      const rt = useRuntimeStore.getState();
+
+      for (const obj of Object.values(docObjs)) {
+        if (obj.kind !== 'numeric_slider' || !obj.animate) continue;
+        const range = obj.max - obj.min;
+        if (range <= 0) continue;
+        const cur = rt.transientOverrides[obj.id]?.value ?? obj.value;
+        const dir = animDirectionRef.current[obj.id] ?? 1;
+        const speedPerSec = (range / 5) * obj.speed;
+        let next = cur + dir * speedPerSec * dt;
+
+        if (obj.animationMode === 'oscillate') {
+          if (next >= obj.max) {
+            next = obj.max;
+            animDirectionRef.current[obj.id] = -1;
+          } else if (next <= obj.min) {
+            next = obj.min;
+            animDirectionRef.current[obj.id] = 1;
+          }
+        } else {
+          if (next > obj.max) next = obj.min;
+        }
+        rt.setTransientSliderValue(obj.id, next);
+      }
+
+      rafId = requestAnimationFrame(stepFrame);
+    };
+
+    rafId = requestAnimationFrame(stepFrame);
+    return () => {
+      cancelAnimationFrame(rafId);
+    };
+  }, [hasAnimatingSlider]);
 
   const t = MESSAGES[locale];
 
@@ -233,6 +358,73 @@ export function ObjectExplorer() {
                     >
                       {formatEvaluatedSummary(obj, ev, live)}
                     </div>
+                    {obj.kind === 'numeric_slider' && (
+                      <div
+                        className="mt-1.5 flex items-center gap-1.5"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <button
+                          type="button"
+                          data-testid={`slider-play-${id}`}
+                          aria-label={obj.animate ? 'Pause slider' : 'Play slider'}
+                          onClick={() => {
+                            if (obj.animate) {
+                              const finalVal = transientOverrides[id]?.value ?? obj.value;
+                              setSliderAnimation(id, false);
+                              commitSliderValue(id, obj.value, finalVal);
+                              clearTransientSliderValue(id);
+                            } else {
+                              setSliderAnimation(id, true);
+                            }
+                          }}
+                          className="w-5 h-5 rounded bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-300 hover:bg-indigo-100 flex items-center justify-center shrink-0 cursor-pointer"
+                        >
+                          {obj.animate ? (
+                            <Pause className="w-3 h-3" />
+                          ) : (
+                            <Play className="w-3 h-3" />
+                          )}
+                        </button>
+                        <input
+                          type="range"
+                          data-testid={`slider-input-${id}`}
+                          min={obj.min}
+                          max={obj.max}
+                          step={obj.step}
+                          disabled={obj.locked}
+                          value={transientOverrides[id]?.value ?? obj.value}
+                          onPointerDown={() => {
+                            if (sliderDragStartRef.current[id] === undefined) {
+                              sliderDragStartRef.current[id] = obj.value;
+                            }
+                          }}
+                          onChange={(e) => {
+                            const nextVal = Number(e.target.value);
+                            if (sliderDragStartRef.current[id] === undefined) {
+                              sliderDragStartRef.current[id] = obj.value;
+                            }
+                            setTransientSliderValue(id, nextVal);
+                          }}
+                          onPointerUp={(e) => {
+                            const startVal = sliderDragStartRef.current[id] ?? obj.value;
+                            delete sliderDragStartRef.current[id];
+                            const endVal = Number(e.currentTarget.value);
+                            commitSliderValue(id, startVal, endVal);
+                            clearTransientSliderValue(id);
+                          }}
+                          onBlur={(e) => {
+                            const startVal = sliderDragStartRef.current[id];
+                            if (startVal !== undefined) {
+                              delete sliderDragStartRef.current[id];
+                              const endVal = Number(e.currentTarget.value);
+                              commitSliderValue(id, startVal, endVal);
+                              clearTransientSliderValue(id);
+                            }
+                          }}
+                          className="w-full accent-indigo-600 cursor-pointer"
+                        />
+                      </div>
+                    )}
                   </div>
                 </div>
 

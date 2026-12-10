@@ -31,6 +31,19 @@ export type ActiveTool =
   | 'orthocenter'
   | 'circumcircle'
   | 'incircle'
+  | 'distance'
+  | 'angle'
+  | 'area'
+  | 'slope'
+  | 'translate'
+  | 'reflect_line'
+  | 'reflect_point'
+  | 'rotate'
+  | 'dilate'
+  | 'slider'
+  | 'parabola'
+  | 'ellipse'
+  | 'hyperbola'
   | 'text';
 
 export type ThemeMode = 'light' | 'dark';
@@ -47,6 +60,8 @@ export interface UIStoreState {
   regularSidesInput: number;
   regularOrientationInput: RegularPolygonOrientation;
   textInput: string;
+  rotateAngleInput: string;
+  dilateFactorInput: string;
 
   toolStepHintOverride: string | null;
   canFinishPolygon: boolean;
@@ -69,6 +84,8 @@ export interface UIStoreState {
   setRegularSidesInput: (n: number) => void;
   setRegularOrientationInput: (o: RegularPolygonOrientation) => void;
   setTextInput: (text: string) => void;
+  setRotateAngleInput: (expr: string) => void;
+  setDilateFactorInput: (expr: string) => void;
 
   setToolStepState: (state: {
     hint: string | null;
@@ -94,6 +111,8 @@ export const useUIStore = create<UIStoreState>((set) => ({
   regularSidesInput: 5,
   regularOrientationInput: 'ccw',
   textInput: 'ข้อความ',
+  rotateAngleInput: '45°',
+  dilateFactorInput: '2',
 
   toolStepHintOverride: null,
   canFinishPolygon: false,
@@ -123,6 +142,8 @@ export const useUIStore = create<UIStoreState>((set) => ({
   setRegularSidesInput: (regularSidesInput) => set({ regularSidesInput }),
   setRegularOrientationInput: (regularOrientationInput) => set({ regularOrientationInput }),
   setTextInput: (textInput) => set({ textInput }),
+  setRotateAngleInput: (rotateAngleInput) => set({ rotateAngleInput }),
+  setDilateFactorInput: (dilateFactorInput) => set({ dilateFactorInput }),
 
   setToolStepState: ({ hint, canFinishPolygon, hasInProgressStep }) =>
     set({ toolStepHintOverride: hint, canFinishPolygon, hasInProgressStep }),

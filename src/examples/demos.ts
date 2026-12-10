@@ -2,14 +2,18 @@ import {
   DEFAULT_BOUNDING_BOX,
   DEFAULT_CENTER_POINT_STYLE,
   DEFAULT_CIRCLE_STYLE,
+  DEFAULT_CONIC_STYLE,
   DEFAULT_CONSTRAINED_POINT_STYLE,
   DEFAULT_CONSTRUCTED_LINE_STYLE,
   DEFAULT_DERIVED_POINT_STYLE,
+  DEFAULT_FUNCTION_STYLE,
   DEFAULT_LINE_STYLE,
+  DEFAULT_MEASUREMENT_STYLE,
   DEFAULT_POINT_STYLE,
   DEFAULT_POLYGON_STYLE,
   DEFAULT_RAY_STYLE,
   DEFAULT_SEGMENT_STYLE,
+  DEFAULT_SLIDER_STYLE,
   DEFAULT_TEXT_STYLE,
   DEFAULT_VECTOR_STYLE,
   type GeoObjectDefinition,
@@ -32,7 +36,7 @@ function makeDoc(id: string, title: string, items: GeoObjectDefinition[]): Geome
     constructionOrder.push(item.id);
   }
   return {
-    schemaVersion: 3,
+    schemaVersion: 4,
     id,
     metadata: { title, locale: 'th', createdAt: now, updatedAt: now },
     viewport: {
@@ -291,6 +295,98 @@ export const DEMO_PROJECTS: DemoProject[] = [
         { id: 'm1', name: 'M', kind: 'midpoint_two_points', parents: ['pA', 'pC'], p1: 'pA', p2: 'pC', visible: true, auxiliary: false, locked: true, style: { ...DEFAULT_DERIVED_POINT_STYLE } },
         { id: 'm2', name: 'N', kind: 'midpoint_two_points', parents: ['pB', 'pC'], p1: 'pB', p2: 'pC', visible: true, auxiliary: false, locked: true, style: { ...DEFAULT_DERIVED_POINT_STYLE } },
         { id: 'segMN', name: 'MN', kind: 'segment_two_points', parents: ['m1', 'm2'], p1: 'm1', p2: 'm2', visible: true, auxiliary: false, locked: true, style: { ...DEFAULT_SEGMENT_STYLE, strokeColor: '#e11d48', strokeWidth: 2.8 } },
+      ]),
+  },
+  // ======================== PHASE 4 DEMOS ========================
+  {
+    id: 'demo-p4-quadratic',
+    titleTh: '15. พาราโบลาพลวัต f(x) = ax² + bx + c พร้อม Slider',
+    titleEn: '15. Dynamic Quadratic Function with Sliders',
+    build: () =>
+      makeDoc('demo_p4_quadratic', 'Dynamic Quadratic Function', [
+        { id: 'sa', name: 'a', kind: 'numeric_slider', parents: [], value: 1, min: -5, max: 5, step: 0.1, animate: false, speed: 1, animationMode: 'oscillate', visible: true, auxiliary: false, locked: false, style: { ...DEFAULT_SLIDER_STYLE } },
+        { id: 'sb', name: 'b', kind: 'numeric_slider', parents: [], value: -2, min: -5, max: 5, step: 0.1, animate: false, speed: 1, animationMode: 'oscillate', visible: true, auxiliary: false, locked: false, style: { ...DEFAULT_SLIDER_STYLE } },
+        { id: 'sc', name: 'c', kind: 'numeric_slider', parents: [], value: -1, min: -5, max: 5, step: 0.1, animate: false, speed: 1, animationMode: 'oscillate', visible: true, auxiliary: false, locked: false, style: { ...DEFAULT_SLIDER_STYLE } },
+        { id: 'fn', name: 'f', kind: 'function_plot', parents: ['sa', 'sb', 'sc'], paramName: 'x', expression: 'a*x^2 + b*x + c', visible: true, auxiliary: false, locked: true, style: { ...DEFAULT_FUNCTION_STYLE } },
+        { id: 'disc', name: 'Delta', kind: 'numeric_expression', parents: ['sa', 'sb', 'sc'], expression: 'b^2 - 4*a*c', visible: true, auxiliary: false, locked: true, style: { ...DEFAULT_MEASUREMENT_STYLE } },
+        { id: 'ptV', name: 'V', kind: 'point_expression', parents: ['sa', 'sb', 'fn'], xExpr: '-b / (2*a)', yExpr: 'f(-b / (2*a))', visible: true, auxiliary: false, locked: true, style: { ...DEFAULT_CENTER_POINT_STYLE, fillColor: '#e11d48' } },
+        { id: 'ptA', name: 'A', kind: 'point_expression', parents: ['fn'], xExpr: '2', yExpr: 'f(2)', visible: true, auxiliary: false, locked: true, style: { ...DEFAULT_DERIVED_POINT_STYLE } },
+      ]),
+  },
+  {
+    id: 'demo-p4-transform-lab',
+    titleTh: '16. การหมุนและย่อขยายสามเหลี่ยมด้วย Slider (θ, k)',
+    titleEn: '16. Dynamic Rotation & Dilation Lab',
+    build: () =>
+      makeDoc('demo_p4_transform', 'Dynamic Rotation & Dilation', [
+        pt('pO', 'O', 0, 0),
+        pt('pA', 'A', 1, 1),
+        pt('pB', 'B', 3, 1),
+        pt('pC', 'C', 1, 3),
+        { id: 'tri', name: '△ABC', kind: 'triangle', parents: ['pA', 'pB', 'pC'], vertices: ['pA', 'pB', 'pC'], visible: true, auxiliary: false, locked: false, style: { ...DEFAULT_POLYGON_STYLE } },
+        { id: 'sTheta', name: 'theta', kind: 'numeric_slider', parents: [], value: 45, min: -180, max: 180, step: 5, animate: false, speed: 1, animationMode: 'oscillate', visible: true, auxiliary: false, locked: false, style: { ...DEFAULT_SLIDER_STYLE } },
+        { id: 'sK', name: 'k', kind: 'numeric_slider', parents: [], value: 1.5, min: -3, max: 3, step: 0.1, animate: false, speed: 1, animationMode: 'oscillate', visible: true, auxiliary: false, locked: false, style: { ...DEFAULT_SLIDER_STYLE } },
+        { id: 'triRot', name: "△ABC'", kind: 'transformed_object', parents: ['tri', 'pO', 'sTheta'], op: 'rotate', sourceId: 'tri', centerId: 'pO', angleExpr: 'theta°', visible: true, auxiliary: false, locked: true, style: { ...DEFAULT_POLYGON_STYLE, strokeColor: '#8b5cf6', fillColor: '#8b5cf6' } },
+        { id: 'triDil', name: "△ABC''", kind: 'transformed_object', parents: ['triRot', 'pO', 'sK'], op: 'dilate', sourceId: 'triRot', centerId: 'pO', factorExpr: 'k', visible: true, auxiliary: false, locked: true, style: { ...DEFAULT_POLYGON_STYLE, strokeColor: '#14b8a6', fillColor: '#14b8a6' } },
+        { id: 'mArea0', name: 'Area0', kind: 'measurement', parents: ['tri'], metric: 'polygon_area', visible: true, auxiliary: false, locked: true, style: { ...DEFAULT_MEASUREMENT_STYLE } },
+        { id: 'mArea2', name: 'Area2', kind: 'measurement', parents: ['triDil'], metric: 'polygon_area', visible: true, auxiliary: false, locked: true, style: { ...DEFAULT_MEASUREMENT_STYLE } },
+      ]),
+  },
+  {
+    id: 'demo-p4-measure-chain',
+    titleTh: '17. การวัดระยะทางเชื่อมโยงรัศมีวงกลม (d → r = d/2 → Circle)',
+    titleEn: '17. Dynamic Measurement-to-Circle Chain',
+    build: () =>
+      makeDoc('demo_p4_measure', 'Measurement Chain', [
+        pt('pA', 'A', -5, 2),
+        pt('pB', 'B', -1, 2),
+        pt('pC', 'C', 3, 0),
+        { id: 'seg', name: 'AB', kind: 'segment_two_points', parents: ['pA', 'pB'], p1: 'pA', p2: 'pB', visible: true, auxiliary: false, locked: false, style: { ...DEFAULT_SEGMENT_STYLE } },
+        { id: 'dAB', name: 'd', kind: 'measurement', parents: ['pA', 'pB'], metric: 'distance_points', visible: true, auxiliary: false, locked: true, style: { ...DEFAULT_MEASUREMENT_STYLE } },
+        { id: 'rHalf', name: 'r', kind: 'numeric_expression', parents: ['dAB'], expression: 'd / 2', visible: true, auxiliary: false, locked: true, style: { ...DEFAULT_MEASUREMENT_STYLE } },
+        { id: 'cDyn', name: 'c1', kind: 'circle_center_radius', parents: ['pC', 'rHalf'], center: 'pC', radius: 2, radiusExpr: 'r', visible: true, auxiliary: false, locked: true, style: { ...DEFAULT_CIRCLE_STYLE, strokeColor: '#d97706', fillColor: '#d97706' } },
+        { id: 'angABC', name: 'ang1', kind: 'measurement', parents: ['pA', 'pB', 'pC'], metric: 'angle_three_points', displayUnit: 'deg', visible: true, auxiliary: false, locked: true, style: { ...DEFAULT_MEASUREMENT_STYLE } },
+      ]),
+  },
+  {
+    id: 'demo-p4-discontinuities',
+    titleTh: '18. ฟังก์ชันไม่ต่อเนื่องและเส้นกำกับ (1/x, tan(x), sqrt(x))',
+    titleEn: '18. Discontinuities & Asymptotes (1/x, tan, sqrt)',
+    build: () =>
+      makeDoc('demo_p4_disc', 'Discontinuous Functions', [
+        { id: 'fRecip', name: 'f', kind: 'function_plot', parents: [], paramName: 'x', expression: '1 / x', visible: true, auxiliary: false, locked: true, style: { ...DEFAULT_FUNCTION_STYLE, strokeColor: '#2563eb' } },
+        { id: 'fTan', name: 'g', kind: 'function_plot', parents: [], paramName: 'x', expression: 'tan(x)', visible: true, auxiliary: false, locked: true, style: { ...DEFAULT_FUNCTION_STYLE, strokeColor: '#e11d48' } },
+        { id: 'fSqrt', name: 'h', kind: 'function_plot', parents: [], paramName: 'x', expression: 'sqrt(x)', visible: true, auxiliary: false, locked: true, style: { ...DEFAULT_FUNCTION_STYLE, strokeColor: '#059669' } },
+      ]),
+  },
+  {
+    id: 'demo-p4-parametric',
+    titleTh: '19. เส้นโค้งพาราเมตริก (Lissajous Curve & Circle)',
+    titleEn: '19. Parametric Curves (Lissajous & Circle)',
+    build: () =>
+      makeDoc('demo_p4_param', 'Parametric Curves', [
+        { id: 'sA', name: 'a', kind: 'numeric_slider', parents: [], value: 3, min: 1, max: 6, step: 1, animate: false, speed: 1, animationMode: 'oscillate', visible: true, auxiliary: false, locked: false, style: { ...DEFAULT_SLIDER_STYLE } },
+        { id: 'sB', name: 'b', kind: 'numeric_slider', parents: [], value: 2, min: 1, max: 6, step: 1, animate: false, speed: 1, animationMode: 'oscillate', visible: true, auxiliary: false, locked: false, style: { ...DEFAULT_SLIDER_STYLE } },
+        { id: 'curLiss', name: 'lissajous', kind: 'parametric_curve', parents: ['sA', 'sB'], paramName: 't', xExpr: '4*sin(a*t)', yExpr: '3*sin(b*t)', tMin: 0, tMax: 6.283185307179586, visible: true, auxiliary: false, locked: true, style: { ...DEFAULT_CONIC_STYLE, strokeColor: '#7c3aed' } },
+      ]),
+  },
+  {
+    id: 'demo-p4-conics',
+    titleTh: '20. ภาคตัดกรวยพลวัต (Parabola, Ellipse, Hyperbola)',
+    titleEn: '20. Dynamic Conic Sections',
+    build: () =>
+      makeDoc('demo_p4_conics', 'Dynamic Conic Sections', [
+        pt('f1', 'F1', -3, 0),
+        pt('f2', 'F2', 3, 0),
+        pt('pE', 'P', 0, 2.5),
+        { id: 'ell', name: 'ell1', kind: 'conic_ellipse', parents: ['f1', 'f2', 'pE'], focus1Id: 'f1', focus2Id: 'f2', throughPointId: 'pE', visible: true, auxiliary: false, locked: true, style: { ...DEFAULT_CONIC_STYLE, strokeColor: '#0284c7' } },
+        pt('pH', 'Q', 2, 1.5),
+        { id: 'hyp', name: 'hyp1', kind: 'conic_hyperbola', parents: ['f1', 'f2', 'pH'], focus1Id: 'f1', focus2Id: 'f2', throughPointId: 'pH', visible: true, auxiliary: false, locked: true, style: { ...DEFAULT_CONIC_STYLE, strokeColor: '#e11d48' } },
+        pt('dA', 'D1', -5, -4),
+        pt('dB', 'D2', 5, -4),
+        { id: 'dir', name: 'directrix', kind: 'line_two_points', parents: ['dA', 'dB'], p1: 'dA', p2: 'dB', visible: true, auxiliary: false, locked: false, style: { ...DEFAULT_LINE_STYLE, dash: 2 } },
+        pt('fP', 'F3', 0, -2),
+        { id: 'par', name: 'par1', kind: 'conic_parabola', parents: ['fP', 'dir'], focusId: 'fP', directrixId: 'dir', visible: true, auxiliary: false, locked: true, style: { ...DEFAULT_CONIC_STYLE, strokeColor: '#059669' } },
       ]),
   },
 ];

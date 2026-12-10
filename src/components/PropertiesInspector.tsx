@@ -4,6 +4,7 @@ import {
   MAX_REGULAR_SIDES,
   MIN_REGULAR_SIDES,
   isCircleKind,
+  isConicKind,
   isLinearKind,
   isPointKind,
   isPolygonKind,
@@ -62,7 +63,12 @@ export function PropertiesInspector() {
   };
 
   const isPt = selectedObj ? isPointKind(selectedObj.kind) : false;
-  const isLin = selectedObj ? isLinearKind(selectedObj.kind) : false;
+  const isLin = selectedObj
+    ? isLinearKind(selectedObj.kind) ||
+      selectedObj.kind === 'function_plot' ||
+      selectedObj.kind === 'parametric_curve' ||
+      isConicKind(selectedObj.kind)
+    : false;
   const isCir = selectedObj ? isCircleKind(selectedObj.kind) : false;
   const isPoly = selectedObj ? isPolygonKind(selectedObj.kind) : false;
   const isTxt = selectedObj?.kind === 'text_annotation';
@@ -239,6 +245,116 @@ export function PropertiesInspector() {
                   {selectedObj.orientation.toUpperCase()}
                 </button>
               </div>
+            </div>
+          )}
+
+          {/* Type-specific parameters: Numeric Slider */}
+          {selectedObj.kind === 'numeric_slider' && (
+            <div className="space-y-2">
+              <div className="grid grid-cols-3 gap-1.5">
+                <div>
+                  <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">Min</label>
+                  <input
+                    type="number"
+                    data-testid="inspector-slider-min"
+                    value={selectedObj.min}
+                    onChange={(e) => {
+                      const v = Number(e.target.value);
+                      if (Number.isFinite(v) && v < selectedObj.max) {
+                        updateObject(selectedObj.id, (o) =>
+                          o.kind === 'numeric_slider'
+                            ? { ...o, min: v, value: Math.max(v, o.value) }
+                            : o
+                        );
+                      }
+                    }}
+                    className="w-full px-1.5 py-1 text-xs font-mono-math rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">Max</label>
+                  <input
+                    type="number"
+                    data-testid="inspector-slider-max"
+                    value={selectedObj.max}
+                    onChange={(e) => {
+                      const v = Number(e.target.value);
+                      if (Number.isFinite(v) && v > selectedObj.min) {
+                        updateObject(selectedObj.id, (o) =>
+                          o.kind === 'numeric_slider'
+                            ? { ...o, max: v, value: Math.min(v, o.value) }
+                            : o
+                        );
+                      }
+                    }}
+                    className="w-full px-1.5 py-1 text-xs font-mono-math rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">Step</label>
+                  <input
+                    type="number"
+                    step={0.1}
+                    min={0.001}
+                    data-testid="inspector-slider-step"
+                    value={selectedObj.step}
+                    onChange={(e) => {
+                      const v = Number(e.target.value);
+                      if (Number.isFinite(v) && v > 0) {
+                        updateObject(selectedObj.id, (o) =>
+                          o.kind === 'numeric_slider' ? { ...o, step: v } : o
+                        );
+                      }
+                    }}
+                    className="w-full px-1.5 py-1 text-xs font-mono-math rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">
+                  Animation Mode
+                </label>
+                <select
+                  data-testid="inspector-slider-mode"
+                  value={selectedObj.animationMode}
+                  onChange={(e) => {
+                    const mode = e.target.value as 'oscillate' | 'repeat';
+                    updateObject(selectedObj.id, (o) =>
+                      o.kind === 'numeric_slider' ? { ...o, animationMode: mode } : o
+                    );
+                  }}
+                  className="w-full px-2 py-1 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+                >
+                  <option value="oscillate">Oscillate</option>
+                  <option value="repeat">Repeat</option>
+                </select>
+              </div>
+            </div>
+          )}
+
+          {/* Type-specific parameters: Expression or Function */}
+          {(selectedObj.kind === 'numeric_expression' || selectedObj.kind === 'function_plot') && (
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
+                Expression
+              </label>
+              <input
+                key={`${selectedObj.id}:${selectedObj.expression}`}
+                type="text"
+                data-testid="inspector-expr-input"
+                defaultValue={selectedObj.expression}
+                onBlur={(e) => {
+                  const next = e.currentTarget.value.trim();
+                  if (next && next !== selectedObj.expression) {
+                    updateObject(selectedObj.id, (o) =>
+                      o.kind === 'numeric_expression' || o.kind === 'function_plot'
+                        ? { ...o, expression: next }
+                        : o
+                    );
+                  }
+                }}
+                className="w-full px-2.5 py-1.5 text-xs font-mono-math rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+              />
             </div>
           )}
 
