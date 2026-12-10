@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ThaiGeo Studio — Phase 0 JSXGraph Proof of Concept</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/jsxgraph@1.14.4/distrib/jsxgraph.css" />
+  <script src="https://cdn.jsdelivr.net/npm/jsxgraph@1.14.4/distrib/jsxgraphcore.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+      background: #f8fafc;
+      color: #0f172a;
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+    }
+    header {
+      padding: 12px 20px;
+      background: #ffffff;
+      border-bottom: 1px solid #e2e8f0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    header h1 { margin: 0; font-size: 16px; font-weight: 700; }
+    header p { margin: 2px 0 0; font-size: 12px; color: #64748b; }
+    .badge {
+      display: inline-block;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .badge-pass { background: #dcfce7; color: #166534; }
+    .badge-warn { background: #fef3c7; color: #92400e; }
+    main {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 1fr 360px;
+      min-height: 0;
+    }
+    #jxgbox { width: 100%; height: 100%; background: #ffffff; }
+    aside {
+      border-left: 1px solid #e2e8f0;
+      background: #ffffff;
+      padding: 14px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .card {
+      border: 1px solid #e2e8f0;
+      border-radius: 10px;
+      padding: 10px 12px;
+      background: #f8fafc;
+    }
+    .card h2 {
+      margin: 0 0 6px;
+      font-size: 13px;
+      font-weight: 700;
+      color: #334155;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .mono {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 11.5px;
+      line-height: 1.55;
+      color: #1e293b;
+      word-break: break-all;
+    }
+    button {
+      padding: 7px 10px;
+      border-radius: 8px;
+      border: 1px solid #cbd5e1;
+      background: #ffffff;
+      color: #0f172a;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:hover { background: #f1f5f9; }
+    .btn-row { display: flex; flex-wrap: wrap; gap: 6px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>ThaiGeo Studio — Phase 0 JSXGraph Proof of Concept</h1>
+      <p>Draggable △ABC • Dynamic Circumcircle (O) • Perpendicular Altitude (A ⊥ BC) • Degeneracy & Recovery</p>
+    </div>
+    <span id="overall-status" class="badge badge-pass">INVARIANTS: PASS</span>
+  </header>
+
+  <main>
+    <div id="jxgbox"></div>
+    <aside>
+      <div class="card">
+        <h2>Full-Precision Coordinates</h2>
+        <div id="coords-readout" class="mono"></div>
+      </div>
+
+      <div class="card">
+        <h2>
+          Circumcircle Invariant
+          <span id="circum-badge" class="badge badge-pass">PASS</span>
+        </h2>
+        <div id="circum-readout" class="mono"></div>
+      </div>
+
+      <div class="card">
+        <h2>
+          Perpendicularity & Foot Membership
+          <span id="perp-badge" class="badge badge-pass">PASS</span>
+        </h2>
+        <div id="perp-readout" class="mono"></div>
+      </div>
+
+      <div class="card">
+        <h2>Interactive & Degeneracy Controls</h2>
+        <div class="btn-row">
+          <button id="btn-reset" type="button">Reset △ABC</button>
+          <button id="btn-move-a" type="button">Shift A</button>
+          <button id="btn-collinear" type="button">Set Collinear</button>
+          <button id="btn-near-collinear" type="button">Near-Collinear</button>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <script>
+    (() => {
+      // Scale-aware tolerances from docs/GEOMETRY_MODEL.md
+      const EPS_ABS = 1e-12;
+      const EPS_REL = 1e-9;
+      const EPS_ANG = 1e-8;
+      const epsLen = (scale) => Math.max(EPS_ABS, EPS_REL * Math.max(scale, 1));
+
+      const board = JXG.JSXGraph.initBoard('jxgbox', {
+        boundingbox: [-8, 6, 8, -6],
+        axis: true,
+        grid: true,
+        keepaspectratio: true,
+        showCopyright: false,
+        showNavigation: false,
+        pan: { enabled: true, needShift: false },
+        zoom: { enabled: true, wheel: true, needShift: false }
+      });
+
+      const A = board.create('point', [-3, -1], {
+        name: 'A', size: 4.5, fillColor: '#4f46e5', strokeColor: '#ffffff', strokeWidth: 2
+      });
+      const B = board.create('point', [4, -2], {
+        name: 'B', size: 4.5, fillColor: '#4f46e5', strokeColor: '#ffffff', strokeWidth: 2
+      });
+      const C = board.create('point', [1, 3], {
+        name: 'C', size: 4.5, fillColor: '#4f46e5', strokeColor: '#ffffff', strokeWidth: 2
+      });
+
+      board.create('polygon', [A, B, C], {
+        fillColor: '#6366f1',
+        fillOpacity: 0.12,
+        borders: { strokeColor: '#4338ca', strokeWidth: 2.2 }
+      });
+      const lineBC = board.create('line', [B, C], { visible: false });
+
+      const O = board.create('circumcenter', [A, B, C], {
+        name: 'O', size: 3.5, fillColor: '#059669', strokeColor: '#ffffff', strokeWidth: 1.5
+      });
+      const circumcircle = board.create('circumcircle', [A, B, C], {
+        strokeColor: '#059669', strokeWidth: 2, fillColor: '#059669', fillOpacity: 0.04
+      });
+
+      const perpLine = board.create('perpendicular', [lineBC, A], {
+        name: 'p', strokeColor: '#e11d48', strokeWidth: 2, dash: 2
+      });
+      const footD = board.create('intersection', [perpLine, lineBC, 0], {
+        name: 'D', size: 3, fillColor: '#e11d48', strokeColor: '#ffffff', strokeWidth: 1.5
+      });
+      board.create('angle', [B, footD, A], {
+        radius: 0.45, orthoType: 'square', strokeColor: '#e11d48', fillColor: '#e11d48', fillOpacity: 0.15, name: ''
+      });
+
+      const coordsEl = document.getElementById('coords-readout');
+      const circumEl = document.getElementById('circum-readout');
+      const perpEl = document.getElementById('perp-readout');
+      const circumBadge = document.getElementById('circum-badge');
+      const perpBadge = document.getElementById('perp-badge');
+      const overallStatus = document.getElementById('overall-status');
+
+      const dist = (x1, y1, x2, y2) => Math.hypot(x1 - x2, y1 - y2);
+
+      // Independent pure-JS reference formulas (not using JSXGraph's outputs)
+      function independentCircumcenter(ax, ay, bx, by, cx, cy) {
+        const ab = dist(ax, ay, bx, by);
+        const ac = dist(ax, ay, cx, cy);
+        const bc = dist(bx, by, cx, cy);
+        const scale = Math.max(ab, ac, bc, 1);
+        if (ab <= epsLen(scale) || ac <= epsLen(scale) || bc <= epsLen(scale)) {
+          return { status: 'degenerate', reason: 'coincident_points' };
+        }
+        const cross = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+        const sinTheta = Math.abs(cross) / (ab * ac);
+        if (sinTheta <= EPS_ANG) {
+          return { status: 'degenerate', reason: 'collinear_points', sinTheta };
+        }
+        const d = 2 * cross;
+        const a2 = ax * ax + ay * ay;
+        const b2 = bx * bx + by * by;
+        const c2 = cx * cx + cy * cy;
+        const ux = (a2 * (by - cy) + b2 * (cy - ay) + c2 * (ay - by)) / d;
+        const uy = (a2 * (cx - bx) + b2 * (ax - cx) + c2 * (bx - ax)) / d;
+        return { status: 'defined', x: ux, y: uy, sinTheta };
+      }
+
+      function independentFootOnLine(ax, ay, bx, by, cx, cy) {
+        const bcx = cx - bx, bcy = cy - by;
+        const bcLen = Math.hypot(bcx, bcy);
+        if (bcLen <= epsLen(Math.max(Math.abs(bx), Math.abs(by), Math.abs(cx), Math.abs(cy), 1))) {
+          return { status: 'degenerate', reason: 'zero_length_vector' };
+        }
+        const t = ((ax - bx) * bcx + (ay - by) * bcy) / (bcLen * bcLen);
+        return { status: 'defined', x: bx + t * bcx, y: by + t * bcy, t };
+      }
+
+      function updateReadout() {
+        const ax = A.X(), ay = A.Y();
+        const bx = B.X(), by = B.Y();
+        const cx = C.X(), cy = C.Y();
+        const ox = O.X(), oy = O.Y();
+        const dx = footD.X(), dy = footD.Y();
+
+        const indO = independentCircumcenter(ax, ay, bx, by, cx, cy);
+        const indD = independentFootOnLine(ax, ay, bx, by, cx, cy);
+
+        coordsEl.innerHTML =
+          `A = (${ax}, ${ay})<br>` +
+          `B = (${bx}, ${by})<br>` +
+          `C = (${cx}, ${cy})<br>` +
+          `O = (${ox}, ${oy})<br>` +
+          `D = (${dx}, ${dy})`;
+
+        let circumOk = false;
+        const isDegenerate = indO.status !== 'defined' || !Number.isFinite(ox) || !Number.isFinite(oy);
+
+        if (isDegenerate) {
+          O.setAttribute({ visible: false });
+          circumcircle.setAttribute({ visible: false });
+          circumEl.innerHTML = `Status: DEGENERATE (${indO.reason || 'undefined'})<br>sinθ = ${indO.sinTheta !== undefined ? indO.sinTheta.toExponential(3) : '—'}`;
+          circumBadge.textContent = 'DEGENERATE';
+          circumBadge.className = 'badge badge-warn';
+        } else {
+          O.setAttribute({ visible: true });
+          circumcircle.setAttribute({ visible: true });
+          const oa = dist(ox, oy, ax, ay);
+          const ob = dist(ox, oy, bx, by);
+          const oc = dist(ox, oy, cx, cy);
+          const maxRadiusErr = Math.max(Math.abs(oa - ob), Math.abs(ob - oc), Math.abs(oc - oa));
+          const indErr = dist(ox, oy, indO.x, indO.y);
+          const tol = Math.max(EPS_ABS, 1e-7 * Math.max(oa, 1));
+          circumOk = maxRadiusErr <= tol && indErr <= tol;
+          circumEl.innerHTML =
+            `|OA|=${oa.toFixed(9)}<br>` +
+            `|OB|=${ob.toFixed(9)}<br>` +
+            `|OC|=${oc.toFixed(9)}<br>` +
+            `maxΔR=${maxRadiusErr.toExponential(2)} | ΔO_ref=${indErr.toExponential(2)}`;
+          circumBadge.textContent = circumOk ? 'PASS' : 'FAIL';
+          circumBadge.className = `badge ${circumOk ? 'badge-pass' : 'badge-warn'}`;
+        }
+
+        const [, pa, pb] = perpLine.stdform;
+        const pDirX = -pb, pDirY = pa;
+        const bcX = cx - bx, bcY = cy - by;
+        const pNorm = Math.hypot(pDirX, pDirY);
+        const bcNorm = Math.hypot(bcX, bcY);
+
+        let perpOk = false;
+        if (pNorm <= EPS_ABS || bcNorm <= EPS_ABS || indD.status !== 'defined') {
+          perpEl.innerHTML = `Status: DEGENERATE (zero-length vector)`;
+          perpBadge.textContent = 'DEGENERATE';
+          perpBadge.className = 'badge badge-warn';
+        } else {
+          const cosTheta = Math.abs((pDirX * bcX + pDirY * bcY) / (pNorm * bcNorm));
+          const angleDeg = (Math.acos(Math.min(1, cosTheta)) * 180) / Math.PI;
+          // Foot membership distance to line BC: |(D - B) × (C - B)| / |C - B|
+          const footDistToBC = Math.abs((dx - bx) * bcY - (dy - by) * bcX) / bcNorm;
+          const footRefErr = dist(dx, dy, indD.x, indD.y);
+          const lenTol = epsLen(bcNorm);
+          perpOk = cosTheta <= EPS_ANG && footDistToBC <= lenTol && footRefErr <= lenTol;
+          perpEl.innerHTML =
+            `|û·v̂|=${cosTheta.toExponential(2)} | ∠=${angleDeg.toFixed(6)}°<br>` +
+            `d(D,BC)=${footDistToBC.toExponential(2)} | ΔD_ref=${footRefErr.toExponential(2)}`;
+          perpBadge.textContent = perpOk ? 'PASS' : 'FAIL';
+          perpBadge.className = `badge ${perpOk ? 'badge-pass' : 'badge-warn'}`;
+        }
+
+        const allOk = circumOk && perpOk;
+        overallStatus.textContent = isDegenerate
+          ? 'STATE: DEGENERATE (SAFE)'
+          : allOk ? 'INVARIANTS: PASS' : 'INVARIANTS: CHECK';
+        overallStatus.className = `badge ${allOk ? 'badge-pass' : 'badge-warn'}`;
+
+        // Expose full-precision snapshot for automated independent verification
+        window.__POC_SNAPSHOT__ = {
+          A: [ax, ay], B: [bx, by], C: [cx, cy],
+          O: [ox, oy], D: [dx, dy],
+          indO, indD,
+          isDegenerate, circumOk, perpOk,
+          overall: overallStatus.textContent
+        };
+      }
+
+      board.on('update', updateReadout);
+      updateReadout();
+
+      document.getElementById('btn-reset').addEventListener('click', () => {
+        A.moveTo([-3, -1]);
+        B.moveTo([4, -2]);
+        C.moveTo([1, 3]);
+      });
+      document.getElementById('btn-move-a').addEventListener('click', () => {
+        A.moveTo([-5, 2]);
+      });
+      document.getElementById('btn-collinear').addEventListener('click', () => {
+        // Place A on exact midpoint of B(4,-2) and C(1,3) -> (2.5, 0.5)
+        A.moveTo([2.5, 0.5]);
+      });
+      document.getElementById('btn-near-collinear').addEventListener('click', () => {
+        // Near-collinear perturbation by 1e-10
+        A.moveTo([2.5, 0.5 + 1e-10]);
+      });
+    })();
+  </script>
+</body>
+</html>
