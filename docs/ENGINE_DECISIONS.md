@@ -61,5 +61,5 @@ All packages below were audited directly against `npm view <pkg> version engines
 1. **Collinear & Extreme-Scale Degeneracies**: Addressed by scale-aware tolerances (`EPS_ABS`, `EPS_REL`, `EPS_LEN(L)`, `EPS_ANG`) documented in `docs/GEOMETRY_MODEL.md`.
 2. **Intersection Branch Continuity**: `branchIndex` is deterministic but cannot guarantee continuous identity through tangency; documented explicitly in `GEOMETRY_MODEL.md`.
 3. **Drag Transaction Integrity**: Pointer cancellation (`pointercancel`), `Escape`, lost pointer capture, no-op drags, and unmount mid-drag must never leave orphan transactions or corrupt `documentStore`.
-4. **Expression Security (Phase 4)**: Strictly AST allowlist parser; never `eval` or `new Function`.
+4. **Expression Security & JSXGraph `eval` Audit (Phase 2 B12)**: Vite surfaces a build warning for `node_modules/jsxgraph/src/parser/jessiecode.js:674` (`eval`). ThaiGeo Studio **never** calls `board.jc.parse`, passes only typed numeric closures to JSXGraph, sets `{ parse: false, useMathJax: false, useKatex: false }` on all text annotations, and escapes HTML (`escapeHtml`). Phase 4 will use a dedicated AST allowlist parser.
 5. **Thai Text & Math Export (Phase 6)**: Bundled/measured fonts for SVG/PNG/PDF and XeLaTeX preambles for TikZ.

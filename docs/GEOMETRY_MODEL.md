@@ -13,7 +13,13 @@ ThaiGeo Studio strictly separates three distinct kinds of state:
 
 ---
 
-## 2. Versioned Document Schema (`schemaVersion: 1`)
+## 2. Versioned Document Schema (`schemaVersion: 2`, with deterministic `v1 -> v2` migration)
+
+Phase 2 upgrades `GeometryDocument` to `schemaVersion: 2` (with deterministic `migrateV1ToV2()` in `src/geometry/model/document.ts`) and implements all 13 discriminated union construction types (`free_point`, `point_on_object`, `line_two_points`, `segment_two_points`, `ray_two_points`, `vector_two_points`, `circle_center_point`, `circle_center_radius`, `circle_three_points`, `triangle`, `polygon`, `regular_polygon`, `text_annotation`).
+
+- **Dependency Graph**: Derived directly from `GeometryDocument.objects[*].parents` via `DependencyGraph` (`src/geometry/dependencies/dependencyGraph.ts`) cached per immutable document reference in a `WeakMap` (single source of truth).
+- **Regular Polygon Ownership**: `regular_polygon` stores only `(p1, p2, sides: 3..24, orientation: 'ccw' | 'cw')`; vertices `V_2..V_{n-1}` are deterministically derived in `evaluateDocument()` and owned by the polygon (no orphaned free points).
+- **Screen-Space Hit Priority**: `1. Points > 2. Text > 3. Linear & Circles > 4. Polygons (boundary then interior)`.
 
 ```ts
 export type ObjectId = string; // Immutable stable ID, e.g. "pt_01..."

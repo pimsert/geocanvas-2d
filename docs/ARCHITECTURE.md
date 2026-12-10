@@ -62,6 +62,11 @@ flowchart TB
 
 ---
 
+- **Tool Interaction Controller (`src/tools/toolController.ts`)**: Explicit multi-step FSM holding transient `stagedPoints` and `ToolPreview` outside `GeometryDocument`; cancelling (`Escape` or tool switch) discards staged points with 0 orphans, while completion commits `[...stagedPoints, derivedObject]` as 1 atomic `CreateObjectsCommand`.
+- **Pure Topological Evaluator (`src/geometry/evaluation/evaluator.ts`)**: Evaluates all 13 object types in topological order, classifies degeneracies independently of JSXGraph, propagates `undefined` to descendants, and recovers automatically when parents become valid again.
+
+---
+
 ## 3. Drag Transaction Lifecycle
 1. **Pointer Down / Drag Start**: Adapter records `(x0, y0)` for the dragged point ID and begins a drag session.
 2. **Drag Move**: JSXGraph updates the point natively; Adapter publishes transient `(x, y)` to `runtimeStore` without mutating `documentStore` or pushing Undo entries.

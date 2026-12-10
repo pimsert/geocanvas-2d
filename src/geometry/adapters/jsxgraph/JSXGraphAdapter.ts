@@ -1,14 +1,29 @@
 import JXG from 'jsxgraph';
+import { getDependencyGraph } from '../../dependencies/dependencyGraph';
+import {
+  evaluateDocument,
+  projectPointOntoObject,
+  type EvaluatedObject,
+  type EvaluationMap,
+  type TransientOverride,
+  type Vec2,
+} from '../../evaluation/evaluator';
 import {
   DEFAULT_BOUNDING_BOX,
   type BoundingBox,
-  type FreePointObject,
+  type GeoObjectDefinition,
   type GeometryDocument,
   type ObjectId,
 } from '../../model/document';
-import type { EngineCallbacks, GeometryEngine } from '../../engine/GeometryEngine';
+import {
+  HIT_PX_DESKTOP,
+  HIT_PX_TOUCH,
+  approxEqual,
+  distance2D,
+} from '../../validation/tolerances';
+import type { ToolPreview } from '../../../stores/runtimeStore';
 import type { ActiveTool, ThemeMode } from '../../../stores/uiStore';
-import { approxEqual } from '../../validation/tolerances';
+import type { EngineCallbacks, GeometryEngine } from '../../engine/GeometryEngine';
 
 interface RuntimeAxis {
   setAttribute(attrs: Record<string, unknown>): void;
@@ -22,10 +37,23 @@ interface RuntimeElement {
   elType: string;
   setAttribute(attrs: Record<string, unknown>): void;
 }
+
+interface RuntimeEntry {
+  kind: GeoObjectDefinition['kind'];
+  primary: JXG.GeometryElement;
+  auxiliaries: JXG.GeometryElement[];
+  signature: string;
+}
+
 interface DragSession {
   docId: ObjectId;
+  kind: 'free_point' | 'point_on_object' | 'text_annotation';
   runtimePoint: JXG.Point;
-  startCoords: readonly [number, number];
+  startCoords: Vec2;
+  startParam?: number;
+  startEdge?: number;
+  lastParam?: number;
+  lastEdge?: number;
 }
 
 const THEME_PALETTE = {
@@ -36,6 +64,7 @@ const THEME_PALETTE = {
     tickLabel: '#475569',
     pointLabel: '#0f172a',
     selectedStroke: '#f59e0b',
+    previewStroke: '#6366f1',
   },
   dark: {
     boardBg: '#0f172a',
@@ -44,28 +73,78 @@ const THEME_PALETTE = {
     tickLabel: '#cbd5e1',
     pointLabel: '#f8fafc',
     selectedStroke: '#fbbf24',
+    previewStroke: '#818cf8',
   },
 } as const;
+
+function escapeHtml(raw: string): string {
+  return raw
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function pointInPolygon(x: number, y: number, verts: readonly Vec2[]): boolean {
+  let inside = false;
+  for (let i = 0, j = verts.length - 1; i < verts.length; j = i++) {
+    const xi = verts[i]![0];
+    const yi = verts[i]![1];
+    const xj = verts[j]![0];
+    const yj = verts[j]![1];
+    const intersect =
+      yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi || 1e-12) + xi;
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
+function distanceToSegment(px: number, py: number, a: Vec2, b: Vec2): number {
+  const dx = b[0] - a[0];
+  const dy = b[1] - a[1];
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq <= 1e-18) return distance2D(px, py, a[0], a[1]);
+  const t = Math.max(0, Math.min(1, ((px - a[0]) * dx + (py - a[1]) * dy) / lenSq));
+  return distance2D(px, py, a[0] + t * dx, a[1] + t * dy);
+}
+
+function distanceToRay(px: number, py: number, origin: Vec2, through: Vec2): number {
+  const dx = through[0] - origin[0];
+  const dy = through[1] - origin[1];
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq <= 1e-18) return distance2D(px, py, origin[0], origin[1]);
+  const t = Math.max(0, ((px - origin[0]) * dx + (py - origin[1]) * dy) / lenSq);
+  return distance2D(px, py, origin[0] + t * dx, origin[1] + t * dy);
+}
+
+function distanceToLine(px: number, py: number, a: Vec2, b: Vec2): number {
+  const dx = b[0] - a[0];
+  const dy = b[1] - a[1];
+  const len = Math.hypot(dx, dy);
+  if (len <= 1e-12) return distance2D(px, py, a[0], a[1]);
+  return Math.abs((px - a[0]) * dy - (py - a[1]) * dx) / len;
+}
 
 export class JSXGraphAdapter implements GeometryEngine {
   private board: JXG.Board | null = null;
   private container: HTMLElement | null = null;
   private readonly callbacks: EngineCallbacks;
 
+  private currentDoc: GeometryDocument | null = null;
+  private latestEvals: EvaluationMap = new Map();
   private activeTool: ActiveTool = 'select';
   private theme: ThemeMode = 'light';
   private selectedId: ObjectId | null = null;
 
-  // Stable document <-> runtime ID mappings
-  private readonly docToRuntime = new Map<ObjectId, JXG.Point>();
+  private readonly registry = new Map<ObjectId, RuntimeEntry>();
   private readonly runtimeToDoc = new Map<string, ObjectId>();
+  private previewElements: JXG.GeometryElement[] = [];
 
-  // Drag transaction tracking
   private dragSession: DragSession | null = null;
   private pointerDownScreen: { x: number; y: number } | null = null;
   private baseZoomWidth: number | null = null;
 
-  // Cleanup handles
   private resizeObserver: ResizeObserver | null = null;
   private boundKeyDown: ((e: KeyboardEvent) => void) | null = null;
   private boundPointerCancel: (() => void) | null = null;
@@ -76,19 +155,17 @@ export class JSXGraphAdapter implements GeometryEngine {
   }
 
   mount(container: HTMLElement, initialDoc: GeometryDocument, theme: ThemeMode): void {
-    // Prevent duplicate board instances (e.g., React StrictMode double mount)
     if (this.board) {
       this.dispose();
     }
 
     this.container = container;
     this.theme = theme;
+    this.currentDoc = initialDoc;
 
-    // Ensure container has a unique ID for JSXGraph
     if (!container.id) {
       container.id = `thaigeo-jxg-${Math.random().toString(36).slice(2, 9)}`;
     }
-    // Clear any residual DOM nodes left from an interrupted mount
     container.innerHTML = '';
 
     const palette = THEME_PALETTE[theme];
@@ -154,7 +231,6 @@ export class JSXGraphAdapter implements GeometryEngine {
   }
 
   dispose(): void {
-    // Abort any in-flight drag cleanly before teardown
     if (this.dragSession) {
       const { docId } = this.dragSession;
       this.dragSession = null;
@@ -182,8 +258,11 @@ export class JSXGraphAdapter implements GeometryEngine {
       this.boundWindowBlur = null;
     }
 
-    this.docToRuntime.clear();
+    this.clearPreviewElements();
+    this.registry.clear();
     this.runtimeToDoc.clear();
+    this.latestEvals.clear();
+    this.currentDoc = null;
     this.pointerDownScreen = null;
     this.baseZoomWidth = null;
 
@@ -208,58 +287,44 @@ export class JSXGraphAdapter implements GeometryEngine {
 
   syncDocument(doc: GeometryDocument, selectedId: ObjectId | null): void {
     if (!this.board) return;
+    this.currentDoc = doc;
     this.selectedId = selectedId;
 
+    this.latestEvals = evaluateDocument(doc);
+    this.publishEvaluations();
+
     const palette = THEME_PALETTE[this.theme];
-    const desiredIds = new Set(doc.constructionOrder);
+    let topoOrder: ObjectId[];
+    try {
+      topoOrder = getDependencyGraph(doc).getTopologicalOrder();
+    } catch {
+      topoOrder = [...doc.constructionOrder];
+    }
+    const desiredIds = new Set(topoOrder);
 
     this.board.suspendUpdate();
     try {
-      // 1. Remove runtime objects deleted from document
-      for (const [docId, runtimePt] of this.docToRuntime.entries()) {
-        if (!desiredIds.has(docId) || !doc.objects[docId]) {
-          this.runtimeToDoc.delete(runtimePt.id);
-          this.docToRuntime.delete(docId);
-          if (this.board.objects[runtimePt.id]) {
-            this.board.removeObject(runtimePt);
-          }
+      // 1. Remove deleted objects (children first to avoid stale handles)
+      for (const [docId, entry] of Array.from(this.registry.entries()).reverse()) {
+        const def = doc.objects[docId];
+        const nextSig = def ? this.objectSignature(def) : '';
+        if (!desiredIds.has(docId) || !def || entry.signature !== nextSig) {
+          this.removeRuntimeEntry(docId, entry);
         }
       }
 
-      // 2. Create or update points in construction order
-      for (const docId of doc.constructionOrder) {
+      // 2. Create or update objects in topological order
+      for (const docId of topoOrder) {
         const def = doc.objects[docId];
         if (!def) continue;
-
-        const existing = this.docToRuntime.get(docId);
+        const ev = this.latestEvals.get(docId);
         const isSelected = docId === selectedId;
+        const existing = this.registry.get(docId);
 
         if (!existing) {
-          this.createRuntimePoint(def, isSelected, palette);
+          this.createRuntimeEntry(def, ev, isSelected, palette);
         } else {
-          // Do not overwrite coordinates while this exact point is actively being dragged
-          const isBeingDragged = this.dragSession?.docId === docId;
-          if (!isBeingDragged) {
-            if (!approxEqual(existing.X(), def.x) || !approxEqual(existing.Y(), def.y)) {
-              existing.setPosition(JXG.COORDS_BY_USER, [def.x, def.y]);
-            }
-          }
-
-          existing.setAttribute({
-            name: def.name,
-            visible: def.visible,
-            fixed: def.locked,
-            size: isSelected ? def.style.pointSize + 1.5 : def.style.pointSize,
-            fillColor: def.style.fillColor,
-            strokeColor: isSelected ? palette.selectedStroke : def.style.strokeColor,
-            strokeWidth: isSelected ? def.style.strokeWidth + 1.2 : def.style.strokeWidth,
-            withLabel: def.style.labelVisible,
-            label: {
-              color: palette.pointLabel,
-              offset: [8, 10],
-              fontSize: 13,
-            },
-          });
+          this.updateRuntimeEntry(def, existing, ev, isSelected, palette);
         }
       }
     } finally {
@@ -269,6 +334,88 @@ export class JSXGraphAdapter implements GeometryEngine {
 
   setActiveTool(tool: ActiveTool): void {
     this.activeTool = tool;
+    if (tool !== 'select') {
+      this.abortDrag();
+    }
+  }
+
+  setPreview(preview: ToolPreview | null): void {
+    if (!this.board) return;
+    this.board.suspendUpdate();
+    try {
+      this.clearPreviewElements();
+      if (!preview) return;
+      const palette = THEME_PALETTE[this.theme];
+
+      for (const sp of preview.stagedPoints) {
+        const pt = this.board.create('point', [sp[0], sp[1]], {
+          size: 4,
+          fillColor: palette.previewStroke,
+          strokeColor: '#ffffff',
+          strokeWidth: 1.5,
+          fixed: true,
+          highlight: false,
+          withLabel: false,
+        });
+        this.previewElements.push(pt);
+      }
+
+      if (preview.kind === 'line' || preview.kind === 'segment' || preview.kind === 'ray' || preview.kind === 'vector') {
+        const el = this.board.create('line', [preview.from, preview.to], {
+          straightFirst: preview.kind === 'line',
+          straightLast: preview.kind === 'line' || preview.kind === 'ray',
+          lastArrow: preview.kind === 'vector' ? { type: 2, size: 7 } : false,
+          strokeColor: palette.previewStroke,
+          strokeWidth: 2,
+          dash: 2,
+          fixed: true,
+          highlight: false,
+          withLabel: false,
+        });
+        this.previewElements.push(el);
+      } else if (preview.kind === 'circle' && preview.radius > 1e-6) {
+        const el = this.board.create('circle', [preview.center, preview.radius], {
+          strokeColor: palette.previewStroke,
+          strokeWidth: 2,
+          dash: 2,
+          fillColor: palette.previewStroke,
+          fillOpacity: 0.05,
+          fixed: true,
+          highlight: false,
+          withLabel: false,
+        });
+        this.previewElements.push(el);
+      } else if (preview.kind === 'polygon' && preview.vertices.length >= 2) {
+        for (let i = 0; i < preview.vertices.length - 1; i++) {
+          const seg = this.board.create('segment', [preview.vertices[i]!, preview.vertices[i + 1]!], {
+            strokeColor: palette.previewStroke,
+            strokeWidth: 2,
+            dash: 2,
+            fixed: true,
+            highlight: false,
+            withLabel: false,
+          });
+          this.previewElements.push(seg);
+        }
+        if (preview.closed && preview.vertices.length >= 3) {
+          const closing = this.board.create(
+            'segment',
+            [preview.vertices[preview.vertices.length - 1]!, preview.vertices[0]!],
+            {
+              strokeColor: palette.previewStroke,
+              strokeWidth: 2,
+              dash: 2,
+              fixed: true,
+              highlight: false,
+              withLabel: false,
+            }
+          );
+          this.previewElements.push(closing);
+        }
+      }
+    } finally {
+      this.board.unsuspendUpdate();
+    }
   }
 
   setTheme(theme: ThemeMode): void {
@@ -328,7 +475,7 @@ export class JSXGraphAdapter implements GeometryEngine {
     }
   }
 
-  screenToWorld(clientX: number, clientY: number): readonly [number, number] | null {
+  screenToWorld(clientX: number, clientY: number): Vec2 | null {
     if (!this.board || !this.container) return null;
     const rect = this.container.getBoundingClientRect();
     const dx = clientX - rect.left;
@@ -342,7 +489,7 @@ export class JSXGraphAdapter implements GeometryEngine {
     return [x, y];
   }
 
-  worldToScreen(worldX: number, worldY: number): readonly [number, number] | null {
+  worldToScreen(worldX: number, worldY: number): Vec2 | null {
     if (!this.board || !this.container) return null;
     const rect = this.container.getBoundingClientRect();
     const coords = new JXG.Coords(JXG.COORDS_BY_USER, [worldX, worldY], this.board);
@@ -354,8 +501,109 @@ export class JSXGraphAdapter implements GeometryEngine {
     return [rect.left + sx, rect.top + sy];
   }
 
+  /**
+   * Screen-space hit testing with documented overlap priority:
+   * 1. Points (free_point, point_on_object)
+   * 2. Text annotations
+   * 3. Linear objects & Circles
+   * 4. Polygons (boundary then interior)
+   */
+  hitTestWorld(world: Vec2, isTouch = false): ObjectId | null {
+    if (!this.board || !this.currentDoc) return null;
+    const hitPx = isTouch ? HIT_PX_TOUCH : HIT_PX_DESKTOP;
+    const worldTol = hitPx / Math.max(this.board.unitX, 1e-6);
+    const [wx, wy] = world;
+    const order = [...this.currentDoc.constructionOrder].reverse();
+
+    // Priority 1: Points
+    let bestPointId: ObjectId | null = null;
+    let bestPointDist = worldTol;
+    for (const id of order) {
+      const def = this.currentDoc.objects[id];
+      const ev = this.latestEvals.get(id);
+      if (!def || !def.visible || !ev || ev.status !== 'defined') continue;
+      if ((ev.kind === 'free_point' || ev.kind === 'point_on_object') && ev.x !== undefined && ev.y !== undefined) {
+        const d = distance2D(wx, wy, ev.x, ev.y);
+        if (d <= bestPointDist) {
+          bestPointDist = d;
+          bestPointId = id;
+        }
+      }
+    }
+    if (bestPointId) return bestPointId;
+
+    // Priority 2: Text annotations
+    for (const id of order) {
+      const def = this.currentDoc.objects[id];
+      const ev = this.latestEvals.get(id);
+      if (!def || !def.visible || !ev || ev.status !== 'defined') continue;
+      if (ev.kind === 'text_annotation' && ev.x !== undefined && ev.y !== undefined) {
+        if (distance2D(wx, wy, ev.x, ev.y) <= worldTol * 1.8) {
+          return id;
+        }
+      }
+    }
+
+    // Priority 3: Linear & Circle curves
+    let bestCurveId: ObjectId | null = null;
+    let bestCurveDist = worldTol;
+    for (const id of order) {
+      const def = this.currentDoc.objects[id];
+      const ev = this.latestEvals.get(id);
+      if (!def || !def.visible || !ev || ev.status !== 'defined') continue;
+
+      let d = Infinity;
+      if (ev.kind === 'line_two_points' && ev.p1 && ev.p2) {
+        d = distanceToLine(wx, wy, ev.p1, ev.p2);
+      } else if ((ev.kind === 'segment_two_points' || ev.kind === 'vector_two_points') && ev.p1 && ev.p2) {
+        d = distanceToSegment(wx, wy, ev.p1, ev.p2);
+      } else if (ev.kind === 'ray_two_points' && ev.p1 && ev.p2) {
+        d = distanceToRay(wx, wy, ev.p1, ev.p2);
+      } else if (
+        (ev.kind === 'circle_center_point' ||
+          ev.kind === 'circle_center_radius' ||
+          ev.kind === 'circle_three_points') &&
+        ev.center &&
+        ev.radius !== undefined
+      ) {
+        d = Math.abs(distance2D(wx, wy, ev.center[0], ev.center[1]) - ev.radius);
+      }
+
+      if (d <= bestCurveDist) {
+        bestCurveDist = d;
+        bestCurveId = id;
+      }
+    }
+    if (bestCurveId) return bestCurveId;
+
+    // Priority 4: Polygons (boundary first, then interior)
+    for (const id of order) {
+      const def = this.currentDoc.objects[id];
+      const ev = this.latestEvals.get(id);
+      if (!def || !def.visible || !ev || ev.status !== 'defined') continue;
+      if (
+        (ev.kind === 'triangle' || ev.kind === 'polygon' || ev.kind === 'regular_polygon') &&
+        ev.vertices &&
+        ev.vertices.length >= 3
+      ) {
+        for (let i = 0; i < ev.vertices.length; i++) {
+          const a = ev.vertices[i]!;
+          const b = ev.vertices[(i + 1) % ev.vertices.length]!;
+          if (distanceToSegment(wx, wy, a, b) <= worldTol) {
+            return id;
+          }
+        }
+        if (pointInPolygon(wx, wy, ev.vertices)) {
+          return id;
+        }
+      }
+    }
+
+    return null;
+  }
+
   getRuntimeId(docId: ObjectId): string | undefined {
-    return this.docToRuntime.get(docId)?.id;
+    return this.registry.get(docId)?.primary.id;
   }
 
   getDocumentId(runtimeId: string): ObjectId | undefined {
@@ -363,72 +611,526 @@ export class JSXGraphAdapter implements GeometryEngine {
   }
 
   getRegisteredCount(): number {
-    return this.docToRuntime.size;
+    return this.registry.size;
   }
 
   // =========================================================
-  // Internal Helpers
+  // Internal Runtime Creation & Synchronization
   // =========================================================
 
-  private createRuntimePoint(
-    def: FreePointObject,
+  private objectSignature(def: GeoObjectDefinition): string {
+    if (def.kind === 'regular_polygon') return `${def.kind}:${def.sides}`;
+    if (def.kind === 'polygon') return `${def.kind}:${def.vertices.length}`;
+    return def.kind;
+  }
+
+  private removeRuntimeEntry(docId: ObjectId, entry: RuntimeEntry): void {
+    this.registry.delete(docId);
+    this.runtimeToDoc.delete(entry.primary.id);
+    if (!this.board) return;
+    for (const aux of entry.auxiliaries) {
+      if (this.board.objects[aux.id]) {
+        this.board.removeObject(aux);
+      }
+    }
+    if (this.board.objects[entry.primary.id]) {
+      this.board.removeObject(entry.primary);
+    }
+  }
+
+  private clearPreviewElements(): void {
+    if (!this.board) return;
+    for (const el of this.previewElements) {
+      if (this.board.objects[el.id]) {
+        this.board.removeObject(el);
+      }
+    }
+    this.previewElements = [];
+  }
+
+  private createRuntimeEntry(
+    def: GeoObjectDefinition,
+    ev: EvaluatedObject | undefined,
     isSelected: boolean,
     palette: (typeof THEME_PALETTE)['light'] | (typeof THEME_PALETTE)['dark']
   ): void {
     if (!this.board) return;
+    const isDefined = ev?.status === 'defined';
+    const visible = def.visible && isDefined;
+    const auxiliaries: JXG.GeometryElement[] = [];
 
-    const pt = this.board.create('point', [def.x, def.y], {
-      name: def.name,
-      visible: def.visible,
-      fixed: def.locked,
-      size: isSelected ? def.style.pointSize + 1.5 : def.style.pointSize,
-      fillColor: def.style.fillColor,
-      strokeColor: isSelected ? palette.selectedStroke : def.style.strokeColor,
-      strokeWidth: isSelected ? def.style.strokeWidth + 1.2 : def.style.strokeWidth,
-      highlightFillColor: def.style.fillColor,
-      highlightStrokeColor: palette.selectedStroke,
-      highlightStrokeWidth: 3,
-      withLabel: def.style.labelVisible,
-      label: {
-        color: palette.pointLabel,
-        offset: [8, 10],
-        fontSize: 13,
-      },
-    });
+    if (def.kind === 'free_point' || def.kind === 'point_on_object') {
+      const px = ev && (ev.kind === 'free_point' || ev.kind === 'point_on_object') && ev.x !== undefined ? ev.x : 0;
+      const py = ev && (ev.kind === 'free_point' || ev.kind === 'point_on_object') && ev.y !== undefined ? ev.y : 0;
 
-    this.docToRuntime.set(def.id, pt);
-    this.runtimeToDoc.set(pt.id, def.id);
+      const pt = this.board.create('point', [px, py], {
+        name: def.name,
+        visible,
+        fixed: def.locked,
+        size: isSelected ? def.style.pointSize + 1.5 : def.style.pointSize,
+        fillColor: def.style.fillColor,
+        strokeColor: isSelected ? palette.selectedStroke : def.style.strokeColor,
+        strokeWidth: isSelected ? def.style.strokeWidth + 1.2 : def.style.strokeWidth,
+        highlightFillColor: def.style.fillColor,
+        highlightStrokeColor: palette.selectedStroke,
+        highlightStrokeWidth: 3,
+        withLabel: def.style.labelVisible,
+        label: {
+          color: palette.pointLabel,
+          offset: [def.style.labelOffsetX, def.style.labelOffsetY],
+          fontSize: def.style.fontSize,
+        },
+      });
 
-    pt.on('down', () => {
-      this.callbacks.onSelectObject(def.id);
-      this.dragSession = {
-        docId: def.id,
-        runtimePoint: pt,
-        startCoords: [pt.X(), pt.Y()],
+      this.bindPointDragHandlers(def.id, def.kind, pt);
+      this.registry.set(def.id, {
+        kind: def.kind,
+        primary: pt,
+        auxiliaries,
+        signature: this.objectSignature(def),
+      });
+      this.runtimeToDoc.set(pt.id, def.id);
+      return;
+    }
+
+    if (
+      def.kind === 'line_two_points' ||
+      def.kind === 'segment_two_points' ||
+      def.kind === 'ray_two_points' ||
+      def.kind === 'vector_two_points'
+    ) {
+      const p1Fn: [() => number, () => number] = [
+        () => {
+          const e = this.latestEvals.get(def.id);
+          return e && 'p1' in e && e.p1 ? e.p1[0] : 0;
+        },
+        () => {
+          const e = this.latestEvals.get(def.id);
+          return e && 'p1' in e && e.p1 ? e.p1[1] : 0;
+        },
+      ];
+      const p2Fn: [() => number, () => number] = [
+        () => {
+          const e = this.latestEvals.get(def.id);
+          return e && 'p2' in e && e.p2 ? e.p2[0] : 1;
+        },
+        () => {
+          const e = this.latestEvals.get(def.id);
+          return e && 'p2' in e && e.p2 ? e.p2[1] : 0;
+        },
+      ];
+
+      const el = this.board.create('line', [p1Fn, p2Fn], {
+        name: def.name,
+        visible,
+        fixed: true,
+        straightFirst: def.kind === 'line_two_points',
+        straightLast: def.kind === 'line_two_points' || def.kind === 'ray_two_points',
+        lastArrow: def.kind === 'vector_two_points' ? { type: 2, size: 7 } : false,
+        strokeColor: isSelected ? palette.selectedStroke : def.style.strokeColor,
+        strokeWidth: isSelected ? def.style.strokeWidth + 1.2 : def.style.strokeWidth,
+        dash: def.style.dash,
+        withLabel: def.style.labelVisible,
+        label: {
+          color: palette.pointLabel,
+          fontSize: def.style.fontSize,
+        },
+      });
+
+      this.registry.set(def.id, {
+        kind: def.kind,
+        primary: el,
+        auxiliaries,
+        signature: this.objectSignature(def),
+      });
+      this.runtimeToDoc.set(el.id, def.id);
+      return;
+    }
+
+    if (
+      def.kind === 'circle_center_point' ||
+      def.kind === 'circle_center_radius' ||
+      def.kind === 'circle_three_points'
+    ) {
+      const centerFn: [() => number, () => number] = [
+        () => {
+          const e = this.latestEvals.get(def.id);
+          return e && 'center' in e && e.center ? e.center[0] : 0;
+        },
+        () => {
+          const e = this.latestEvals.get(def.id);
+          return e && 'center' in e && e.center ? e.center[1] : 0;
+        },
+      ];
+      const radiusFn = () => {
+        const e = this.latestEvals.get(def.id);
+        return e && 'radius' in e && e.radius !== undefined ? e.radius : 0;
       };
-      this.callbacks.onDragMove(def.id, [pt.X(), pt.Y()]);
+
+      const el = this.board.create('circle', [centerFn, radiusFn], {
+        name: def.name,
+        visible,
+        fixed: true,
+        strokeColor: isSelected ? palette.selectedStroke : def.style.strokeColor,
+        strokeWidth: isSelected ? def.style.strokeWidth + 1.2 : def.style.strokeWidth,
+        dash: def.style.dash,
+        fillColor: def.style.fillColor,
+        fillOpacity: def.style.fillOpacity,
+        withLabel: def.style.labelVisible,
+        label: {
+          color: palette.pointLabel,
+          fontSize: def.style.fontSize,
+        },
+      });
+
+      this.registry.set(def.id, {
+        kind: def.kind,
+        primary: el,
+        auxiliaries,
+        signature: this.objectSignature(def),
+      });
+      this.runtimeToDoc.set(el.id, def.id);
+      return;
+    }
+
+    if (def.kind === 'triangle' || def.kind === 'polygon' || def.kind === 'regular_polygon') {
+      const count =
+        def.kind === 'regular_polygon' ? def.sides : def.vertices.length;
+      const vertPts: JXG.Point[] = [];
+
+      for (let i = 0; i < count; i++) {
+        const isGeneratedRegularVert = def.kind === 'regular_polygon' && i >= 2;
+        const vp = this.board.create(
+          'point',
+          [
+            () => {
+              const e = this.latestEvals.get(def.id);
+              return e && 'vertices' in e && e.vertices && e.vertices[i] ? e.vertices[i]![0] : 0;
+            },
+            () => {
+              const e = this.latestEvals.get(def.id);
+              return e && 'vertices' in e && e.vertices && e.vertices[i] ? e.vertices[i]![1] : 0;
+            },
+          ],
+          {
+            visible: isGeneratedRegularVert && visible,
+            fixed: true,
+            size: 3,
+            fillColor: def.style.strokeColor,
+            strokeColor: '#ffffff',
+            strokeWidth: 1.5,
+            highlight: false,
+            withLabel: false,
+          }
+        );
+        vertPts.push(vp);
+        auxiliaries.push(vp);
+      }
+
+      const poly = this.board.create('polygon', vertPts, {
+        name: def.name,
+        visible,
+        fixed: true,
+        fillColor: def.style.fillColor,
+        fillOpacity: def.style.fillOpacity,
+        borders: {
+          visible,
+          strokeColor: isSelected ? palette.selectedStroke : def.style.strokeColor,
+          strokeWidth: isSelected ? def.style.strokeWidth + 1.2 : def.style.strokeWidth,
+          dash: def.style.dash,
+          fixed: true,
+        },
+        withLabel: def.style.labelVisible,
+        label: {
+          color: palette.pointLabel,
+          fontSize: def.style.fontSize,
+        },
+      });
+
+      this.registry.set(def.id, {
+        kind: def.kind,
+        primary: poly,
+        auxiliaries,
+        signature: this.objectSignature(def),
+      });
+      this.runtimeToDoc.set(poly.id, def.id);
+      return;
+    }
+
+    if (def.kind === 'text_annotation') {
+      const tx = ev && ev.kind === 'text_annotation' && ev.x !== undefined ? ev.x : def.x;
+      const ty = ev && ev.kind === 'text_annotation' && ev.y !== undefined ? ev.y : def.y;
+
+      const txt = this.board.create(
+        'text',
+        [
+          () => {
+            const e = this.latestEvals.get(def.id);
+            return e && e.kind === 'text_annotation' && e.x !== undefined ? e.x : tx;
+          },
+          () => {
+            const e = this.latestEvals.get(def.id);
+            return e && e.kind === 'text_annotation' && e.y !== undefined ? e.y : ty;
+          },
+          () => {
+            const d = this.currentDoc?.objects[def.id];
+            return d && d.kind === 'text_annotation' ? escapeHtml(d.text) : '';
+          },
+        ],
+        {
+          visible,
+          fixed: true,
+          parse: false,
+          useMathJax: false,
+          useKatex: false,
+          fontSize: def.style.fontSize,
+          color: isSelected ? palette.selectedStroke : def.style.strokeColor,
+        }
+      ) as unknown as JXG.GeometryElement;
+
+      this.registry.set(def.id, {
+        kind: def.kind,
+        primary: txt,
+        auxiliaries,
+        signature: this.objectSignature(def),
+      });
+      this.runtimeToDoc.set(txt.id, def.id);
+    }
+  }
+
+  private updateRuntimeEntry(
+    def: GeoObjectDefinition,
+    entry: RuntimeEntry,
+    ev: EvaluatedObject | undefined,
+    isSelected: boolean,
+    palette: (typeof THEME_PALETTE)['light'] | (typeof THEME_PALETTE)['dark']
+  ): void {
+    const visible = def.visible && ev?.status === 'defined';
+
+    if (def.kind === 'free_point' || def.kind === 'point_on_object') {
+      const pt = entry.primary as JXG.Point;
+      const isBeingDragged = this.dragSession?.docId === def.id;
+      if (
+        !isBeingDragged &&
+        ev &&
+        (ev.kind === 'free_point' || ev.kind === 'point_on_object') &&
+        ev.x !== undefined &&
+        ev.y !== undefined
+      ) {
+        if (!approxEqual(pt.X(), ev.x) || !approxEqual(pt.Y(), ev.y)) {
+          pt.setPosition(JXG.COORDS_BY_USER, [ev.x, ev.y]);
+        }
+      }
+      pt.setAttribute({
+        name: def.name,
+        visible,
+        fixed: def.locked,
+        size: isSelected ? def.style.pointSize + 1.5 : def.style.pointSize,
+        fillColor: def.style.fillColor,
+        strokeColor: isSelected ? palette.selectedStroke : def.style.strokeColor,
+        strokeWidth: isSelected ? def.style.strokeWidth + 1.2 : def.style.strokeWidth,
+        withLabel: def.style.labelVisible,
+        label: {
+          color: palette.pointLabel,
+          offset: [def.style.labelOffsetX, def.style.labelOffsetY],
+          fontSize: def.style.fontSize,
+        },
+      });
+      return;
+    }
+
+    if (
+      def.kind === 'line_two_points' ||
+      def.kind === 'segment_two_points' ||
+      def.kind === 'ray_two_points' ||
+      def.kind === 'vector_two_points'
+    ) {
+      (entry.primary as unknown as RuntimeElement).setAttribute({
+        name: def.name,
+        visible,
+        strokeColor: isSelected ? palette.selectedStroke : def.style.strokeColor,
+        strokeWidth: isSelected ? def.style.strokeWidth + 1.2 : def.style.strokeWidth,
+        dash: def.style.dash,
+        withLabel: def.style.labelVisible,
+        label: { color: palette.pointLabel, fontSize: def.style.fontSize },
+      });
+      return;
+    }
+
+    if (
+      def.kind === 'circle_center_point' ||
+      def.kind === 'circle_center_radius' ||
+      def.kind === 'circle_three_points'
+    ) {
+      (entry.primary as unknown as RuntimeElement).setAttribute({
+        name: def.name,
+        visible,
+        strokeColor: isSelected ? palette.selectedStroke : def.style.strokeColor,
+        strokeWidth: isSelected ? def.style.strokeWidth + 1.2 : def.style.strokeWidth,
+        dash: def.style.dash,
+        fillColor: def.style.fillColor,
+        fillOpacity: def.style.fillOpacity,
+        withLabel: def.style.labelVisible,
+        label: { color: palette.pointLabel, fontSize: def.style.fontSize },
+      });
+      return;
+    }
+
+    if (def.kind === 'triangle' || def.kind === 'polygon' || def.kind === 'regular_polygon') {
+      const poly = entry.primary as unknown as RuntimeElement & { borders?: RuntimeElement[] };
+      poly.setAttribute({
+        name: def.name,
+        visible,
+        fillColor: def.style.fillColor,
+        fillOpacity: def.style.fillOpacity,
+        withLabel: def.style.labelVisible,
+        label: { color: palette.pointLabel, fontSize: def.style.fontSize },
+      });
+      if (poly.borders) {
+        for (const border of poly.borders) {
+          border.setAttribute({
+            visible,
+            strokeColor: isSelected ? palette.selectedStroke : def.style.strokeColor,
+            strokeWidth: isSelected ? def.style.strokeWidth + 1.2 : def.style.strokeWidth,
+            dash: def.style.dash,
+          });
+        }
+      }
+      if (def.kind === 'regular_polygon') {
+        entry.auxiliaries.forEach((aux, idx) => {
+          (aux as unknown as RuntimeElement).setAttribute({
+            visible: idx >= 2 && visible,
+            fillColor: def.style.strokeColor,
+          });
+        });
+      }
+      return;
+    }
+
+    if (def.kind === 'text_annotation') {
+      (entry.primary as unknown as RuntimeElement).setAttribute({
+        visible,
+        fontSize: def.style.fontSize,
+        color: isSelected ? palette.selectedStroke : def.style.strokeColor,
+      });
+    }
+  }
+
+  private bindPointDragHandlers(
+    docId: ObjectId,
+    kind: 'free_point' | 'point_on_object',
+    pt: JXG.Point
+  ): void {
+    pt.on('down', () => {
+      if (this.activeTool !== 'select') return;
+      const def = this.currentDoc?.objects[docId];
+      if (!def || def.locked) return;
+
+      this.callbacks.onSelectObject(docId);
+      if (def.kind === 'free_point') {
+        this.dragSession = {
+          docId,
+          kind: 'free_point',
+          runtimePoint: pt,
+          startCoords: [pt.X(), pt.Y()],
+        };
+        this.callbacks.onDragMove(docId, [pt.X(), pt.Y()], { x: pt.X(), y: pt.Y() });
+      } else if (def.kind === 'point_on_object') {
+        this.dragSession = {
+          docId,
+          kind: 'point_on_object',
+          runtimePoint: pt,
+          startCoords: [pt.X(), pt.Y()],
+          startParam: def.parameter,
+          startEdge: def.edgeIndex,
+          lastParam: def.parameter,
+          lastEdge: def.edgeIndex,
+        };
+        this.callbacks.onDragMove(docId, [pt.X(), pt.Y()], {
+          parameter: def.parameter,
+          edgeIndex: def.edgeIndex,
+        });
+      }
     });
 
     pt.on('drag', () => {
-      if (this.dragSession && this.dragSession.docId === def.id) {
-        this.callbacks.onDragMove(def.id, [pt.X(), pt.Y()]);
+      if (!this.dragSession || this.dragSession.docId !== docId || !this.currentDoc || !this.board) {
+        return;
+      }
+      const def = this.currentDoc.objects[docId];
+      if (!def) return;
+
+      if (kind === 'free_point') {
+        let nx = pt.X();
+        let ny = pt.Y();
+        if (this.currentDoc.viewport.snapToGrid) {
+          const step = this.currentDoc.viewport.gridStep || 1;
+          nx = Math.round(nx / step) * step;
+          ny = Math.round(ny / step) * step;
+          pt.setPosition(JXG.COORDS_BY_USER, [nx, ny]);
+        }
+        const override: TransientOverride = { x: nx, y: ny };
+        this.reEvaluateDuringDrag(docId, override);
+        this.callbacks.onDragMove(docId, [nx, ny], override);
+      } else if (kind === 'point_on_object' && def.kind === 'point_on_object') {
+        const targetEval = this.latestEvals.get(def.targetId);
+        if (!targetEval) return;
+        const proj = projectPointOntoObject(pt.X(), pt.Y(), targetEval);
+        if (!proj) return;
+
+        // Enforce geometric constraint continuously on the runtime point
+        pt.setPosition(JXG.COORDS_BY_USER, [proj.x, proj.y]);
+        this.dragSession.lastParam = proj.parameter;
+        this.dragSession.lastEdge = proj.edgeIndex;
+
+        const override: TransientOverride = {
+          parameter: proj.parameter,
+          edgeIndex: proj.edgeIndex,
+        };
+        this.reEvaluateDuringDrag(docId, override);
+        this.callbacks.onDragMove(docId, [proj.x, proj.y], override);
       }
     });
 
     pt.on('up', () => {
-      this.finalizeDrag(def.id);
+      this.finalizeDrag(docId);
     });
+  }
+
+  private reEvaluateDuringDrag(draggedId: ObjectId, override: TransientOverride): void {
+    if (!this.currentDoc || !this.board) return;
+    this.latestEvals = evaluateDocument(this.currentDoc, { [draggedId]: override });
+    this.publishEvaluations();
+
+    const palette = THEME_PALETTE[this.theme];
+    for (const [id, entry] of this.registry.entries()) {
+      if (id === draggedId) continue;
+      const def = this.currentDoc.objects[id];
+      if (!def) continue;
+      this.updateRuntimeEntry(def, entry, this.latestEvals.get(id), id === this.selectedId, palette);
+    }
+    this.board.update();
   }
 
   private finalizeDrag(docId: ObjectId): void {
     if (!this.dragSession || this.dragSession.docId !== docId) return;
     const session = this.dragSession;
     this.dragSession = null;
-    const endCoords: readonly [number, number] = [
-      session.runtimePoint.X(),
-      session.runtimePoint.Y(),
-    ];
-    this.callbacks.onDragEnd(session.docId, session.startCoords, endCoords);
+
+    if (session.kind === 'free_point') {
+      const endCoords: Vec2 = [session.runtimePoint.X(), session.runtimePoint.Y()];
+      this.callbacks.onDragEndFree(session.docId, session.startCoords, endCoords);
+    } else if (session.kind === 'point_on_object') {
+      const fromParam = session.startParam ?? 0;
+      const toParam = session.lastParam ?? fromParam;
+      this.callbacks.onDragEndConstrained(
+        session.docId,
+        fromParam,
+        toParam,
+        session.startEdge,
+        session.lastEdge
+      );
+    }
   }
 
   private abortDrag(): void {
@@ -440,9 +1142,21 @@ export class JSXGraphAdapter implements GeometryEngine {
         session.startCoords[0],
         session.startCoords[1],
       ]);
+      if (this.currentDoc) {
+        this.latestEvals = evaluateDocument(this.currentDoc);
+        this.publishEvaluations();
+      }
       this.board.update();
     }
     this.callbacks.onDragCancel(session.docId);
+  }
+
+  private publishEvaluations(): void {
+    const record: Record<ObjectId, EvaluatedObject> = {};
+    for (const [id, ev] of this.latestEvals.entries()) {
+      record[id] = ev;
+    }
+    this.callbacks.onEvaluationsUpdated(record);
   }
 
   private applyThemeColors(): void {
@@ -470,12 +1184,12 @@ export class JSXGraphAdapter implements GeometryEngine {
       }
     }
 
-    for (const [docId, pt] of this.docToRuntime.entries()) {
-      const isSelected = docId === this.selectedId;
-      pt.setAttribute({
-        strokeColor: isSelected ? palette.selectedStroke : '#ffffff',
-        label: { color: palette.pointLabel },
-      });
+    if (this.currentDoc) {
+      for (const [id, entry] of this.registry.entries()) {
+        const def = this.currentDoc.objects[id];
+        if (!def) continue;
+        this.updateRuntimeEntry(def, entry, this.latestEvals.get(id), id === this.selectedId, palette);
+      }
     }
 
     this.board.update();
@@ -490,7 +1204,6 @@ export class JSXGraphAdapter implements GeometryEngine {
     });
 
     this.board.on('up', (e: Event) => {
-      // Safety net: if pointer released while a drag session is still open
       if (this.dragSession) {
         this.finalizeDrag(this.dragSession.docId);
         this.pointerDownScreen = null;
@@ -505,32 +1218,21 @@ export class JSXGraphAdapter implements GeometryEngine {
       );
       this.pointerDownScreen = null;
 
-      // Distinguish click (<6px) from pan drag
       if (dist >= 6) return;
 
-      const under = this.board.getAllObjectsUnderMouse(e) as unknown as RuntimeElement[];
-      const hitRuntimePoint = under.find(
-        (el) => el.elType === 'point' && this.runtimeToDoc.has(el.id)
-      );
-
-      if (this.activeTool === 'point') {
-        if (hitRuntimePoint) {
-          const hitDocId = this.runtimeToDoc.get(hitRuntimePoint.id) ?? null;
-          this.callbacks.onSelectObject(hitDocId);
-          return;
-        }
-        const cPos = this.board.getCoordsTopLeftCorner();
-        const dx = (pos[0] ?? 0) - (cPos[0] ?? 0);
-        const dy = (pos[1] ?? 0) - (cPos[1] ?? 0);
-        const usr = new JXG.Coords(JXG.COORDS_BY_SCREEN, [dx, dy], this.board);
-        const x = usr.usrCoords[1];
-        const y = usr.usrCoords[2];
-        if (x !== undefined && y !== undefined && Number.isFinite(x) && Number.isFinite(y)) {
-          this.callbacks.onCreateFreePoint(x, y);
-        }
-      } else if (this.activeTool === 'select' && !hitRuntimePoint) {
-        this.callbacks.onSelectObject(null);
+      const cPos = this.board.getCoordsTopLeftCorner();
+      const dx = (pos[0] ?? 0) - (cPos[0] ?? 0);
+      const dy = (pos[1] ?? 0) - (cPos[1] ?? 0);
+      const usr = new JXG.Coords(JXG.COORDS_BY_SCREEN, [dx, dy], this.board);
+      const x = usr.usrCoords[1];
+      const y = usr.usrCoords[2];
+      if (x === undefined || y === undefined || !Number.isFinite(x) || !Number.isFinite(y)) {
+        return;
       }
+
+      const isTouch = e.type.startsWith('touch') || ('pointerType' in e && (e as PointerEvent).pointerType === 'touch');
+      const hitId = this.hitTestWorld([x, y], isTouch);
+      this.callbacks.onBoardClick([x, y], hitId);
     });
 
     this.board.on('move', (e: Event) => {
@@ -544,6 +1246,8 @@ export class JSXGraphAdapter implements GeometryEngine {
       const y = usr.usrCoords[2];
       if (x !== undefined && y !== undefined && Number.isFinite(x) && Number.isFinite(y)) {
         this.callbacks.onPointerMove([x, y]);
+        const hitId = this.hitTestWorld([x, y], false);
+        this.callbacks.onHoverObject(hitId);
       }
     });
 
@@ -597,8 +1301,7 @@ export class JSXGraphAdapter implements GeometryEngine {
       this.baseZoomWidth = currentWidth;
     }
     const zoomPercent = Math.round((this.baseZoomWidth / currentWidth) * 100);
-    const axisScaleRatio =
-      this.board.unitY > 0 ? this.board.unitX / this.board.unitY : 1;
+    const axisScaleRatio = this.board.unitY > 0 ? this.board.unitX / this.board.unitY : 1;
     this.callbacks.onViewportChange(bbox, zoomPercent, axisScaleRatio);
   }
 }
