@@ -8,9 +8,11 @@ import {
   type TransientOverride,
   type Vec2,
 } from '../../evaluation/evaluator';
+import type { PolylineSegment } from '../../constructions/functionsAndConics';
 import {
   DEFAULT_BOUNDING_BOX,
   isCircleKind,
+  isConicKind,
   isInfiniteLineKind,
   isLinearKind,
   isPointKind,
@@ -131,6 +133,72 @@ function distanceToLine(px: number, py: number, a: Vec2, b: Vec2): number {
   return Math.abs((px - a[0]) * dy - (py - a[1]) * dx) / len;
 }
 
+function flattenSegmentsToXY(segments: readonly PolylineSegment[] | undefined): {
+  xs: number[];
+  ys: number[];
+} {
+  const xs: number[] = [];
+  const ys: number[] = [];
+  if (!segments || segments.length === 0) return { xs, ys };
+  for (let s = 0; s < segments.length; s++) {
+    const seg = segments[s]!;
+    if (seg.length < 2) continue;
+    if (xs.length > 0) {
+      xs.push(Number.NaN);
+      ys.push(Number.NaN);
+    }
+    for (const pt of seg) {
+      xs.push(pt[0]);
+      ys.push(pt[1]);
+    }
+  }
+  return { xs, ys };
+}
+
+function buildAngleArcXY(
+  ev: EvaluatedObject | undefined
+): { xs: number[]; ys: number[]; labelPos: Vec2; labelText: string } {
+  if (
+    !ev ||
+    ev.kind !== 'measurement' ||
+    ev.status !== 'defined' ||
+    !ev.angleVertices ||
+    ev.angleDeg === undefined
+  ) {
+    return { xs: [], ys: [], labelPos: [0, 0], labelText: '' };
+  }
+  const [pA, pB, pC] = ev.angleVertices;
+  const [vx, vy] = pB;
+  const a1 = Math.atan2(pA[1] - vy, pA[0] - vx);
+  const a2 = Math.atan2(pC[1] - vy, pC[0] - vx);
+  let delta = a2 - a1;
+  while (delta > Math.PI) delta -= 2 * Math.PI;
+  while (delta < -Math.PI) delta += 2 * Math.PI;
+  const r = 0.7;
+  const steps = 24;
+  const xs: number[] = [];
+  const ys: number[] = [];
+  for (let i = 0; i <= steps; i++) {
+    const t = a1 + (delta * i) / steps;
+    xs.push(vx + r * Math.cos(t));
+    ys.push(vy + r * Math.sin(t));
+  }
+  const mid = a1 + delta / 2;
+  const labelPos: Vec2 = [vx + (r + 0.45) * Math.cos(mid), vy + (r + 0.45) * Math.sin(mid)];
+  return { xs, ys, labelPos, labelText: `${ev.angleDeg.toFixed(1)}°` };
+}
+
+function distanceToSegments(px: number, py: number, segments: readonly PolylineSegment[]): number {
+  let best = Infinity;
+  for (const seg of segments) {
+    for (let i = 0; i < seg.length - 1; i++) {
+      const d = distanceToSegment(px, py, seg[i]!, seg[i + 1]!);
+      if (d < best) best = d;
+    }
+  }
+  return best;
+}
+
 export class JSXGraphAdapter implements GeometryEngine {
   private board: JXG.Board | null = null;
   private container: HTMLElement | null = null;
@@ -138,6 +206,9 @@ export class JSXGraphAdapter implements GeometryEngine {
 
   private currentDoc: GeometryDocument | null = null;
   private latestEvals: EvaluationMap = new Map();
+  private currentOverrides: Record<ObjectId, TransientOverride> = {};
+  private currentViewportBBox: BoundingBox = [...DEFAULT_BOUNDING_BOX];
+  private isUpdatingViewportCurves = false;
   private activeTool: ActiveTool = 'select';
   private theme: ThemeMode = 'light';
   private selectedId: ObjectId | null = null;
@@ -295,7 +366,7 @@ export class JSXGraphAdapter implements GeometryEngine {
     this.currentDoc = doc;
     this.selectedId = selectedId;
 
-    this.latestEvals = evaluateDocument(doc);
+    this.latestEvals = evaluateDocument(doc, this.currentOverrides, this.currentViewportBBox);
     this.publishEvaluations();
 
     const palette = THEME_PALETTE[this.theme];
@@ -312,7 +383,8 @@ export class JSXGraphAdapter implements GeometryEngine {
       // 1. Remove deleted objects (children first to avoid stale handles)
       for (const [docId, entry] of Array.from(this.registry.entries()).reverse()) {
         const def = doc.objects[docId];
-        const nextSig = def ? this.objectSignature(def) : '';
+        const ev = this.latestEvals.get(docId);
+        const nextSig = def ? this.objectSignature(def, ev) : '';
         if (!desiredIds.has(docId) || !def || entry.signature !== nextSig) {
           this.removeRuntimeEntry(docId, entry);
         }
@@ -331,6 +403,30 @@ export class JSXGraphAdapter implements GeometryEngine {
         } else {
           this.updateRuntimeEntry(def, existing, ev, isSelected, palette);
         }
+      }
+    } finally {
+      this.board.unsuspendUpdate();
+    }
+  }
+
+  syncTransientOverrides(overrides: Record<ObjectId, TransientOverride>): void {
+    this.currentOverrides = overrides;
+    if (!this.board || !this.currentDoc || this.dragSession) return;
+
+    this.latestEvals = evaluateDocument(
+      this.currentDoc,
+      this.currentOverrides,
+      this.currentViewportBBox
+    );
+    this.publishEvaluations();
+
+    const palette = THEME_PALETTE[this.theme];
+    this.board.suspendUpdate();
+    try {
+      for (const [id, entry] of this.registry.entries()) {
+        const def = this.currentDoc.objects[id];
+        if (!def) continue;
+        this.updateRuntimeEntry(def, entry, this.latestEvals.get(id), id === this.selectedId, palette);
       }
     } finally {
       this.board.unsuspendUpdate();
@@ -533,6 +629,17 @@ export class JSXGraphAdapter implements GeometryEngine {
           bestPointDist = d;
           bestPointId = id;
         }
+      } else if (
+        ev.kind === 'transformed_object' &&
+        ev.shapeKind === 'point' &&
+        ev.x !== undefined &&
+        ev.y !== undefined
+      ) {
+        const d = distance2D(wx, wy, ev.x, ev.y);
+        if (d <= bestPointDist) {
+          bestPointDist = d;
+          bestPointId = id;
+        }
       }
     }
     if (bestPointId) return bestPointId;
@@ -566,6 +673,24 @@ export class JSXGraphAdapter implements GeometryEngine {
         d = distanceToRay(wx, wy, ev.p1, ev.p2);
       } else if (isCircleKind(ev.kind) && 'center' in ev && ev.center && ev.radius !== undefined) {
         d = Math.abs(distance2D(wx, wy, ev.center[0], ev.center[1]) - ev.radius);
+      } else if (ev.kind === 'transformed_object') {
+        if (ev.shapeKind === 'line' && ev.p1 && ev.p2) {
+          d = distanceToLine(wx, wy, ev.p1, ev.p2);
+        } else if ((ev.shapeKind === 'segment' || ev.shapeKind === 'vector') && ev.p1 && ev.p2) {
+          d = distanceToSegment(wx, wy, ev.p1, ev.p2);
+        } else if (ev.shapeKind === 'ray' && ev.p1 && ev.p2) {
+          d = distanceToRay(wx, wy, ev.p1, ev.p2);
+        } else if (ev.shapeKind === 'circle' && ev.center && ev.radius !== undefined) {
+          d = Math.abs(distance2D(wx, wy, ev.center[0], ev.center[1]) - ev.radius);
+        }
+      } else if (
+        (ev.kind === 'function_plot' ||
+          ev.kind === 'parametric_curve' ||
+          isConicKind(ev.kind)) &&
+        'segments' in ev &&
+        ev.segments
+      ) {
+        d = distanceToSegments(wx, wy, ev.segments);
       }
 
       if (d <= bestCurveDist) {
@@ -581,6 +706,22 @@ export class JSXGraphAdapter implements GeometryEngine {
       const ev = this.latestEvals.get(id);
       if (!def || !def.visible || !ev || ev.status !== 'defined') continue;
       if (isPolygonKind(ev.kind) && 'vertices' in ev && ev.vertices && ev.vertices.length >= 3) {
+        for (let i = 0; i < ev.vertices.length; i++) {
+          const a = ev.vertices[i]!;
+          const b = ev.vertices[(i + 1) % ev.vertices.length]!;
+          if (distanceToSegment(wx, wy, a, b) <= worldTol) {
+            return id;
+          }
+        }
+        if (pointInPolygon(wx, wy, ev.vertices)) {
+          return id;
+        }
+      } else if (
+        ev.kind === 'transformed_object' &&
+        ev.shapeKind === 'polygon' &&
+        ev.vertices &&
+        ev.vertices.length >= 3
+      ) {
         for (let i = 0; i < ev.vertices.length; i++) {
           const a = ev.vertices[i]!;
           const b = ev.vertices[(i + 1) % ev.vertices.length]!;
@@ -613,9 +754,16 @@ export class JSXGraphAdapter implements GeometryEngine {
   // Internal Runtime Creation & Synchronization
   // =========================================================
 
-  private objectSignature(def: GeoObjectDefinition): string {
+  private objectSignature(def: GeoObjectDefinition, ev?: EvaluatedObject): string {
     if (def.kind === 'regular_polygon') return `${def.kind}:${def.sides}`;
     if (def.kind === 'polygon') return `${def.kind}:${def.vertices.length}`;
+    if (def.kind === 'transformed_object') {
+      const shape = ev && ev.kind === 'transformed_object' ? ev.shapeKind : 'point';
+      const vLen =
+        ev && ev.kind === 'transformed_object' && ev.vertices ? ev.vertices.length : 0;
+      return `${def.kind}:${shape}:${vLen}`;
+    }
+    if (def.kind === 'measurement') return `${def.kind}:${def.metric}`;
     return def.kind;
   }
 
@@ -923,9 +1071,264 @@ export class JSXGraphAdapter implements GeometryEngine {
         kind: def.kind,
         primary: txt,
         auxiliaries,
-        signature: this.objectSignature(def),
+        signature: this.objectSignature(def, ev),
       });
       this.runtimeToDoc.set(txt.id, def.id);
+      return;
+    }
+
+    // Phase 4: Angle measurement arc + degree label
+    if (def.kind === 'measurement' && def.metric === 'angle_three_points') {
+      const arcData = buildAngleArcXY(ev);
+      const arc = this.board.create('curve', [arcData.xs, arcData.ys], {
+        name: def.name,
+        visible,
+        fixed: true,
+        strokeColor: isSelected ? palette.selectedStroke : def.style.strokeColor,
+        strokeWidth: isSelected ? def.style.strokeWidth + 1 : def.style.strokeWidth,
+        fillColor: def.style.fillColor,
+        fillOpacity: 0.14,
+        withLabel: false,
+      }) as unknown as JXG.GeometryElement;
+
+      const labelEl = this.board.create(
+        'text',
+        [
+          () => buildAngleArcXY(this.latestEvals.get(def.id)).labelPos[0],
+          () => buildAngleArcXY(this.latestEvals.get(def.id)).labelPos[1],
+          () => escapeHtml(buildAngleArcXY(this.latestEvals.get(def.id)).labelText),
+        ],
+        {
+          visible: visible && def.style.labelVisible,
+          fixed: true,
+          parse: false,
+          useMathJax: false,
+          useKatex: false,
+          fontSize: 12,
+          color: isSelected ? palette.selectedStroke : def.style.strokeColor,
+        }
+      ) as unknown as JXG.GeometryElement;
+      auxiliaries.push(labelEl);
+
+      this.registry.set(def.id, {
+        kind: def.kind,
+        primary: arc,
+        auxiliaries,
+        signature: this.objectSignature(def, ev),
+      });
+      this.runtimeToDoc.set(arc.id, def.id);
+      return;
+    }
+
+    // Phase 4: Transformed objects (point / linear / circle / polygon)
+    if (def.kind === 'transformed_object' && ev && ev.kind === 'transformed_object') {
+      if (ev.shapeKind === 'point') {
+        const pt = this.board.create(
+          'point',
+          [
+            () => {
+              const e = this.latestEvals.get(def.id);
+              return e && e.kind === 'transformed_object' && e.x !== undefined ? e.x : 0;
+            },
+            () => {
+              const e = this.latestEvals.get(def.id);
+              return e && e.kind === 'transformed_object' && e.y !== undefined ? e.y : 0;
+            },
+          ],
+          {
+            name: def.name,
+            visible,
+            fixed: true,
+            size: isSelected ? def.style.pointSize + 1.5 : def.style.pointSize,
+            fillColor: def.style.fillColor,
+            strokeColor: isSelected ? palette.selectedStroke : def.style.strokeColor,
+            strokeWidth: isSelected ? def.style.strokeWidth + 1.2 : def.style.strokeWidth,
+            withLabel: def.style.labelVisible,
+            label: {
+              color: palette.pointLabel,
+              offset: [def.style.labelOffsetX, def.style.labelOffsetY],
+              fontSize: def.style.fontSize,
+            },
+          }
+        );
+        this.registry.set(def.id, {
+          kind: def.kind,
+          primary: pt,
+          auxiliaries,
+          signature: this.objectSignature(def, ev),
+        });
+        this.runtimeToDoc.set(pt.id, def.id);
+        return;
+      }
+
+      if (
+        ev.shapeKind === 'line' ||
+        ev.shapeKind === 'segment' ||
+        ev.shapeKind === 'ray' ||
+        ev.shapeKind === 'vector'
+      ) {
+        const p1Fn: [() => number, () => number] = [
+          () => {
+            const e = this.latestEvals.get(def.id);
+            return e && e.kind === 'transformed_object' && e.p1 ? e.p1[0] : 0;
+          },
+          () => {
+            const e = this.latestEvals.get(def.id);
+            return e && e.kind === 'transformed_object' && e.p1 ? e.p1[1] : 0;
+          },
+        ];
+        const p2Fn: [() => number, () => number] = [
+          () => {
+            const e = this.latestEvals.get(def.id);
+            return e && e.kind === 'transformed_object' && e.p2 ? e.p2[0] : 1;
+          },
+          () => {
+            const e = this.latestEvals.get(def.id);
+            return e && e.kind === 'transformed_object' && e.p2 ? e.p2[1] : 0;
+          },
+        ];
+        const el = this.board.create('line', [p1Fn, p2Fn], {
+          name: def.name,
+          visible,
+          fixed: true,
+          straightFirst: ev.shapeKind === 'line',
+          straightLast: ev.shapeKind === 'line' || ev.shapeKind === 'ray',
+          lastArrow: ev.shapeKind === 'vector' ? { type: 2, size: 7 } : false,
+          strokeColor: isSelected ? palette.selectedStroke : def.style.strokeColor,
+          strokeWidth: isSelected ? def.style.strokeWidth + 1.2 : def.style.strokeWidth,
+          dash: def.style.dash,
+          withLabel: def.style.labelVisible,
+          label: { color: palette.pointLabel, fontSize: def.style.fontSize },
+        });
+        this.registry.set(def.id, {
+          kind: def.kind,
+          primary: el,
+          auxiliaries,
+          signature: this.objectSignature(def, ev),
+        });
+        this.runtimeToDoc.set(el.id, def.id);
+        return;
+      }
+
+      if (ev.shapeKind === 'circle') {
+        const centerFn: [() => number, () => number] = [
+          () => {
+            const e = this.latestEvals.get(def.id);
+            return e && e.kind === 'transformed_object' && e.center ? e.center[0] : 0;
+          },
+          () => {
+            const e = this.latestEvals.get(def.id);
+            return e && e.kind === 'transformed_object' && e.center ? e.center[1] : 0;
+          },
+        ];
+        const radiusFn = () => {
+          const e = this.latestEvals.get(def.id);
+          return e && e.kind === 'transformed_object' && e.radius !== undefined ? e.radius : 0;
+        };
+        const el = this.board.create('circle', [centerFn, radiusFn], {
+          name: def.name,
+          visible,
+          fixed: true,
+          strokeColor: isSelected ? palette.selectedStroke : def.style.strokeColor,
+          strokeWidth: isSelected ? def.style.strokeWidth + 1.2 : def.style.strokeWidth,
+          dash: def.style.dash,
+          fillColor: def.style.fillColor,
+          fillOpacity: def.style.fillOpacity,
+          withLabel: def.style.labelVisible,
+          label: { color: palette.pointLabel, fontSize: def.style.fontSize },
+        });
+        this.registry.set(def.id, {
+          kind: def.kind,
+          primary: el,
+          auxiliaries,
+          signature: this.objectSignature(def, ev),
+        });
+        this.runtimeToDoc.set(el.id, def.id);
+        return;
+      }
+
+      if (ev.shapeKind === 'polygon') {
+        const count = Math.max(3, ev.vertices?.length ?? 3);
+        const vertPts: JXG.Point[] = [];
+        for (let i = 0; i < count; i++) {
+          const vp = this.board.create(
+            'point',
+            [
+              () => {
+                const e = this.latestEvals.get(def.id);
+                return e && e.kind === 'transformed_object' && e.vertices && e.vertices[i]
+                  ? e.vertices[i]![0]
+                  : 0;
+              },
+              () => {
+                const e = this.latestEvals.get(def.id);
+                return e && e.kind === 'transformed_object' && e.vertices && e.vertices[i]
+                  ? e.vertices[i]![1]
+                  : 0;
+              },
+            ],
+            {
+              visible: false,
+              fixed: true,
+              withLabel: false,
+            }
+          );
+          vertPts.push(vp);
+          auxiliaries.push(vp);
+        }
+        const poly = this.board.create('polygon', vertPts, {
+          name: def.name,
+          visible,
+          fixed: true,
+          fillColor: def.style.fillColor,
+          fillOpacity: def.style.fillOpacity,
+          borders: {
+            visible,
+            strokeColor: isSelected ? palette.selectedStroke : def.style.strokeColor,
+            strokeWidth: isSelected ? def.style.strokeWidth + 1.2 : def.style.strokeWidth,
+            dash: def.style.dash,
+            fixed: true,
+          },
+          withLabel: def.style.labelVisible,
+          label: { color: palette.pointLabel, fontSize: def.style.fontSize },
+        });
+        this.registry.set(def.id, {
+          kind: def.kind,
+          primary: poly,
+          auxiliaries,
+          signature: this.objectSignature(def, ev),
+        });
+        this.runtimeToDoc.set(poly.id, def.id);
+        return;
+      }
+    }
+
+    // Phase 4: Function plots, parametric curves, and conics (discontinuity-aware NaN-separated polyline curve)
+    if (
+      def.kind === 'function_plot' ||
+      def.kind === 'parametric_curve' ||
+      isConicKind(def.kind)
+    ) {
+      const segs = ev && 'segments' in ev ? ev.segments : undefined;
+      const { xs, ys } = flattenSegmentsToXY(segs);
+      const curve = this.board.create('curve', [xs, ys], {
+        name: def.name,
+        visible,
+        fixed: true,
+        strokeColor: isSelected ? palette.selectedStroke : def.style.strokeColor,
+        strokeWidth: isSelected ? def.style.strokeWidth + 1.2 : def.style.strokeWidth,
+        dash: def.style.dash,
+        withLabel: def.style.labelVisible,
+        label: { color: palette.pointLabel, fontSize: def.style.fontSize },
+      }) as unknown as JXG.GeometryElement;
+
+      this.registry.set(def.id, {
+        kind: def.kind,
+        primary: curve,
+        auxiliaries,
+        signature: this.objectSignature(def, ev),
+      });
+      this.runtimeToDoc.set(curve.id, def.id);
     }
   }
 
@@ -1053,6 +1456,91 @@ export class JSXGraphAdapter implements GeometryEngine {
         fontSize: def.style.fontSize,
         color: isSelected ? palette.selectedStroke : def.style.strokeColor,
       });
+      return;
+    }
+
+    if (def.kind === 'measurement' && def.metric === 'angle_three_points') {
+      const arcData = buildAngleArcXY(ev);
+      const curve = entry.primary as unknown as RuntimeElement & { dataX: number[]; dataY: number[] };
+      curve.dataX = arcData.xs;
+      curve.dataY = arcData.ys;
+      curve.setAttribute({
+        visible,
+        strokeColor: isSelected ? palette.selectedStroke : def.style.strokeColor,
+        strokeWidth: isSelected ? def.style.strokeWidth + 1 : def.style.strokeWidth,
+      });
+      if (entry.auxiliaries[0]) {
+        (entry.auxiliaries[0] as unknown as RuntimeElement).setAttribute({
+          visible: visible && def.style.labelVisible,
+          color: isSelected ? palette.selectedStroke : def.style.strokeColor,
+        });
+      }
+      return;
+    }
+
+    if (def.kind === 'transformed_object' && ev && ev.kind === 'transformed_object') {
+      if (ev.shapeKind === 'point') {
+        (entry.primary as unknown as RuntimeElement).setAttribute({
+          name: def.name,
+          visible,
+          size: isSelected ? def.style.pointSize + 1.5 : def.style.pointSize,
+          fillColor: def.style.fillColor,
+          strokeColor: isSelected ? palette.selectedStroke : def.style.strokeColor,
+          strokeWidth: isSelected ? def.style.strokeWidth + 1.2 : def.style.strokeWidth,
+          withLabel: def.style.labelVisible,
+        });
+      } else if (ev.shapeKind === 'polygon') {
+        const poly = entry.primary as unknown as RuntimeElement & { borders?: RuntimeElement[] };
+        poly.setAttribute({
+          name: def.name,
+          visible,
+          fillColor: def.style.fillColor,
+          fillOpacity: def.style.fillOpacity,
+          withLabel: def.style.labelVisible,
+        });
+        if (poly.borders) {
+          for (const b of poly.borders) {
+            b.setAttribute({
+              visible,
+              strokeColor: isSelected ? palette.selectedStroke : def.style.strokeColor,
+              strokeWidth: isSelected ? def.style.strokeWidth + 1.2 : def.style.strokeWidth,
+              dash: def.style.dash,
+            });
+          }
+        }
+      } else {
+        (entry.primary as unknown as RuntimeElement).setAttribute({
+          name: def.name,
+          visible,
+          strokeColor: isSelected ? palette.selectedStroke : def.style.strokeColor,
+          strokeWidth: isSelected ? def.style.strokeWidth + 1.2 : def.style.strokeWidth,
+          dash: def.style.dash,
+          fillColor: def.style.fillColor,
+          fillOpacity: def.style.fillOpacity,
+          withLabel: def.style.labelVisible,
+        });
+      }
+      return;
+    }
+
+    if (
+      def.kind === 'function_plot' ||
+      def.kind === 'parametric_curve' ||
+      isConicKind(def.kind)
+    ) {
+      const segs = ev && 'segments' in ev ? ev.segments : undefined;
+      const { xs, ys } = flattenSegmentsToXY(segs);
+      const curve = entry.primary as unknown as RuntimeElement & { dataX: number[]; dataY: number[] };
+      curve.dataX = xs;
+      curve.dataY = ys;
+      curve.setAttribute({
+        name: def.name,
+        visible,
+        strokeColor: isSelected ? palette.selectedStroke : def.style.strokeColor,
+        strokeWidth: isSelected ? def.style.strokeWidth + 1.2 : def.style.strokeWidth,
+        dash: def.style.dash,
+        withLabel: def.style.labelVisible,
+      });
     }
   }
 
@@ -1139,7 +1627,11 @@ export class JSXGraphAdapter implements GeometryEngine {
 
   private reEvaluateDuringDrag(draggedId: ObjectId, override: TransientOverride): void {
     if (!this.currentDoc || !this.board) return;
-    this.latestEvals = evaluateDocument(this.currentDoc, { [draggedId]: override });
+    this.latestEvals = evaluateDocument(
+      this.currentDoc,
+      { ...this.currentOverrides, [draggedId]: override },
+      this.currentViewportBBox
+    );
     this.publishEvaluations();
 
     const palette = THEME_PALETTE[this.theme];
@@ -1183,7 +1675,11 @@ export class JSXGraphAdapter implements GeometryEngine {
         session.startCoords[1],
       ]);
       if (this.currentDoc) {
-        this.latestEvals = evaluateDocument(this.currentDoc);
+        this.latestEvals = evaluateDocument(
+          this.currentDoc,
+          this.currentOverrides,
+          this.currentViewportBBox
+        );
         this.publishEvaluations();
       }
       this.board.update();
@@ -1342,6 +1838,47 @@ export class JSXGraphAdapter implements GeometryEngine {
     }
     const zoomPercent = Math.round((this.baseZoomWidth / currentWidth) * 100);
     const axisScaleRatio = this.board.unitY > 0 ? this.board.unitX / this.board.unitY : 1;
+    this.currentViewportBBox = bbox;
     this.callbacks.onViewportChange(bbox, zoomPercent, axisScaleRatio);
+
+    // Re-evaluate viewport-dependent curves (functions, parabolas, hyperbolas) on zoom/pan
+    if (this.currentDoc && !this.isUpdatingViewportCurves) {
+      const hasViewportCurves = Object.values(this.currentDoc.objects).some(
+        (o) =>
+          o.kind === 'function_plot' ||
+          o.kind === 'conic_parabola' ||
+          o.kind === 'conic_hyperbola'
+      );
+      if (hasViewportCurves) {
+        this.isUpdatingViewportCurves = true;
+        try {
+          this.latestEvals = evaluateDocument(
+            this.currentDoc,
+            this.currentOverrides,
+            this.currentViewportBBox
+          );
+          const palette = THEME_PALETTE[this.theme];
+          for (const [id, entry] of this.registry.entries()) {
+            const def = this.currentDoc.objects[id];
+            if (!def) continue;
+            if (
+              def.kind === 'function_plot' ||
+              def.kind === 'conic_parabola' ||
+              def.kind === 'conic_hyperbola'
+            ) {
+              this.updateRuntimeEntry(
+                def,
+                entry,
+                this.latestEvals.get(id),
+                id === this.selectedId,
+                palette
+              );
+            }
+          }
+        } finally {
+          this.isUpdatingViewportCurves = false;
+        }
+      }
+    }
   }
 }
