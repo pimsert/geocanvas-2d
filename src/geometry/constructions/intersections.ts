@@ -27,6 +27,12 @@ export interface IntersectionResult {
   classification: IntersectionClassification;
   reason?: string;
   points: Vec2[];
+  /**
+   * Fixed-slot branch assignments computed BEFORE finite-domain filtering.
+   * Ensures a root leaving a segment/ray domain never causes the remaining root
+   * to change branch identity (Subphase 4A A2 hardening).
+   */
+  branches?: readonly [Vec2 | null, Vec2 | null];
 }
 
 function isInLinearDomain(t: number, domain: LinearDomain, len: number): boolean {
@@ -135,37 +141,52 @@ export function intersectLinearCircle(
     const s = -bHalf;
     const t = s / len;
     if (!isInLinearDomain(t, lin.domain, len)) {
-      return { classification: 'none', reason: 'outside_finite_domain', points: [] };
+      return {
+        classification: 'none',
+        reason: 'outside_finite_domain',
+        points: [],
+        branches: [null, null],
+      };
     }
+    const tp: Vec2 = [lin.p1[0] + s * ux, lin.p1[1] + s * uy];
     return {
       classification: 'one',
       reason: 'tangency',
-      points: [[lin.p1[0] + s * ux, lin.p1[1] + s * uy]],
+      points: [tp],
+      branches: [tp, tp],
     };
   }
 
   const sqrtDisc = Math.sqrt(Math.max(0, disc));
-  // Deterministic ordering: s1 < s2 (increasing along oriented P1 -> P2)
+  // Deterministic ordering BEFORE domain filtering: s1 < s2 along oriented P1 -> P2
   const s1 = -bHalf - sqrtDisc;
   const s2 = -bHalf + sqrtDisc;
   const t1 = s1 / len;
   const t2 = s2 / len;
 
+  const b0: Vec2 | null = isInLinearDomain(t1, lin.domain, len)
+    ? [lin.p1[0] + s1 * ux, lin.p1[1] + s1 * uy]
+    : null;
+  const b1: Vec2 | null = isInLinearDomain(t2, lin.domain, len)
+    ? [lin.p1[0] + s2 * ux, lin.p1[1] + s2 * uy]
+    : null;
+
   const valid: Vec2[] = [];
-  if (isInLinearDomain(t1, lin.domain, len)) {
-    valid.push([lin.p1[0] + s1 * ux, lin.p1[1] + s1 * uy]);
-  }
-  if (isInLinearDomain(t2, lin.domain, len)) {
-    valid.push([lin.p1[0] + s2 * ux, lin.p1[1] + s2 * uy]);
-  }
+  if (b0) valid.push(b0);
+  if (b1) valid.push(b1);
 
   if (valid.length === 0) {
-    return { classification: 'none', reason: 'outside_finite_domain', points: [] };
+    return {
+      classification: 'none',
+      reason: 'outside_finite_domain',
+      points: [],
+      branches: [null, null],
+    };
   }
   if (valid.length === 1) {
-    return { classification: 'one', points: valid };
+    return { classification: 'one', points: valid, branches: [b0, b1] };
   }
-  return { classification: 'two', points: valid };
+  return { classification: 'two', points: valid, branches: [b0, b1] };
 }
 
 /**

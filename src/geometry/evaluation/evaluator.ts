@@ -749,7 +749,19 @@ export function evaluateDocument(
           break;
         }
 
-        if (res.classification === 'one' && res.points[0]) {
+        if (res.branches) {
+          const branchPt = res.branches[def.branchIndex];
+          if (branchPt) {
+            result.set(id, { id, kind: def.kind, status: 'defined', x: branchPt[0], y: branchPt[1] });
+          } else {
+            result.set(id, {
+              id,
+              kind: def.kind,
+              status: res.classification === 'degenerate' ? 'degenerate' : 'undefined',
+              reason: res.reason ?? 'outside_finite_domain',
+            });
+          }
+        } else if (res.classification === 'one' && res.points[0]) {
           // At tangency (one intersection), both branch 0 and branch 1 share the tangency point
           // while preserving distinct persistent IDs!
           const [ix, iy] = res.points[0];
