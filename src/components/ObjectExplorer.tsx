@@ -16,44 +16,36 @@ import {
   Type,
 } from 'lucide-react';
 import type { EvaluatedObject } from '../geometry/evaluation/evaluator';
-import type { GeoObjectDefinition } from '../geometry/model/document';
+import {
+  isCircleKind,
+  isLinearKind,
+  isPointKind,
+  isPolygonKind,
+  type GeoObjectDefinition,
+} from '../geometry/model/document';
 import { MESSAGES } from '../i18n/messages';
 import { useDocumentStore } from '../stores/documentStore';
 import { useRuntimeStore } from '../stores/runtimeStore';
 import { useUIStore } from '../stores/uiStore';
 
 function fmt(n: number, digits = 2): string {
+  if (!Number.isFinite(n)) return '—';
   const cleaned = Math.abs(n) < 1e-9 ? 0 : n;
   return cleaned.toFixed(digits);
 }
 
 function getKindIcon(kind: GeoObjectDefinition['kind']) {
-  switch (kind) {
-    case 'free_point':
-      return Dot;
-    case 'point_on_object':
-      return Target;
-    case 'line_two_points':
-      return Slash;
-    case 'segment_two_points':
-      return Minus;
-    case 'ray_two_points':
-      return MoveUpRight;
-    case 'vector_two_points':
-      return ArrowUpRight;
-    case 'circle_center_point':
-    case 'circle_center_radius':
-    case 'circle_three_points':
-      return Circle;
-    case 'triangle':
-      return Triangle;
-    case 'polygon':
-      return Pentagon;
-    case 'regular_polygon':
-      return Hexagon;
-    case 'text_annotation':
-      return Type;
-  }
+  if (kind === 'free_point') return Dot;
+  if (isPointKind(kind)) return Target;
+  if (kind === 'segment_two_points') return Minus;
+  if (kind === 'ray_two_points') return MoveUpRight;
+  if (kind === 'vector_two_points') return ArrowUpRight;
+  if (isLinearKind(kind)) return Slash;
+  if (isCircleKind(kind)) return Circle;
+  if (kind === 'triangle') return Triangle;
+  if (kind === 'regular_polygon') return Hexagon;
+  if (isPolygonKind(kind)) return Pentagon;
+  return Type;
 }
 
 export function formatEvaluatedSummary(
@@ -65,52 +57,51 @@ export function formatEvaluatedSummary(
     return ev.reason ? `undefined (${ev.reason})` : 'undefined';
   }
 
-  switch (def.kind) {
-    case 'free_point': {
-      const x = liveCoord ? liveCoord[0] : ev && 'x' in ev && ev.x !== undefined ? ev.x : def.x;
-      const y = liveCoord ? liveCoord[1] : ev && 'y' in ev && ev.y !== undefined ? ev.y : def.y;
-      return `(${fmt(x)}, ${fmt(y)})`;
-    }
-    case 'point_on_object': {
-      const x = liveCoord ? liveCoord[0] : ev && 'x' in ev && ev.x !== undefined ? ev.x : 0;
-      const y = liveCoord ? liveCoord[1] : ev && 'y' in ev && ev.y !== undefined ? ev.y : 0;
-      return `(${fmt(x)}, ${fmt(y)})`;
-    }
-    case 'segment_two_points':
-      return ev && 'length' in ev && ev.length !== undefined ? `L = ${fmt(ev.length)}` : '—';
-    case 'vector_two_points':
-      return ev && 'dx' in ev && ev.dx !== undefined && ev.dy !== undefined
-        ? `⟨${fmt(ev.dx)}, ${fmt(ev.dy)}⟩ • |v| = ${fmt(ev.length ?? 0)}`
-        : '—';
-    case 'line_two_points':
-    case 'ray_two_points': {
-      if (ev && 'stdform' in ev && ev.stdform) {
-        const [c, a, b] = ev.stdform;
-        if (Math.abs(b) < 1e-7 && Math.abs(a) > 1e-9) return `x = ${fmt(-c / a)}`;
-        if (Math.abs(b) > 1e-9) {
-          const m = -a / b;
-          const k = -c / b;
-          const sign = k >= 0 ? '+' : '-';
-          return `y = ${fmt(m)}x ${sign} ${fmt(Math.abs(k))}`;
-        }
-      }
-      return '—';
-    }
-    case 'circle_center_point':
-    case 'circle_center_radius':
-    case 'circle_three_points':
-      return ev && 'radius' in ev && ev.radius !== undefined
-        ? `r = ${fmt(ev.radius)} • A = ${fmt(ev.area ?? 0)}`
-        : '—';
-    case 'triangle':
-    case 'polygon':
-    case 'regular_polygon':
-      return ev && 'area' in ev && 'perimeter' in ev && ev.area !== undefined
-        ? `A = ${fmt(ev.area)} • P = ${fmt(ev.perimeter ?? 0)}`
-        : '—';
-    case 'text_annotation':
-      return def.text.length > 28 ? `${def.text.slice(0, 28)}…` : def.text;
+  if (isPointKind(def.kind)) {
+    const x =
+      liveCoord?.[0] ??
+      (ev && 'x' in ev && ev.x !== undefined ? ev.x : def.kind === 'free_point' ? def.x : NaN);
+    const y =
+      liveCoord?.[1] ??
+      (ev && 'y' in ev && ev.y !== undefined ? ev.y : def.kind === 'free_point' ? def.y : NaN);
+    return Number.isFinite(x) && Number.isFinite(y) ? `(${fmt(x)}, ${fmt(y)})` : '—';
   }
+
+  if (def.kind === 'segment_two_points') {
+    return ev && 'length' in ev && ev.length !== undefined ? `L = ${fmt(ev.length)}` : '—';
+  }
+  if (def.kind === 'vector_two_points') {
+    return ev && 'dx' in ev && ev.dx !== undefined && ev.dy !== undefined
+      ? `⟨${fmt(ev.dx)}, ${fmt(ev.dy)}⟩ • |v| = ${fmt(ev.length ?? 0)}`
+      : '—';
+  }
+  if (isLinearKind(def.kind)) {
+    if (ev && 'stdform' in ev && ev.stdform) {
+      const [c, a, b] = ev.stdform;
+      if (Math.abs(b) < 1e-7 && Math.abs(a) > 1e-9) return `x = ${fmt(-c / a)}`;
+      if (Math.abs(b) > 1e-9) {
+        const m = -a / b;
+        const k = -c / b;
+        const sign = k >= 0 ? '+' : '-';
+        return `y = ${fmt(m)}x ${sign} ${fmt(Math.abs(k))}`;
+      }
+    }
+    return '—';
+  }
+  if (isCircleKind(def.kind)) {
+    return ev && 'radius' in ev && ev.radius !== undefined
+      ? `r = ${fmt(ev.radius)} • A = ${fmt(ev.area ?? 0)}`
+      : '—';
+  }
+  if (isPolygonKind(def.kind)) {
+    return ev && 'area' in ev && 'perimeter' in ev && ev.area !== undefined
+      ? `A = ${fmt(ev.area)} • P = ${fmt(ev.perimeter ?? 0)}`
+      : '—';
+  }
+  if (def.kind === 'text_annotation') {
+    return def.text.length > 28 ? `${def.text.slice(0, 28)}…` : def.text;
+  }
+  return '—';
 }
 
 export function ObjectExplorer() {

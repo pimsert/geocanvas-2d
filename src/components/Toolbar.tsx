@@ -3,8 +3,11 @@ import {
   Circle,
   CircleDot,
   Compass,
+  Crosshair,
   Disc,
   Dot,
+  Equal,
+  GitCommitHorizontal,
   Hexagon,
   Minus,
   MousePointer2,
@@ -12,9 +15,11 @@ import {
   Pentagon,
   Plus,
   Slash,
+  Split,
   Target,
   Triangle,
   Type,
+  X,
 } from 'lucide-react';
 import {
   MAX_REGULAR_SIDES,
@@ -28,27 +33,81 @@ interface ToolDescriptor {
   activeTool?: ActiveTool;
   available: boolean;
   labelKey: keyof (typeof MESSAGES)['en']['tools'];
-  futureNoteKey?: 'comingPhase3' | 'comingPhase4';
+  futureNoteKey?: 'comingPhase4';
   icon: typeof MousePointer2;
 }
 
-const TOOLS: ToolDescriptor[] = [
-  { id: 'select', activeTool: 'select', available: true, labelKey: 'select', icon: MousePointer2 },
-  { id: 'point', activeTool: 'point', available: true, labelKey: 'point', icon: Dot },
-  { id: 'point_on_object', activeTool: 'point_on_object', available: true, labelKey: 'point_on_object', icon: Target },
-  { id: 'line', activeTool: 'line', available: true, labelKey: 'line', icon: Slash },
-  { id: 'segment', activeTool: 'segment', available: true, labelKey: 'segment', icon: Minus },
-  { id: 'ray', activeTool: 'ray', available: true, labelKey: 'ray', icon: MoveUpRight },
-  { id: 'vector', activeTool: 'vector', available: true, labelKey: 'vector', icon: ArrowUpRight },
-  { id: 'circle_center_point', activeTool: 'circle_center_point', available: true, labelKey: 'circle_center_point', icon: Circle },
-  { id: 'circle_center_radius', activeTool: 'circle_center_radius', available: true, labelKey: 'circle_center_radius', icon: CircleDot },
-  { id: 'circle_three_points', activeTool: 'circle_three_points', available: true, labelKey: 'circle_three_points', icon: Disc },
-  { id: 'triangle', activeTool: 'triangle', available: true, labelKey: 'triangle', icon: Triangle },
-  { id: 'polygon', activeTool: 'polygon', available: true, labelKey: 'polygon', icon: Pentagon },
-  { id: 'regular_polygon', activeTool: 'regular_polygon', available: true, labelKey: 'regular_polygon', icon: Hexagon },
-  { id: 'text', activeTool: 'text', available: true, labelKey: 'text', icon: Type },
-  { id: 'perpendicular', available: false, labelKey: 'perpendicular', futureNoteKey: 'comingPhase3', icon: Plus },
-  { id: 'angle', available: false, labelKey: 'angle', futureNoteKey: 'comingPhase4', icon: Compass },
+interface ToolGroup {
+  groupId: string;
+  tools: ToolDescriptor[];
+}
+
+const TOOL_GROUPS: ToolGroup[] = [
+  {
+    groupId: 'points',
+    tools: [
+      { id: 'select', activeTool: 'select', available: true, labelKey: 'select', icon: MousePointer2 },
+      { id: 'point', activeTool: 'point', available: true, labelKey: 'point', icon: Dot },
+      { id: 'point_on_object', activeTool: 'point_on_object', available: true, labelKey: 'point_on_object', icon: Target },
+      { id: 'intersect', activeTool: 'intersect', available: true, labelKey: 'intersect', icon: X },
+      { id: 'midpoint', activeTool: 'midpoint', available: true, labelKey: 'midpoint', icon: GitCommitHorizontal },
+      { id: 'projection', activeTool: 'projection', available: true, labelKey: 'projection', icon: Crosshair },
+    ],
+  },
+  {
+    groupId: 'lines',
+    tools: [
+      { id: 'line', activeTool: 'line', available: true, labelKey: 'line', icon: Slash },
+      { id: 'segment', activeTool: 'segment', available: true, labelKey: 'segment', icon: Minus },
+      { id: 'ray', activeTool: 'ray', available: true, labelKey: 'ray', icon: MoveUpRight },
+      { id: 'vector', activeTool: 'vector', available: true, labelKey: 'vector', icon: ArrowUpRight },
+    ],
+  },
+  {
+    groupId: 'constructions',
+    tools: [
+      { id: 'perpendicular', activeTool: 'perpendicular', available: true, labelKey: 'perpendicular', icon: Plus },
+      { id: 'parallel', activeTool: 'parallel', available: true, labelKey: 'parallel', icon: Equal },
+      { id: 'perpendicular_bisector', activeTool: 'perpendicular_bisector', available: true, labelKey: 'perpendicular_bisector', icon: Split },
+      { id: 'angle_bisector_internal', activeTool: 'angle_bisector_internal', available: true, labelKey: 'angle_bisector_internal', icon: Compass },
+      { id: 'angle_bisector_external', activeTool: 'angle_bisector_external', available: true, labelKey: 'angle_bisector_external', icon: Compass },
+    ],
+  },
+  {
+    groupId: 'circles',
+    tools: [
+      { id: 'circle_center_point', activeTool: 'circle_center_point', available: true, labelKey: 'circle_center_point', icon: Circle },
+      { id: 'circle_center_radius', activeTool: 'circle_center_radius', available: true, labelKey: 'circle_center_radius', icon: CircleDot },
+      { id: 'circle_three_points', activeTool: 'circle_three_points', available: true, labelKey: 'circle_three_points', icon: Disc },
+      { id: 'tangent', activeTool: 'tangent', available: true, labelKey: 'tangent', icon: Slash },
+    ],
+  },
+  {
+    groupId: 'polygons',
+    tools: [
+      { id: 'triangle', activeTool: 'triangle', available: true, labelKey: 'triangle', icon: Triangle },
+      { id: 'polygon', activeTool: 'polygon', available: true, labelKey: 'polygon', icon: Pentagon },
+      { id: 'regular_polygon', activeTool: 'regular_polygon', available: true, labelKey: 'regular_polygon', icon: Hexagon },
+    ],
+  },
+  {
+    groupId: 'centers',
+    tools: [
+      { id: 'centroid', activeTool: 'centroid', available: true, labelKey: 'centroid', icon: Target },
+      { id: 'circumcenter', activeTool: 'circumcenter', available: true, labelKey: 'circumcenter', icon: CircleDot },
+      { id: 'incenter', activeTool: 'incenter', available: true, labelKey: 'incenter', icon: Disc },
+      { id: 'orthocenter', activeTool: 'orthocenter', available: true, labelKey: 'orthocenter', icon: Crosshair },
+      { id: 'circumcircle', activeTool: 'circumcircle', available: true, labelKey: 'circumcircle', icon: Circle },
+      { id: 'incircle', activeTool: 'incircle', available: true, labelKey: 'incircle', icon: Circle },
+    ],
+  },
+  {
+    groupId: 'misc',
+    tools: [
+      { id: 'text', activeTool: 'text', available: true, labelKey: 'text', icon: Type },
+      { id: 'angle', available: false, labelKey: 'angle', futureNoteKey: 'comingPhase4', icon: Compass },
+    ],
+  },
 ];
 
 export function Toolbar() {
@@ -68,50 +127,57 @@ export function Toolbar() {
   const t = MESSAGES[locale];
 
   return (
-    <div className="bg-slate-50/90 dark:bg-slate-900/95 border-b border-slate-200 dark:border-slate-800 shrink-0 z-20">
+    <div className="bg-slate-50/95 dark:bg-slate-900/95 border-b border-slate-200 dark:border-slate-800 shrink-0 z-20">
+      {/* Grouped flex-wrap toolbar eliminates horizontal clipping while keeping 1-click access */}
       <nav
         aria-label="Geometry tools"
-        className="h-11 px-3 flex items-center gap-1 overflow-x-auto no-scrollbar"
+        className="px-2.5 py-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 max-h-24 overflow-y-auto"
         data-testid="geometry-toolbar"
       >
-        {TOOLS.map((tool) => {
-          const Icon = tool.icon;
-          const label = t.tools[tool.labelKey];
-          const isSelected = tool.available && tool.activeTool === activeTool;
-          const tooltip = tool.available
-            ? label
-            : `${label} (${tool.futureNoteKey ? t.tools[tool.futureNoteKey] : ''})`;
+        {TOOL_GROUPS.map((group, gIdx) => (
+          <div key={group.groupId} className="flex items-center gap-1">
+            {gIdx > 0 && (
+              <div className="hidden sm:block w-px h-5 bg-slate-200 dark:bg-slate-700 mr-1" />
+            )}
+            {group.tools.map((tool) => {
+              const Icon = tool.icon;
+              const label = t.tools[tool.labelKey];
+              const isSelected = tool.available && tool.activeTool === activeTool;
+              const tooltip = tool.available
+                ? label
+                : `${label} (${tool.futureNoteKey ? t.tools[tool.futureNoteKey] : ''})`;
 
-          return (
-            <button
-              key={tool.id}
-              type="button"
-              disabled={!tool.available}
-              aria-pressed={tool.available ? isSelected : undefined}
-              aria-disabled={!tool.available}
-              title={tooltip}
-              data-testid={`tool-${tool.id}`}
-              onClick={() => {
-                if (tool.available && tool.activeTool) {
-                  setActiveTool(tool.activeTool);
-                }
-              }}
-              className={`inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg text-xs font-medium whitespace-nowrap border transition ${
-                isSelected
-                  ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs cursor-pointer'
-                  : tool.available
-                    ? 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer'
-                    : 'bg-transparent text-slate-400 dark:text-slate-600 border-transparent opacity-60 cursor-not-allowed'
-              }`}
-            >
-              <Icon className="w-3.5 h-3.5 shrink-0" />
-              <span>{label}</span>
-            </button>
-          );
-        })}
+              return (
+                <button
+                  key={tool.id}
+                  type="button"
+                  disabled={!tool.available}
+                  aria-pressed={tool.available ? isSelected : undefined}
+                  aria-disabled={!tool.available}
+                  title={tooltip}
+                  data-testid={`tool-${tool.id}`}
+                  onClick={() => {
+                    if (tool.available && tool.activeTool) {
+                      setActiveTool(tool.activeTool);
+                    }
+                  }}
+                  className={`inline-flex items-center gap-1 h-7 px-2 rounded-md text-[11px] font-medium whitespace-nowrap border transition ${
+                    isSelected
+                      ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs cursor-pointer'
+                      : tool.available
+                        ? 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer'
+                        : 'bg-transparent text-slate-400 dark:text-slate-600 border-transparent opacity-60 cursor-not-allowed'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5 shrink-0" />
+                  <span>{label}</span>
+                </button>
+              );
+            })}
+          </div>
+        ))}
       </nav>
 
-      {/* Contextual Parameter Strip for tools that require numeric/text inputs */}
       {activeTool === 'circle_center_radius' && (
         <div
           data-testid="tool-params-radius"

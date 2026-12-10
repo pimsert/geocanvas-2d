@@ -35,6 +35,8 @@ const BaseObjectFields = {
   style: GeoStyleSchema,
 };
 
+// --- Phase 1 & 2 Constructions ---
+
 export const FreePointObjectSchema = z.object({
   ...BaseObjectFields,
   kind: z.literal('free_point'),
@@ -61,6 +63,14 @@ export const PointOnObjectSchema = z.object({
   paramType: ConstrainedParamTypeSchema,
   parameter: z.number().finite(),
   edgeIndex: z.number().int().min(0).optional(),
+});
+
+export const PolygonVertexObjectSchema = z.object({
+  ...BaseObjectFields,
+  kind: z.literal('polygon_vertex'),
+  parents: z.tuple([z.string().min(1)]),
+  polygonId: z.string().min(1),
+  vertexIndex: z.number().int().min(0).max(MAX_REGULAR_SIDES - 1),
 });
 
 export const LineTwoPointsSchema = z.object({
@@ -159,9 +169,141 @@ export const TextAnnotationSchema = z.object({
   offsetY: z.number().finite().min(-100).max(100),
 });
 
+// --- Phase 3 Dynamic Constructions ---
+
+export const IntersectionPointSchema = z.object({
+  ...BaseObjectFields,
+  kind: z.literal('intersection_point'),
+  parents: z.tuple([z.string().min(1), z.string().min(1)]),
+  obj1: z.string().min(1),
+  obj2: z.string().min(1),
+  branchIndex: z.union([z.literal(0), z.literal(1)]),
+});
+
+export const MidpointTwoPointsSchema = z.object({
+  ...BaseObjectFields,
+  kind: z.literal('midpoint_two_points'),
+  parents: z.tuple([z.string().min(1), z.string().min(1)]),
+  p1: z.string().min(1),
+  p2: z.string().min(1),
+});
+
+export const MidpointSegmentSchema = z.object({
+  ...BaseObjectFields,
+  kind: z.literal('midpoint_segment'),
+  parents: z.tuple([z.string().min(1)]),
+  segmentId: z.string().min(1),
+});
+
+export const PerpendicularLineSchema = z.object({
+  ...BaseObjectFields,
+  kind: z.literal('perpendicular_line'),
+  parents: z.tuple([z.string().min(1), z.string().min(1)]),
+  pointId: z.string().min(1),
+  lineId: z.string().min(1),
+});
+
+export const ParallelLineSchema = z.object({
+  ...BaseObjectFields,
+  kind: z.literal('parallel_line'),
+  parents: z.tuple([z.string().min(1), z.string().min(1)]),
+  pointId: z.string().min(1),
+  lineId: z.string().min(1),
+});
+
+export const PerpendicularBisectorSchema = z.object({
+  ...BaseObjectFields,
+  kind: z.literal('perpendicular_bisector'),
+  parents: z.union([
+    z.tuple([z.string().min(1)]),
+    z.tuple([z.string().min(1), z.string().min(1)]),
+  ]),
+  p1: z.string().min(1).optional(),
+  p2: z.string().min(1).optional(),
+  segmentId: z.string().min(1).optional(),
+});
+
+export const AngleBisectorVariantSchema = z.enum(['internal', 'external']);
+export type AngleBisectorVariant = z.infer<typeof AngleBisectorVariantSchema>;
+
+export const AngleBisectorSchema = z.object({
+  ...BaseObjectFields,
+  kind: z.literal('angle_bisector'),
+  parents: z.tuple([z.string().min(1), z.string().min(1), z.string().min(1)]),
+  p1: z.string().min(1),
+  vertex: z.string().min(1),
+  p2: z.string().min(1),
+  variant: AngleBisectorVariantSchema,
+});
+
+export const OrthogonalProjectionSchema = z.object({
+  ...BaseObjectFields,
+  kind: z.literal('orthogonal_projection'),
+  parents: z.tuple([z.string().min(1), z.string().min(1)]),
+  pointId: z.string().min(1),
+  lineId: z.string().min(1),
+});
+
+export const TangentLineSchema = z.object({
+  ...BaseObjectFields,
+  kind: z.literal('tangent_line'),
+  parents: z.tuple([z.string().min(1), z.string().min(1)]),
+  pointId: z.string().min(1),
+  circleId: z.string().min(1),
+  branchIndex: z.union([z.literal(0), z.literal(1)]),
+});
+
+export const TangentPointSchema = z.object({
+  ...BaseObjectFields,
+  kind: z.literal('tangent_point'),
+  parents: z.tuple([z.string().min(1), z.string().min(1)]),
+  pointId: z.string().min(1),
+  circleId: z.string().min(1),
+  branchIndex: z.union([z.literal(0), z.literal(1)]),
+});
+
+export const TriangleCenterTypeSchema = z.enum([
+  'centroid',
+  'circumcenter',
+  'incenter',
+  'orthocenter',
+]);
+export type TriangleCenterType = z.infer<typeof TriangleCenterTypeSchema>;
+
+export const TriangleCenterSchema = z.object({
+  ...BaseObjectFields,
+  kind: z.literal('triangle_center'),
+  parents: z.union([
+    z.tuple([z.string().min(1)]),
+    z.tuple([z.string().min(1), z.string().min(1), z.string().min(1)]),
+  ]),
+  centerType: TriangleCenterTypeSchema,
+  vertices: z.tuple([z.string().min(1), z.string().min(1), z.string().min(1)]).optional(),
+  triangleId: z.string().min(1).optional(),
+});
+
+export const IncircleSchema = z.object({
+  ...BaseObjectFields,
+  kind: z.literal('incircle'),
+  parents: z.union([
+    z.tuple([z.string().min(1)]),
+    z.tuple([z.string().min(1), z.string().min(1), z.string().min(1)]),
+  ]),
+  vertices: z.tuple([z.string().min(1), z.string().min(1), z.string().min(1)]).optional(),
+  triangleId: z.string().min(1).optional(),
+});
+
+export const CircumcircleSchema = z.object({
+  ...BaseObjectFields,
+  kind: z.literal('circumcircle'),
+  parents: z.tuple([z.string().min(1)]),
+  triangleId: z.string().min(1),
+});
+
 export const GeoObjectDefinitionSchema = z.discriminatedUnion('kind', [
   FreePointObjectSchema,
   PointOnObjectSchema,
+  PolygonVertexObjectSchema,
   LineTwoPointsSchema,
   SegmentTwoPointsSchema,
   RayTwoPointsSchema,
@@ -173,10 +315,24 @@ export const GeoObjectDefinitionSchema = z.discriminatedUnion('kind', [
   PolygonObjectSchema,
   RegularPolygonObjectSchema,
   TextAnnotationSchema,
+  IntersectionPointSchema,
+  MidpointTwoPointsSchema,
+  MidpointSegmentSchema,
+  PerpendicularLineSchema,
+  ParallelLineSchema,
+  PerpendicularBisectorSchema,
+  AngleBisectorSchema,
+  OrthogonalProjectionSchema,
+  TangentLineSchema,
+  TangentPointSchema,
+  TriangleCenterSchema,
+  IncircleSchema,
+  CircumcircleSchema,
 ]);
 
 export type FreePointObject = z.infer<typeof FreePointObjectSchema>;
 export type PointOnObject = z.infer<typeof PointOnObjectSchema>;
+export type PolygonVertexObject = z.infer<typeof PolygonVertexObjectSchema>;
 export type LineTwoPointsObject = z.infer<typeof LineTwoPointsSchema>;
 export type SegmentTwoPointsObject = z.infer<typeof SegmentTwoPointsSchema>;
 export type RayTwoPointsObject = z.infer<typeof RayTwoPointsSchema>;
@@ -188,12 +344,30 @@ export type TriangleObject = z.infer<typeof TriangleObjectSchema>;
 export type PolygonObject = z.infer<typeof PolygonObjectSchema>;
 export type RegularPolygonObject = z.infer<typeof RegularPolygonObjectSchema>;
 export type TextAnnotationObject = z.infer<typeof TextAnnotationSchema>;
+export type IntersectionPointObject = z.infer<typeof IntersectionPointSchema>;
+export type MidpointTwoPointsObject = z.infer<typeof MidpointTwoPointsSchema>;
+export type MidpointSegmentObject = z.infer<typeof MidpointSegmentSchema>;
+export type PerpendicularLineObject = z.infer<typeof PerpendicularLineSchema>;
+export type ParallelLineObject = z.infer<typeof ParallelLineSchema>;
+export type PerpendicularBisectorObject = z.infer<typeof PerpendicularBisectorSchema>;
+export type AngleBisectorObject = z.infer<typeof AngleBisectorSchema>;
+export type OrthogonalProjectionObject = z.infer<typeof OrthogonalProjectionSchema>;
+export type TangentLineObject = z.infer<typeof TangentLineSchema>;
+export type TangentPointObject = z.infer<typeof TangentPointSchema>;
+export type TriangleCenterObject = z.infer<typeof TriangleCenterSchema>;
+export type IncircleObject = z.infer<typeof IncircleSchema>;
+export type CircumcircleObject = z.infer<typeof CircumcircleSchema>;
 
 export type GeoObjectDefinition = z.infer<typeof GeoObjectDefinitionSchema>;
 export type GeoObjectKind = GeoObjectDefinition['kind'];
 
 export const ViewportSettingsSchema = z.object({
-  boundingBox: z.tuple([z.number().finite(), z.number().finite(), z.number().finite(), z.number().finite()]),
+  boundingBox: z.tuple([
+    z.number().finite(),
+    z.number().finite(),
+    z.number().finite(),
+    z.number().finite(),
+  ]),
   showAxes: z.boolean(),
   showGrid: z.boolean(),
   snapToGrid: z.boolean(),
@@ -202,8 +376,8 @@ export const ViewportSettingsSchema = z.object({
 
 export type ViewportSettings = z.infer<typeof ViewportSettingsSchema>;
 
-export const GeometryDocumentV2Schema = z.object({
-  schemaVersion: z.literal(2),
+export const GeometryDocumentV3Schema = z.object({
+  schemaVersion: z.literal(3),
   id: z.string().min(1),
   metadata: z.object({
     title: z.string(),
@@ -216,9 +390,9 @@ export const GeometryDocumentV2Schema = z.object({
   constructionOrder: z.array(z.string()),
 });
 
-export type GeometryDocument = z.infer<typeof GeometryDocumentV2Schema>;
+export type GeometryDocument = z.infer<typeof GeometryDocumentV3Schema>;
 
-// Phase 1 v1 schema for deterministic migration
+// Legacy schemas for deterministic v1 -> v3 and v2 -> v3 migrations
 const LegacyPointStyleV1Schema = z.object({
   strokeColor: z.string(),
   strokeWidth: z.number(),
@@ -254,6 +428,20 @@ const GeometryDocumentV1Schema = z.object({
   constructionOrder: z.array(z.string()),
 });
 
+const GeometryDocumentV2Schema = z.object({
+  schemaVersion: z.literal(2),
+  id: z.string().min(1),
+  metadata: z.object({
+    title: z.string(),
+    locale: z.enum(['th', 'en']),
+    createdAt: z.string(),
+    updatedAt: z.string(),
+  }),
+  viewport: ViewportSettingsSchema,
+  objects: z.record(z.string(), GeoObjectDefinitionSchema),
+  constructionOrder: z.array(z.string()),
+});
+
 export const DEFAULT_POINT_STYLE: GeoStyle = {
   strokeColor: '#ffffff',
   strokeWidth: 2,
@@ -272,6 +460,18 @@ export const DEFAULT_CONSTRAINED_POINT_STYLE: GeoStyle = {
   fillColor: '#0284c7',
 };
 
+export const DEFAULT_DERIVED_POINT_STYLE: GeoStyle = {
+  ...DEFAULT_POINT_STYLE,
+  fillColor: '#e11d48',
+  pointSize: 4,
+};
+
+export const DEFAULT_CENTER_POINT_STYLE: GeoStyle = {
+  ...DEFAULT_POINT_STYLE,
+  fillColor: '#059669',
+  pointSize: 4,
+};
+
 export const DEFAULT_LINE_STYLE: GeoStyle = {
   strokeColor: '#2563eb',
   strokeWidth: 2.2,
@@ -283,6 +483,13 @@ export const DEFAULT_LINE_STYLE: GeoStyle = {
   labelOffsetX: 8,
   labelOffsetY: 10,
   fontSize: 12,
+};
+
+export const DEFAULT_CONSTRUCTED_LINE_STYLE: GeoStyle = {
+  ...DEFAULT_LINE_STYLE,
+  strokeColor: '#e11d48',
+  dash: 2,
+  strokeWidth: 2,
 };
 
 export const DEFAULT_SEGMENT_STYLE: GeoStyle = {
@@ -342,13 +549,13 @@ export const DEFAULT_TEXT_STYLE: GeoStyle = {
 };
 
 export const COLOR_PALETTE = [
-  '#4f46e5', // Indigo
-  '#0284c7', // Sky
-  '#059669', // Emerald
-  '#d97706', // Amber
-  '#e11d48', // Rose
-  '#7c3aed', // Violet
-  '#334155', // Slate
+  '#4f46e5',
+  '#0284c7',
+  '#059669',
+  '#d97706',
+  '#e11d48',
+  '#7c3aed',
+  '#334155',
 ] as const;
 
 export const POINT_COLOR_PALETTE = COLOR_PALETTE;
@@ -387,7 +594,17 @@ export function generateNextNamedSeries(
 }
 
 export function isPointKind(kind: GeoObjectKind): boolean {
-  return kind === 'free_point' || kind === 'point_on_object';
+  return (
+    kind === 'free_point' ||
+    kind === 'point_on_object' ||
+    kind === 'polygon_vertex' ||
+    kind === 'intersection_point' ||
+    kind === 'midpoint_two_points' ||
+    kind === 'midpoint_segment' ||
+    kind === 'orthogonal_projection' ||
+    kind === 'tangent_point' ||
+    kind === 'triangle_center'
+  );
 }
 
 export function isLinearKind(kind: GeoObjectKind): boolean {
@@ -395,7 +612,23 @@ export function isLinearKind(kind: GeoObjectKind): boolean {
     kind === 'line_two_points' ||
     kind === 'segment_two_points' ||
     kind === 'ray_two_points' ||
-    kind === 'vector_two_points'
+    kind === 'vector_two_points' ||
+    kind === 'perpendicular_line' ||
+    kind === 'parallel_line' ||
+    kind === 'perpendicular_bisector' ||
+    kind === 'angle_bisector' ||
+    kind === 'tangent_line'
+  );
+}
+
+export function isInfiniteLineKind(kind: GeoObjectKind): boolean {
+  return (
+    kind === 'line_two_points' ||
+    kind === 'perpendicular_line' ||
+    kind === 'parallel_line' ||
+    kind === 'perpendicular_bisector' ||
+    kind === 'angle_bisector' ||
+    kind === 'tangent_line'
   );
 }
 
@@ -403,7 +636,9 @@ export function isCircleKind(kind: GeoObjectKind): boolean {
   return (
     kind === 'circle_center_point' ||
     kind === 'circle_center_radius' ||
-    kind === 'circle_three_points'
+    kind === 'circle_three_points' ||
+    kind === 'incircle' ||
+    kind === 'circumcircle'
   );
 }
 
@@ -414,7 +649,7 @@ export function isPolygonKind(kind: GeoObjectKind): boolean {
 export function createEmptyDocument(locale: 'th' | 'en' = 'th'): GeometryDocument {
   const now = new Date().toISOString();
   return {
-    schemaVersion: 2,
+    schemaVersion: 3,
     id: generateObjectId('doc'),
     metadata: {
       title: locale === 'th' ? 'งานเรขาคณิตใหม่' : 'Untitled Geometry',
@@ -434,7 +669,7 @@ export function createEmptyDocument(locale: 'th' | 'en' = 'th'): GeometryDocumen
   };
 }
 
-export function migrateV1ToV2(v1: z.infer<typeof GeometryDocumentV1Schema>): GeometryDocument {
+export function migrateV1ToV3(v1: z.infer<typeof GeometryDocumentV1Schema>): GeometryDocument {
   const objects: Record<ObjectId, GeoObjectDefinition> = {};
   for (const [id, pt] of Object.entries(v1.objects)) {
     objects[id] = {
@@ -450,12 +685,23 @@ export function migrateV1ToV2(v1: z.infer<typeof GeometryDocumentV1Schema>): Geo
     };
   }
   return {
-    schemaVersion: 2,
+    schemaVersion: 3,
     id: v1.id,
     metadata: { ...v1.metadata },
     viewport: { ...v1.viewport, boundingBox: [...v1.viewport.boundingBox] },
     objects,
     constructionOrder: [...v1.constructionOrder],
+  };
+}
+
+export function migrateV2ToV3(v2: z.infer<typeof GeometryDocumentV2Schema>): GeometryDocument {
+  return {
+    schemaVersion: 3,
+    id: v2.id,
+    metadata: { ...v2.metadata },
+    viewport: { ...v2.viewport, boundingBox: [...v2.viewport.boundingBox] },
+    objects: structuredClone(v2.objects),
+    constructionOrder: [...v2.constructionOrder],
   };
 }
 
@@ -470,11 +716,13 @@ export function parseDocument(raw: string): GeometryDocument {
   }
   const version = (parsed as { schemaVersion: unknown }).schemaVersion;
   if (version === 1) {
-    const v1 = GeometryDocumentV1Schema.parse(parsed);
-    return migrateV1ToV2(v1);
+    return migrateV1ToV3(GeometryDocumentV1Schema.parse(parsed));
   }
   if (version === 2) {
-    return GeometryDocumentV2Schema.parse(parsed);
+    return migrateV2ToV3(GeometryDocumentV2Schema.parse(parsed));
+  }
+  if (version === 3) {
+    return GeometryDocumentV3Schema.parse(parsed);
   }
   throw new Error(`Unsupported GeometryDocument schemaVersion: ${String(version)}`);
 }

@@ -1,6 +1,9 @@
 import {
+  DEFAULT_CENTER_POINT_STYLE,
   DEFAULT_CIRCLE_STYLE,
   DEFAULT_CONSTRAINED_POINT_STYLE,
+  DEFAULT_CONSTRUCTED_LINE_STYLE,
+  DEFAULT_DERIVED_POINT_STYLE,
   DEFAULT_LINE_STYLE,
   DEFAULT_POINT_STYLE,
   DEFAULT_POLYGON_STYLE,
@@ -23,6 +26,7 @@ import {
   type GeoObjectDefinition,
   type GeometryDocument,
   type ObjectId,
+  type TriangleCenterType,
 } from '../geometry/model/document';
 import {
   computeRegularPolygonVertices,
@@ -59,29 +63,24 @@ export interface ToolActionResult {
 }
 
 /**
- * Explicit Multi-Step Tool State Machine (FSM).
- *
- * Key Invariants:
- * - Auto-created intermediate points live in `stagedPoints` (transient) until completion.
- * - Cancelling (Escape or tool switch) discards `stagedPoints` with ZERO orphan objects
- *   and ZERO history entries.
- * - Completing a construction commits `[...stagedPoints, derivedObject]` as ONE atomic transaction.
+ * Explicit Multi-Step Tool State Machine (FSM) supporting all Phase 1–3 tools.
  */
 export class ToolController {
   private tool: ActiveTool = 'select';
   private pickedPointIds: ObjectId[] = [];
+  private pickedRefIds: ObjectId[] = [];
   private stagedPoints: FreePointObject[] = [];
 
   getActiveTool(): ActiveTool {
     return this.tool;
   }
 
-  getPickedPointIds(): readonly ObjectId[] {
-    return this.pickedPointIds;
-  }
-
   hasInProgressStep(): boolean {
-    return this.pickedPointIds.length > 0 || this.stagedPoints.length > 0;
+    return (
+      this.pickedPointIds.length > 0 ||
+      this.pickedRefIds.length > 0 ||
+      this.stagedPoints.length > 0
+    );
   }
 
   setTool(nextTool: ActiveTool): void {
@@ -91,6 +90,7 @@ export class ToolController {
 
   cancel(): void {
     this.pickedPointIds = [];
+    this.pickedRefIds = [];
     this.stagedPoints = [];
   }
 
@@ -100,20 +100,11 @@ export class ToolController {
     return [Math.round(world[0] / step) * step, Math.round(world[1] / step) * step];
   }
 
-  private getPointCoords(
-    id: ObjectId,
-    evals: Map<ObjectId, EvaluatedObject>
-  ): Vec2 | null {
+  private getPointCoords(id: ObjectId, evals: Map<ObjectId, EvaluatedObject>): Vec2 | null {
     const staged = this.stagedPoints.find((p) => p.id === id);
     if (staged) return [staged.x, staged.y];
     const ev = evals.get(id);
-    if (
-      ev &&
-      ev.status === 'defined' &&
-      (ev.kind === 'free_point' || ev.kind === 'point_on_object') &&
-      ev.x !== undefined &&
-      ev.y !== undefined
-    ) {
+    if (ev && ev.status === 'defined' && isPointKind(ev.kind) && 'x' in ev && ev.x !== undefined && ev.y !== undefined) {
       return [ev.x, ev.y];
     }
     return null;
@@ -125,33 +116,29 @@ export class ToolController {
     return doc.objects[id]?.name ?? '?';
   }
 
-  private allExistingNames(doc: GeometryDocument): string[] {
+  private allExistingNames(doc: GeometryDocument, extra: string[] = []): string[] {
     return [
       ...Object.values(doc.objects).map((o) => o.name),
       ...this.stagedPoints.map((p) => p.name),
+      ...extra,
     ];
   }
 
-  private resolveOrStagePoint(
-    ctx: ToolClickContext
-  ): { id: ObjectId; coords: Vec2; isExisting: boolean } {
+  private resolveOrStagePoint(ctx: ToolClickContext): { id: ObjectId; coords: Vec2 } {
     if (ctx.hitObjectId) {
       const hitDef = ctx.doc.objects[ctx.hitObjectId];
       if (hitDef && isPointKind(hitDef.kind)) {
         const evals = evaluateDocument(ctx.doc);
         const coords = this.getPointCoords(hitDef.id, evals);
-        if (coords) {
-          return { id: hitDef.id, coords, isExisting: true };
-        }
+        if (coords) return { id: hitDef.id, coords };
       }
     }
 
-    // Check if user clicked near a staged point (e.g. closing a polygon)
     const snapped = this.snapCoord(ctx.world, ctx.doc);
     for (const sp of this.stagedPoints) {
       const scale = Math.max(Math.abs(sp.x), Math.abs(sp.y), 1);
       if (distance2D(sp.x, sp.y, snapped[0], snapped[1]) <= Math.max(0.35, epsLen(scale))) {
-        return { id: sp.id, coords: [sp.x, sp.y], isExisting: true };
+        return { id: sp.id, coords: [sp.x, sp.y] };
       }
     }
 
@@ -169,7 +156,7 @@ export class ToolController {
       style: { ...DEFAULT_POINT_STYLE },
     };
     this.stagedPoints.push(pt);
-    return { id: pt.id, coords: [pt.x, pt.y], isExisting: false };
+    return { id: pt.id, coords: [pt.x, pt.y] };
   }
 
   handleClick(ctx: ToolClickContext): ToolActionResult {
@@ -225,9 +212,7 @@ export class ToolController {
       const targetDef = ctx.hitObjectId ? doc.objects[ctx.hitObjectId] : undefined;
       if (
         !targetDef ||
-        (!isLinearKind(targetDef.kind) &&
-          !isCircleKind(targetDef.kind) &&
-          !isPolygonKind(targetDef.kind))
+        (!isLinearKind(targetDef.kind) && !isCircleKind(targetDef.kind) && !isPolygonKind(targetDef.kind))
       ) {
         return {
           preview: null,
@@ -239,7 +224,6 @@ export class ToolController {
             : 'Please click on a line, segment, ray, circle, or polygon boundary',
         };
       }
-
       const evals = evaluateDocument(doc);
       const targetEval = evals.get(targetDef.id);
       if (!targetEval || targetEval.status !== 'defined') {
@@ -248,12 +232,9 @@ export class ToolController {
           hint: null,
           canFinishPolygon: false,
           hasInProgressStep: false,
-          invalidMessage: isTh
-            ? 'วัตถุอ้างอิงยังไม่นิยามในขณะนี้'
-            : 'Target object is currently undefined',
+          invalidMessage: isTh ? 'วัตถุอ้างอิงยังไม่นิยามในขณะนี้' : 'Target object is currently undefined',
         };
       }
-
       const proj = projectPointOntoObject(ctx.world[0], ctx.world[1], targetEval);
       if (!proj) {
         return {
@@ -264,7 +245,6 @@ export class ToolController {
           invalidMessage: isTh ? 'ไม่สามารถวางจุดบนวัตถุนี้ได้' : 'Cannot place point on this object',
         };
       }
-
       const name = generateNextPointName(this.allExistingNames(doc));
       const pt: GeoObjectDefinition = {
         id: generateObjectId('pt'),
@@ -280,7 +260,6 @@ export class ToolController {
         locked: false,
         style: { ...DEFAULT_CONSTRAINED_POINT_STYLE },
       };
-
       return {
         commitItems: [pt],
         commitDescription: `Create constrained point ${name}`,
@@ -292,6 +271,453 @@ export class ToolController {
       };
     }
 
+    // --- Phase 3: Intersect ---
+    if (this.tool === 'intersect') {
+      const hitDef = ctx.hitObjectId ? doc.objects[ctx.hitObjectId] : undefined;
+      if (!hitDef || (!isLinearKind(hitDef.kind) && !isCircleKind(hitDef.kind))) {
+        return {
+          preview: null,
+          hint: this.stepHint(doc, locale),
+          canFinishPolygon: false,
+          hasInProgressStep: this.hasInProgressStep(),
+          invalidMessage: isTh
+            ? 'กรุณาเลือกเส้นหรือวงกลม 2 วัตถุเพื่อหาจุดตัด'
+            : 'Please select two lines or circles to intersect',
+        };
+      }
+      if (this.pickedRefIds.length === 0) {
+        this.pickedRefIds.push(hitDef.id);
+        return {
+          preview: null,
+          hint: isTh
+            ? `เลือกวัตถุที่ 2 เพื่อหาจุดตัดกับ ${hitDef.name}`
+            : `Select 2nd object to intersect with ${hitDef.name}`,
+          canFinishPolygon: false,
+          hasInProgressStep: true,
+        };
+      }
+      const firstId = this.pickedRefIds[0]!;
+      if (firstId === hitDef.id) {
+        return {
+          preview: null,
+          hint: this.stepHint(doc, locale),
+          canFinishPolygon: false,
+          hasInProgressStep: true,
+          invalidMessage: isTh ? 'กรุณาเลือกวัตถุที่แตกต่างจากวัตถุแรก' : 'Select a different second object',
+        };
+      }
+      const firstDef = doc.objects[firstId]!;
+      const bothLinear = isLinearKind(firstDef.kind) && isLinearKind(hitDef.kind);
+      const created: GeoObjectDefinition[] = [];
+      const takenNames: string[] = [];
+
+      const count = bothLinear ? 1 : 2;
+      for (let b = 0; b < count; b++) {
+        const name = generateNextPointName(this.allExistingNames(doc, takenNames));
+        takenNames.push(name);
+        created.push({
+          id: generateObjectId('ix'),
+          name,
+          kind: 'intersection_point',
+          parents: [firstId, hitDef.id],
+          obj1: firstId,
+          obj2: hitDef.id,
+          branchIndex: b as 0 | 1,
+          visible: true,
+          auxiliary: false,
+          locked: true,
+          style: { ...DEFAULT_DERIVED_POINT_STYLE },
+        });
+      }
+      this.cancel();
+      return {
+        commitItems: created,
+        commitDescription: `Intersect ${firstDef.name} and ${hitDef.name}`,
+        selectId: created[0]!.id,
+        preview: null,
+        hint: null,
+        canFinishPolygon: false,
+        hasInProgressStep: false,
+      };
+    }
+
+    // --- Phase 3: Midpoint (1 segment OR 2 points) & Perpendicular Bisector (1 segment OR 2 points) ---
+    if (this.tool === 'midpoint' || this.tool === 'perpendicular_bisector') {
+      const hitDef = ctx.hitObjectId ? doc.objects[ctx.hitObjectId] : undefined;
+      if (this.pickedPointIds.length === 0 && hitDef && hitDef.kind === 'segment_two_points') {
+        const obj: GeoObjectDefinition =
+          this.tool === 'midpoint'
+            ? {
+                id: generateObjectId('mid'),
+                name: generateNextPointName(this.allExistingNames(doc)),
+                kind: 'midpoint_segment',
+                parents: [hitDef.id],
+                segmentId: hitDef.id,
+                visible: true,
+                auxiliary: false,
+                locked: true,
+                style: { ...DEFAULT_DERIVED_POINT_STYLE },
+              }
+            : {
+                id: generateObjectId('pb'),
+                name: generateNextNamedSeries('pb', this.allExistingNames(doc)),
+                kind: 'perpendicular_bisector',
+                parents: [hitDef.id],
+                segmentId: hitDef.id,
+                visible: true,
+                auxiliary: false,
+                locked: true,
+                style: { ...DEFAULT_CONSTRUCTED_LINE_STYLE },
+              };
+        this.cancel();
+        return {
+          commitItems: [obj],
+          commitDescription: `Create ${obj.name}`,
+          selectId: obj.id,
+          preview: null,
+          hint: null,
+          canFinishPolygon: false,
+          hasInProgressStep: false,
+        };
+      }
+
+      const pick = this.resolveOrStagePoint(ctx);
+      if (this.pickedPointIds.length === 0) {
+        this.pickedPointIds.push(pick.id);
+        return {
+          preview: this.buildPreview(ctx.world, ctx),
+          hint: this.stepHint(doc, locale),
+          canFinishPolygon: false,
+          hasInProgressStep: true,
+        };
+      }
+      const p1 = this.pickedPointIds[0]!;
+      const p2 = pick.id;
+      if (this.tool === 'perpendicular_bisector' && p1 === p2) {
+        return {
+          preview: this.buildPreview(ctx.world, ctx),
+          hint: this.stepHint(doc, locale),
+          canFinishPolygon: false,
+          hasInProgressStep: true,
+          invalidMessage: isTh ? 'ต้องเลือกจุด 2 จุดที่แตกต่างกัน' : 'Select two distinct points',
+        };
+      }
+      const obj: GeoObjectDefinition =
+        this.tool === 'midpoint'
+          ? {
+              id: generateObjectId('mid'),
+              name: generateNextPointName(this.allExistingNames(doc)),
+              kind: 'midpoint_two_points',
+              parents: [p1, p2],
+              p1,
+              p2,
+              visible: true,
+              auxiliary: false,
+              locked: true,
+              style: { ...DEFAULT_DERIVED_POINT_STYLE },
+            }
+          : {
+              id: generateObjectId('pb'),
+              name: generateNextNamedSeries('pb', this.allExistingNames(doc)),
+              kind: 'perpendicular_bisector',
+              parents: [p1, p2],
+              p1,
+              p2,
+              visible: true,
+              auxiliary: false,
+              locked: true,
+              style: { ...DEFAULT_CONSTRUCTED_LINE_STYLE },
+            };
+      const items = [...this.stagedPoints, obj];
+      this.cancel();
+      return {
+        commitItems: items,
+        commitDescription: `Create ${obj.name}`,
+        selectId: obj.id,
+        preview: null,
+        hint: null,
+        canFinishPolygon: false,
+        hasInProgressStep: false,
+      };
+    }
+
+    // --- Phase 3: Point + Linear tools (perpendicular, parallel, projection) in EITHER order ---
+    if (this.tool === 'perpendicular' || this.tool === 'parallel' || this.tool === 'projection') {
+      const hitDef = ctx.hitObjectId ? doc.objects[ctx.hitObjectId] : undefined;
+
+      if (hitDef && isLinearKind(hitDef.kind) && this.pickedRefIds.length === 0) {
+        this.pickedRefIds.push(hitDef.id);
+      } else if (this.pickedPointIds.length === 0) {
+        const pick = this.resolveOrStagePoint(ctx);
+        this.pickedPointIds.push(pick.id);
+      } else if (hitDef && isLinearKind(hitDef.kind)) {
+        this.pickedRefIds = [hitDef.id];
+      } else {
+        return {
+          preview: null,
+          hint: this.stepHint(doc, locale),
+          canFinishPolygon: false,
+          hasInProgressStep: true,
+          invalidMessage: isTh ? 'กรุณาคลิกเลือกเส้นตรงหรือส่วนของเส้นตรงอ้างอิง' : 'Please select a reference line or segment',
+        };
+      }
+
+      if (this.pickedPointIds.length === 1 && this.pickedRefIds.length === 1) {
+        const pointId = this.pickedPointIds[0]!;
+        const lineId = this.pickedRefIds[0]!;
+        const obj: GeoObjectDefinition =
+          this.tool === 'projection'
+            ? {
+                id: generateObjectId('prj'),
+                name: generateNextPointName(this.allExistingNames(doc)),
+                kind: 'orthogonal_projection',
+                parents: [pointId, lineId],
+                pointId,
+                lineId,
+                visible: true,
+                auxiliary: false,
+                locked: true,
+                style: { ...DEFAULT_DERIVED_POINT_STYLE },
+              }
+            : this.tool === 'perpendicular'
+              ? {
+                  id: generateObjectId('perp'),
+                  name: generateNextNamedSeries('p', this.allExistingNames(doc)),
+                  kind: 'perpendicular_line',
+                  parents: [pointId, lineId],
+                  pointId,
+                  lineId,
+                  visible: true,
+                  auxiliary: false,
+                  locked: true,
+                  style: { ...DEFAULT_CONSTRUCTED_LINE_STYLE },
+                }
+              : {
+                  id: generateObjectId('par'),
+                  name: generateNextNamedSeries('par', this.allExistingNames(doc)),
+                  kind: 'parallel_line',
+                  parents: [pointId, lineId],
+                  pointId,
+                  lineId,
+                  visible: true,
+                  auxiliary: false,
+                  locked: true,
+                  style: { ...DEFAULT_CONSTRUCTED_LINE_STYLE, strokeColor: '#0891b2' },
+                };
+        const items = [...this.stagedPoints, obj];
+        this.cancel();
+        return {
+          commitItems: items,
+          commitDescription: `Create ${obj.name}`,
+          selectId: obj.id,
+          preview: null,
+          hint: null,
+          canFinishPolygon: false,
+          hasInProgressStep: false,
+        };
+      }
+
+      return {
+        preview: null,
+        hint: this.stepHint(doc, locale),
+        canFinishPolygon: false,
+        hasInProgressStep: true,
+      };
+    }
+
+    // --- Phase 3: Circle Tangents (Point + Circle in EITHER order -> creates 2 tangent points + 2 tangent lines atomically) ---
+    if (this.tool === 'tangent') {
+      const hitDef = ctx.hitObjectId ? doc.objects[ctx.hitObjectId] : undefined;
+      if (hitDef && isCircleKind(hitDef.kind) && this.pickedRefIds.length === 0) {
+        this.pickedRefIds.push(hitDef.id);
+      } else if (this.pickedPointIds.length === 0) {
+        const pick = this.resolveOrStagePoint(ctx);
+        this.pickedPointIds.push(pick.id);
+      } else if (hitDef && isCircleKind(hitDef.kind)) {
+        this.pickedRefIds = [hitDef.id];
+      } else {
+        return {
+          preview: null,
+          hint: this.stepHint(doc, locale),
+          canFinishPolygon: false,
+          hasInProgressStep: true,
+          invalidMessage: isTh ? 'กรุณาคลิกเลือกวงกลม' : 'Please select a circle',
+        };
+      }
+
+      if (this.pickedPointIds.length === 1 && this.pickedRefIds.length === 1) {
+        const pointId = this.pickedPointIds[0]!;
+        const circleId = this.pickedRefIds[0]!;
+        const extraNames: string[] = [];
+        const created: GeoObjectDefinition[] = [];
+
+        for (const branch of [0, 1] as const) {
+          const tpName = generateNextPointName(this.allExistingNames(doc, extraNames));
+          extraNames.push(tpName);
+          created.push({
+            id: generateObjectId('tp'),
+            name: tpName,
+            kind: 'tangent_point',
+            parents: [pointId, circleId],
+            pointId,
+            circleId,
+            branchIndex: branch,
+            visible: true,
+            auxiliary: false,
+            locked: true,
+            style: { ...DEFAULT_DERIVED_POINT_STYLE },
+          });
+
+          const tlName = generateNextNamedSeries('tan', this.allExistingNames(doc, extraNames));
+          extraNames.push(tlName);
+          created.push({
+            id: generateObjectId('tl'),
+            name: tlName,
+            kind: 'tangent_line',
+            parents: [pointId, circleId],
+            pointId,
+            circleId,
+            branchIndex: branch,
+            visible: true,
+            auxiliary: false,
+            locked: true,
+            style: { ...DEFAULT_CONSTRUCTED_LINE_STYLE, strokeColor: '#d97706' },
+          });
+        }
+
+        const items = [...this.stagedPoints, ...created];
+        this.cancel();
+        return {
+          commitItems: items,
+          commitDescription: 'Create circle tangents',
+          selectId: created[1]!.id,
+          preview: null,
+          hint: null,
+          canFinishPolygon: false,
+          hasInProgressStep: false,
+        };
+      }
+
+      return {
+        preview: null,
+        hint: this.stepHint(doc, locale),
+        canFinishPolygon: false,
+        hasInProgressStep: true,
+      };
+    }
+
+    // --- Phase 3: Angle Bisectors (3 points A, B vertex, C) ---
+    if (this.tool === 'angle_bisector_internal' || this.tool === 'angle_bisector_external') {
+      const pick = this.resolveOrStagePoint(ctx);
+      if (this.pickedPointIds.includes(pick.id)) {
+        return {
+          preview: null,
+          hint: this.stepHint(doc, locale),
+          canFinishPolygon: false,
+          hasInProgressStep: true,
+          invalidMessage: isTh ? 'กรุณาเลือกจุด 3 จุดที่ไม่ซ้ำกัน' : 'Select 3 distinct points',
+        };
+      }
+      this.pickedPointIds.push(pick.id);
+      if (this.pickedPointIds.length < 3) {
+        return {
+          preview: null,
+          hint: this.stepHint(doc, locale),
+          canFinishPolygon: false,
+          hasInProgressStep: true,
+        };
+      }
+      const [p1, vertex, p2] = this.pickedPointIds as [ObjectId, ObjectId, ObjectId];
+      const variant = this.tool === 'angle_bisector_internal' ? 'internal' : 'external';
+      const obj: GeoObjectDefinition = {
+        id: generateObjectId('ab'),
+        name: generateNextNamedSeries(variant === 'internal' ? 'bi' : 'be', this.allExistingNames(doc)),
+        kind: 'angle_bisector',
+        parents: [p1, vertex, p2],
+        p1,
+        vertex,
+        p2,
+        variant,
+        visible: true,
+        auxiliary: false,
+        locked: true,
+        style: {
+          ...DEFAULT_CONSTRUCTED_LINE_STYLE,
+          strokeColor: variant === 'internal' ? '#7c3aed' : '#db2777',
+        },
+      };
+      const items = [...this.stagedPoints, obj];
+      this.cancel();
+      return {
+        commitItems: items,
+        commitDescription: `Create ${variant} angle bisector`,
+        selectId: obj.id,
+        preview: null,
+        hint: null,
+        canFinishPolygon: false,
+        hasInProgressStep: false,
+      };
+    }
+
+    // --- Phase 3: Triangle Centers, Incircle & Circumcircle (1 Triangle OR 3 Points) ---
+    if (
+      this.tool === 'centroid' ||
+      this.tool === 'circumcenter' ||
+      this.tool === 'incenter' ||
+      this.tool === 'orthocenter' ||
+      this.tool === 'incircle' ||
+      this.tool === 'circumcircle'
+    ) {
+      const hitDef = ctx.hitObjectId ? doc.objects[ctx.hitObjectId] : undefined;
+      if (this.pickedPointIds.length === 0 && hitDef && hitDef.kind === 'triangle') {
+        const obj = this.buildTriangleDerived(this.tool, doc, undefined, hitDef.id);
+        this.cancel();
+        return {
+          commitItems: [obj],
+          commitDescription: `Create ${obj.name}`,
+          selectId: obj.id,
+          preview: null,
+          hint: null,
+          canFinishPolygon: false,
+          hasInProgressStep: false,
+        };
+      }
+
+      const pick = this.resolveOrStagePoint(ctx);
+      if (this.pickedPointIds.includes(pick.id)) {
+        return {
+          preview: null,
+          hint: this.stepHint(doc, locale),
+          canFinishPolygon: false,
+          hasInProgressStep: true,
+          invalidMessage: isTh ? 'กรุณาเลือกจุดที่ไม่ซ้ำกัน' : 'Select distinct points',
+        };
+      }
+      this.pickedPointIds.push(pick.id);
+      if (this.pickedPointIds.length < 3) {
+        return {
+          preview: null,
+          hint: this.stepHint(doc, locale),
+          canFinishPolygon: false,
+          hasInProgressStep: true,
+        };
+      }
+      const verts = this.pickedPointIds as [ObjectId, ObjectId, ObjectId];
+      const obj = this.buildTriangleDerived(this.tool, doc, verts, undefined);
+      const items = [...this.stagedPoints, obj];
+      this.cancel();
+      return {
+        commitItems: items,
+        commitDescription: `Create ${obj.name}`,
+        selectId: obj.id,
+        preview: null,
+        hint: null,
+        canFinishPolygon: false,
+        hasInProgressStep: false,
+      };
+    }
+
+    // --- Phase 2: Text ---
     if (this.tool === 'text') {
       const content = ctx.textContent.trim().slice(0, MAX_TEXT_LENGTH);
       if (!content) {
@@ -336,6 +762,7 @@ export class ToolController {
       };
     }
 
+    // --- Phase 2: Circle Center + Radius ---
     if (this.tool === 'circle_center_radius') {
       const r = ctx.circleRadius;
       if (!Number.isFinite(r) || r <= 0 || r > MAX_NUMERIC_RADIUS) {
@@ -344,9 +771,7 @@ export class ToolController {
           hint: null,
           canFinishPolygon: false,
           hasInProgressStep: false,
-          invalidMessage: isTh
-            ? 'รัศมีต้องเป็นจำนวนจริงบวกที่มีค่าจำกัด'
-            : 'Radius must be a finite positive number',
+          invalidMessage: isTh ? 'รัศมีต้องเป็นจำนวนจริงบวกที่มีค่าจำกัด' : 'Radius must be a finite positive number',
         };
       }
       const centerPick = this.resolveOrStagePoint(ctx);
@@ -376,7 +801,7 @@ export class ToolController {
       };
     }
 
-    // Two-point tools: line, segment, ray, vector, circle_center_point, regular_polygon
+    // --- Phase 2: Two-point tools (line, segment, ray, vector, circle_center_point, regular_polygon) ---
     if (
       this.tool === 'line' ||
       this.tool === 'segment' ||
@@ -403,14 +828,12 @@ export class ToolController {
           hint: this.stepHint(doc, locale),
           canFinishPolygon: false,
           hasInProgressStep: true,
-          invalidMessage: isTh
-            ? 'ไม่สามารถเลือกจุดเดิมซ้ำเป็นจุดที่ 2 ได้'
-            : 'Second point must be distinct from the first point',
+          invalidMessage: isTh ? 'ไม่สามารถเลือกจุดเดิมซ้ำเป็นจุดที่ 2 ได้' : 'Second point must be distinct from the first point',
         };
       }
 
-      const derived = this.buildTwoPointObject(firstId, pick.id, ctx);
-      if (!derived) {
+      const built = this.buildTwoPointObjects(firstId, pick.id, ctx);
+      if (!built) {
         this.cancel();
         return {
           preview: null,
@@ -421,12 +844,12 @@ export class ToolController {
         };
       }
 
-      const items: GeoObjectDefinition[] = [...this.stagedPoints, derived];
+      const items: GeoObjectDefinition[] = [...this.stagedPoints, ...built.objects];
       this.cancel();
       return {
         commitItems: items,
-        commitDescription: `Create ${derived.name}`,
-        selectId: derived.id,
+        commitDescription: `Create ${built.primary.name}`,
+        selectId: built.primary.id,
         preview: null,
         hint: null,
         canFinishPolygon: false,
@@ -434,7 +857,7 @@ export class ToolController {
       };
     }
 
-    // Three-point tools: circle_three_points, triangle
+    // --- Phase 2: Three-point tools (circle_three_points, triangle) ---
     if (this.tool === 'circle_three_points' || this.tool === 'triangle') {
       const pick = this.resolveOrStagePoint(ctx);
       if (this.pickedPointIds.includes(pick.id)) {
@@ -510,15 +933,12 @@ export class ToolController {
       };
     }
 
-    // Arbitrary polygon
+    // --- Phase 2: Arbitrary Polygon ---
     if (this.tool === 'polygon') {
       const pick = this.resolveOrStagePoint(ctx);
-
-      // Closing by clicking the first vertex when >= 3 vertices
       if (this.pickedPointIds.length >= 3 && pick.id === this.pickedPointIds[0]) {
         return this.finishPolygon(doc);
       }
-
       if (this.pickedPointIds.includes(pick.id)) {
         return {
           preview: this.buildPreview(ctx.world, ctx),
@@ -530,7 +950,6 @@ export class ToolController {
             : 'Vertex already selected (click first vertex or press Enter to finish)',
         };
       }
-
       this.pickedPointIds.push(pick.id);
       return {
         preview: this.buildPreview(ctx.world, ctx),
@@ -540,24 +959,13 @@ export class ToolController {
       };
     }
 
-    return {
-      preview: null,
-      hint: null,
-      canFinishPolygon: false,
-      hasInProgressStep: false,
-    };
+    return { preview: null, hint: null, canFinishPolygon: false, hasInProgressStep: false };
   }
 
   finishPolygon(doc: GeometryDocument): ToolActionResult {
     if (this.tool !== 'polygon' || this.pickedPointIds.length < 3) {
-      return {
-        preview: null,
-        hint: null,
-        canFinishPolygon: false,
-        hasInProgressStep: this.hasInProgressStep(),
-      };
+      return { preview: null, hint: null, canFinishPolygon: false, hasInProgressStep: this.hasInProgressStep() };
     }
-
     const verts = [...this.pickedPointIds];
     const existingNames = this.allExistingNames(doc);
     const label = verts.map((id) => this.getPointName(id, doc)).join('');
@@ -576,7 +984,6 @@ export class ToolController {
       locked: false,
       style: { ...DEFAULT_POLYGON_STYLE },
     };
-
     const items: GeoObjectDefinition[] = [...this.stagedPoints, polyObj];
     this.cancel();
     return {
@@ -590,23 +997,100 @@ export class ToolController {
     };
   }
 
-  handlePointerMove(world: Vec2, ctx: Omit<ToolClickContext, 'world' | 'hitObjectId'>): ToolPreview | null {
+  handlePointerMove(
+    world: Vec2,
+    ctx: Omit<ToolClickContext, 'world' | 'hitObjectId'>
+  ): ToolPreview | null {
     if (!this.hasInProgressStep()) return null;
     return this.buildPreview(world, { ...ctx, world, hitObjectId: null });
   }
 
-  private buildTwoPointObject(
+  private buildTriangleDerived(
+    tool: 'centroid' | 'circumcenter' | 'incenter' | 'orthocenter' | 'incircle' | 'circumcircle',
+    doc: GeometryDocument,
+    vertices?: [ObjectId, ObjectId, ObjectId],
+    triangleId?: ObjectId
+  ): GeoObjectDefinition {
+    const existing = this.allExistingNames(doc);
+    if (tool === 'circumcircle') {
+      if (triangleId) {
+        return {
+          id: generateObjectId('ccir'),
+          name: generateNextNamedSeries('cc', existing),
+          kind: 'circumcircle',
+          parents: [triangleId],
+          triangleId,
+          visible: true,
+          auxiliary: false,
+          locked: true,
+          style: { ...DEFAULT_CIRCLE_STYLE },
+        };
+      }
+      const [p1, p2, p3] = vertices!;
+      return {
+        id: generateObjectId('cir'),
+        name: generateNextNamedSeries('cc', existing),
+        kind: 'circle_three_points',
+        parents: [p1, p2, p3],
+        p1,
+        p2,
+        p3,
+        visible: true,
+        auxiliary: false,
+        locked: true,
+        style: { ...DEFAULT_CIRCLE_STYLE },
+      };
+    }
+
+    if (tool === 'incircle') {
+      return {
+        id: generateObjectId('icir'),
+        name: generateNextNamedSeries('ic', existing),
+        kind: 'incircle',
+        parents: triangleId ? [triangleId] : vertices!,
+        ...(triangleId ? { triangleId } : { vertices }),
+        visible: true,
+        auxiliary: false,
+        locked: true,
+        style: { ...DEFAULT_CIRCLE_STYLE, strokeColor: '#0284c7', fillColor: '#0284c7' },
+      };
+    }
+
+    const prefixMap: Record<TriangleCenterType, string> = {
+      centroid: 'G',
+      circumcenter: 'O',
+      incenter: 'I',
+      orthocenter: 'H',
+    };
+    const base = prefixMap[tool];
+    const name = existing.includes(base) ? generateNextNamedSeries(base, existing) : base;
+
+    return {
+      id: generateObjectId('ctr'),
+      name,
+      kind: 'triangle_center',
+      parents: triangleId ? [triangleId] : vertices!,
+      centerType: tool,
+      ...(triangleId ? { triangleId } : { vertices }),
+      visible: true,
+      auxiliary: false,
+      locked: true,
+      style: { ...DEFAULT_CENTER_POINT_STYLE },
+    };
+  }
+
+  private buildTwoPointObjects(
     p1: ObjectId,
     p2: ObjectId,
     ctx: ToolClickContext
-  ): GeoObjectDefinition | null {
+  ): { primary: GeoObjectDefinition; objects: GeoObjectDefinition[] } | null {
     const existingNames = this.allExistingNames(ctx.doc);
     const n1 = this.getPointName(p1, ctx.doc);
     const n2 = this.getPointName(p2, ctx.doc);
 
     switch (this.tool) {
-      case 'line':
-        return {
+      case 'line': {
+        const obj: GeoObjectDefinition = {
           id: generateObjectId('ln'),
           name: generateNextNamedSeries('l', existingNames),
           kind: 'line_two_points',
@@ -618,8 +1102,10 @@ export class ToolController {
           locked: false,
           style: { ...DEFAULT_LINE_STYLE },
         };
-      case 'segment':
-        return {
+        return { primary: obj, objects: [obj] };
+      }
+      case 'segment': {
+        const obj: GeoObjectDefinition = {
           id: generateObjectId('seg'),
           name: existingNames.includes(`${n1}${n2}`)
             ? generateNextNamedSeries('s', existingNames)
@@ -633,8 +1119,10 @@ export class ToolController {
           locked: false,
           style: { ...DEFAULT_SEGMENT_STYLE },
         };
-      case 'ray':
-        return {
+        return { primary: obj, objects: [obj] };
+      }
+      case 'ray': {
+        const obj: GeoObjectDefinition = {
           id: generateObjectId('ray'),
           name: generateNextNamedSeries('r', existingNames),
           kind: 'ray_two_points',
@@ -646,8 +1134,10 @@ export class ToolController {
           locked: false,
           style: { ...DEFAULT_RAY_STYLE },
         };
-      case 'vector':
-        return {
+        return { primary: obj, objects: [obj] };
+      }
+      case 'vector': {
+        const obj: GeoObjectDefinition = {
           id: generateObjectId('vec'),
           name: generateNextNamedSeries('v', existingNames),
           kind: 'vector_two_points',
@@ -659,8 +1149,10 @@ export class ToolController {
           locked: false,
           style: { ...DEFAULT_VECTOR_STYLE },
         };
-      case 'circle_center_point':
-        return {
+        return { primary: obj, objects: [obj] };
+      }
+      case 'circle_center_point': {
+        const obj: GeoObjectDefinition = {
           id: generateObjectId('cir'),
           name: generateNextNamedSeries('c', existingNames),
           kind: 'circle_center_point',
@@ -672,13 +1164,16 @@ export class ToolController {
           locked: false,
           style: { ...DEFAULT_CIRCLE_STYLE },
         };
+        return { primary: obj, objects: [obj] };
+      }
       case 'regular_polygon': {
         const sides = Math.round(ctx.regularSides);
         if (!Number.isInteger(sides) || sides < MIN_REGULAR_SIDES || sides > MAX_REGULAR_SIDES) {
           return null;
         }
-        return {
-          id: generateObjectId('rpoly'),
+        const polyId = generateObjectId('rpoly');
+        const polyObj: GeoObjectDefinition = {
+          id: polyId,
           name: generateNextNamedSeries(`reg${sides}_`, existingNames),
           kind: 'regular_polygon',
           parents: [p1, p2],
@@ -691,6 +1186,27 @@ export class ToolController {
           locked: false,
           style: { ...DEFAULT_POLYGON_STYLE },
         };
+
+        // A4 Hardening: create first-class stable `polygon_vertex` children for generated vertices 2..sides-1
+        const extraNames: string[] = [polyObj.name];
+        const generatedVertices: GeoObjectDefinition[] = [];
+        for (let idx = 2; idx < sides; idx++) {
+          const vName = generateNextPointName(this.allExistingNames(ctx.doc, extraNames));
+          extraNames.push(vName);
+          generatedVertices.push({
+            id: generateObjectId('pv'),
+            name: vName,
+            kind: 'polygon_vertex',
+            parents: [polyId],
+            polygonId: polyId,
+            vertexIndex: idx,
+            visible: true,
+            auxiliary: true,
+            locked: true,
+            style: { ...DEFAULT_POINT_STYLE, fillColor: '#7c3aed', pointSize: 3.5 },
+          });
+        }
+        return { primary: polyObj, objects: [polyObj, ...generatedVertices] };
       }
       default:
         return null;
@@ -710,22 +1226,12 @@ export class ToolController {
     if (pickedCoords.length === 0) return null;
 
     if (this.tool === 'line' || this.tool === 'segment' || this.tool === 'ray' || this.tool === 'vector') {
-      return {
-        kind: this.tool,
-        from: pickedCoords[0]!,
-        to: snapped,
-        stagedPoints: stagedCoords,
-      };
+      return { kind: this.tool, from: pickedCoords[0]!, to: snapped, stagedPoints: stagedCoords };
     }
 
     if (this.tool === 'circle_center_point') {
       const c = pickedCoords[0]!;
-      return {
-        kind: 'circle',
-        center: c,
-        radius: distance2D(c[0], c[1], snapped[0], snapped[1]),
-        stagedPoints: stagedCoords,
-      };
+      return { kind: 'circle', center: c, radius: distance2D(c[0], c[1], snapped[0], snapped[1]), stagedPoints: stagedCoords };
     }
 
     if (this.tool === 'circle_three_points') {
@@ -739,12 +1245,7 @@ export class ToolController {
           snapped[1]
         );
         if (circum.status === 'defined') {
-          return {
-            kind: 'circle',
-            center: [circum.x, circum.y],
-            radius: circum.radius,
-            stagedPoints: stagedCoords,
-          };
+          return { kind: 'circle', center: [circum.x, circum.y], radius: circum.radius, stagedPoints: stagedCoords };
         }
       }
       return { kind: 'points', stagedPoints: stagedCoords };
@@ -757,19 +1258,12 @@ export class ToolController {
         ctx.regularSides,
         ctx.regularOrientation
       );
-      if (verts) {
-        return { kind: 'polygon', vertices: verts, closed: true, stagedPoints: stagedCoords };
-      }
+      if (verts) return { kind: 'polygon', vertices: verts, closed: true, stagedPoints: stagedCoords };
       return { kind: 'points', stagedPoints: stagedCoords };
     }
 
     if (this.tool === 'triangle' || this.tool === 'polygon') {
-      return {
-        kind: 'polygon',
-        vertices: [...pickedCoords, snapped],
-        closed: false,
-        stagedPoints: stagedCoords,
-      };
+      return { kind: 'polygon', vertices: [...pickedCoords, snapped], closed: false, stagedPoints: stagedCoords };
     }
 
     return { kind: 'points', stagedPoints: stagedCoords };
@@ -782,7 +1276,7 @@ export class ToolController {
 
     switch (this.tool) {
       case 'line':
-        return isTh ? `เลือกจุดที่ 2 สำหรับเส้นตรงผ่าน ${first} (Esc ยกเลิก)` : `Select 2nd point for line through ${first} (Esc to cancel)`;
+        return isTh ? `เลือกจุดที่ 2 สำหรับเส้นตรงผ่าน ${first}` : `Select 2nd point for line through ${first}`;
       case 'segment':
         return isTh ? `เลือกจุดปลายของส่วนของเส้นตรงจาก ${first}` : `Select endpoint of segment from ${first}`;
       case 'ray':
@@ -804,7 +1298,30 @@ export class ToolController {
             ? `วางแล้ว ${n} จุดยอด — คลิกจุดแรก (${first}) หรือกด "ปิดรูป" / Enter`
             : `${n} vertices placed — click first vertex (${first}) or press Finish / Enter`;
       case 'regular_polygon':
-        return isTh ? `เลือกจุดยอดที่ 2 ของรูปหลายเหลี่ยมด้านเท่าจาก ${first}` : `Select 2nd adjacent vertex from ${first}`;
+        return isTh ? `เลือกจุดยอดที่ 2 จาก ${first}` : `Select 2nd adjacent vertex from ${first}`;
+      case 'midpoint':
+      case 'perpendicular_bisector':
+        return isTh ? `เลือกจุดที่ 2 จาก ${first}` : `Select 2nd point from ${first}`;
+      case 'perpendicular':
+      case 'parallel':
+      case 'projection':
+        return this.pickedPointIds.length === 1
+          ? isTh ? `เลือกจุด ${first} แล้ว — คลิกเลือกเส้นอ้างอิง` : `Point ${first} selected — click a reference line`
+          : isTh ? 'เลือกเส้นอ้างอิงแล้ว — คลิกเลือกหรือวางจุด' : 'Line selected — click or place a point';
+      case 'tangent':
+        return this.pickedPointIds.length === 1
+          ? isTh ? `เลือกจุด ${first} แล้ว — คลิกเลือกวงกลม` : `Point ${first} selected — click a circle`
+          : isTh ? 'เลือกวงกลมแล้ว — คลิกเลือกหรือวางจุด' : 'Circle selected — click or place a point';
+      case 'angle_bisector_internal':
+      case 'angle_bisector_external':
+        return isTh ? `เลือกแล้ว ${n}/3 จุด (จุดยอดมุมคือจุดที่ 2)` : `Selected ${n}/3 points (2nd point is vertex)`;
+      case 'centroid':
+      case 'circumcenter':
+      case 'incenter':
+      case 'orthocenter':
+      case 'incircle':
+      case 'circumcircle':
+        return isTh ? `เลือกแล้ว ${n}/3 จุด (หรือคลิกสามเหลี่ยมโดยตรง)` : `Selected ${n}/3 points (or click a triangle)`;
       default:
         return '';
     }

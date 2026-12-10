@@ -26,8 +26,7 @@ test.describe('ThaiGeo Studio — Phase 1 E2E Verification', () => {
     // Verify no duplicate SVG boards
     await expect(board.locator('svg')).toHaveCount(1);
 
-    // Verify future-phase tools (Phase 3/4) are explicitly disabled (not fake-functional)
-    await expect(page.getByTestId('tool-perpendicular')).toBeDisabled();
+    // Verify future-phase tool (Phase 4) is explicitly disabled (not fake-functional)
     await expect(page.getByTestId('tool-angle')).toBeDisabled();
 
     // Verify equal mathematical axis scaling (1.00)
