@@ -7,6 +7,14 @@ import {
   computePerpendicularLine,
 } from '../constructions/derived';
 import {
+  sampleEllipse,
+  sampleFunctionSegments,
+  sampleHyperbola,
+  sampleParabola,
+  sampleParametricCurve,
+  type PolylineSegment,
+} from '../constructions/functionsAndConics';
+import {
   intersectCircleCircle,
   intersectLinearCircle,
   intersectLinearLinear,
@@ -18,6 +26,11 @@ import {
   computeCircleTangents,
   computeTriangleCenter,
 } from '../constructions/tangentsAndCenters';
+import {
+  transformPoint,
+  transformRadius,
+  type TransformParams,
+} from '../constructions/transformations';
 import { getDependencyGraph } from '../dependencies/dependencyGraph';
 import {
   isCircleKind,
@@ -25,6 +38,7 @@ import {
   isLinearKind,
   isPointKind,
   isPolygonKind,
+  type BoundingBox,
   type ConstrainedParamType,
   type GeoObjectDefinition,
   type GeometryDocument,
@@ -37,10 +51,12 @@ import {
   distance2D,
   epsLen,
   isZeroVector,
+  pointToLineDistance,
 } from '../validation/tolerances';
+import type { ExprEvalResult } from '../../mathematics/ast';
+import { evaluateAst, evaluateExpressionString, parseExpression } from '../../mathematics/expressionEngine';
 
 export type EvaluationStatus = 'defined' | 'undefined' | 'degenerate';
-
 export type Vec2 = readonly [number, number];
 
 export interface EvaluatedBase {
@@ -54,6 +70,7 @@ export interface EvaluatedPoint extends EvaluatedBase {
   kind:
     | 'free_point'
     | 'point_on_object'
+    | 'point_expression'
     | 'polygon_vertex'
     | 'intersection_point'
     | 'midpoint_two_points'
@@ -81,7 +98,7 @@ export interface EvaluatedLinear extends EvaluatedBase {
   length?: number;
   dx?: number;
   dy?: number;
-  stdform?: readonly [number, number, number]; // c + a*x + b*y = 0
+  stdform?: readonly [number, number, number];
 }
 
 export interface EvaluatedCircle extends EvaluatedBase {
@@ -106,6 +123,44 @@ export interface EvaluatedPolygon extends EvaluatedBase {
   sideLength?: number;
 }
 
+export interface EvaluatedNumeric extends EvaluatedBase {
+  kind: 'numeric_slider' | 'numeric_expression' | 'measurement';
+  value?: number;
+  angleDeg?: number;
+  angleVertices?: readonly [Vec2, Vec2, Vec2];
+}
+
+export interface EvaluatedTransformed extends EvaluatedBase {
+  kind: 'transformed_object';
+  shapeKind?: 'point' | 'line' | 'segment' | 'ray' | 'vector' | 'circle' | 'polygon';
+  x?: number;
+  y?: number;
+  p1?: Vec2;
+  p2?: Vec2;
+  length?: number;
+  dx?: number;
+  dy?: number;
+  stdform?: readonly [number, number, number];
+  center?: Vec2;
+  radius?: number;
+  vertices?: Vec2[];
+  area?: number;
+  perimeter?: number;
+  isSelfIntersecting?: boolean;
+}
+
+export interface EvaluatedCurve extends EvaluatedBase {
+  kind: 'function_plot' | 'parametric_curve' | 'conic_parabola' | 'conic_ellipse' | 'conic_hyperbola';
+  segments?: PolylineSegment[];
+  conicCenter?: Vec2;
+  conicVertex?: Vec2;
+  semiMajorA?: number;
+  semiMinorB?: number;
+  focalC?: number;
+  evalFn?: (x: number, callDepth?: number) => ExprEvalResult;
+  evalParam?: (t: number) => { ok: true; x: number; y: number } | { ok: false };
+}
+
 export interface EvaluatedText extends EvaluatedBase {
   kind: 'text_annotation';
   x?: number;
@@ -118,6 +173,9 @@ export type EvaluatedObject =
   | EvaluatedLinear
   | EvaluatedCircle
   | EvaluatedPolygon
+  | EvaluatedNumeric
+  | EvaluatedTransformed
+  | EvaluatedCurve
   | EvaluatedText;
 
 export type EvaluationMap = Map<ObjectId, EvaluatedObject>;
@@ -127,12 +185,18 @@ export interface TransientOverride {
   y?: number;
   parameter?: number;
   edgeIndex?: number;
+  value?: number; // Transient numeric slider value during slider drag / animation
 }
 
 function getDefinedPoint(evalMap: EvaluationMap, id: ObjectId): Vec2 | null {
   const ev = evalMap.get(id);
   if (!ev || ev.status !== 'defined') return null;
-  if (isPointKind(ev.kind) && 'x' in ev && ev.x !== undefined && ev.y !== undefined) {
+  if (
+    (isPointKind(ev.kind) || (ev.kind === 'transformed_object' && ev.shapeKind === 'point')) &&
+    'x' in ev &&
+    ev.x !== undefined &&
+    ev.y !== undefined
+  ) {
     return [ev.x, ev.y];
   }
   return null;
@@ -140,21 +204,52 @@ function getDefinedPoint(evalMap: EvaluationMap, id: ObjectId): Vec2 | null {
 
 function getDefinedLinear(evalMap: EvaluationMap, id: ObjectId): LinearGeometry | null {
   const ev = evalMap.get(id);
-  if (!ev || ev.status !== 'defined' || !isLinearKind(ev.kind)) return null;
-  if (!('p1' in ev) || !ev.p1 || !ev.p2) return null;
-  let domain: LinearDomain = 'line';
-  if (ev.kind === 'segment_two_points') domain = 'segment';
-  else if (ev.kind === 'ray_two_points') domain = 'ray';
-  else if (ev.kind === 'vector_two_points') domain = 'vector';
-  else if (isInfiniteLineKind(ev.kind)) domain = 'line';
-  return { p1: ev.p1, p2: ev.p2, domain };
+  if (!ev || ev.status !== 'defined') return null;
+  if (isLinearKind(ev.kind) && 'p1' in ev && ev.p1 && ev.p2) {
+    let domain: LinearDomain = 'line';
+    if (ev.kind === 'segment_two_points') domain = 'segment';
+    else if (ev.kind === 'ray_two_points') domain = 'ray';
+    else if (ev.kind === 'vector_two_points') domain = 'vector';
+    else if (isInfiniteLineKind(ev.kind)) domain = 'line';
+    return { p1: ev.p1, p2: ev.p2, domain };
+  }
+  if (
+    ev.kind === 'transformed_object' &&
+    (ev.shapeKind === 'line' || ev.shapeKind === 'segment' || ev.shapeKind === 'ray' || ev.shapeKind === 'vector') &&
+    ev.p1 &&
+    ev.p2
+  ) {
+    return { p1: ev.p1, p2: ev.p2, domain: ev.shapeKind };
+  }
+  return null;
 }
 
 function getDefinedCircle(evalMap: EvaluationMap, id: ObjectId): CircleGeometry | null {
   const ev = evalMap.get(id);
-  if (!ev || ev.status !== 'defined' || !isCircleKind(ev.kind)) return null;
-  if (!('center' in ev) || !ev.center || ev.radius === undefined) return null;
-  return { center: ev.center, radius: ev.radius };
+  if (!ev || ev.status !== 'defined') return null;
+  if (
+    (isCircleKind(ev.kind) || (ev.kind === 'transformed_object' && ev.shapeKind === 'circle')) &&
+    'center' in ev &&
+    ev.center &&
+    ev.radius !== undefined
+  ) {
+    return { center: ev.center, radius: ev.radius };
+  }
+  return null;
+}
+
+function getDefinedPolygonVertices(evalMap: EvaluationMap, id: ObjectId): Vec2[] | null {
+  const ev = evalMap.get(id);
+  if (!ev || ev.status !== 'defined') return null;
+  if (
+    (isPolygonKind(ev.kind) || (ev.kind === 'transformed_object' && ev.shapeKind === 'polygon')) &&
+    'vertices' in ev &&
+    ev.vertices &&
+    ev.vertices.length >= 3
+  ) {
+    return ev.vertices;
+  }
+  return null;
 }
 
 function getTriangleVertices(
@@ -164,12 +259,7 @@ function getTriangleVertices(
 ): [Vec2, Vec2, Vec2] | null {
   if (triangleId) {
     const tri = evalMap.get(triangleId);
-    if (
-      tri &&
-      tri.kind === 'triangle' &&
-      tri.vertices &&
-      tri.vertices.length === 3
-    ) {
+    if (tri && tri.kind === 'triangle' && tri.vertices && tri.vertices.length === 3) {
       return [tri.vertices[0]!, tri.vertices[1]!, tri.vertices[2]!];
     }
     return null;
@@ -257,18 +347,25 @@ export function isPolygonSelfIntersecting(vertices: readonly Vec2[]): boolean {
   return false;
 }
 
+/**
+ * Computes polygon area using translated coordinates (v - v0) for numerical stability
+ * under large coordinate offsets, plus perimeter and self-intersection flag.
+ */
 export function computePolygonMetrics(vertices: readonly Vec2[]): {
   area: number;
   perimeter: number;
   isSelfIntersecting: boolean;
 } {
   const n = vertices.length;
+  if (n < 3) return { area: 0, perimeter: 0, isSelfIntersecting: false };
+  const ox = vertices[0]![0];
+  const oy = vertices[0]![1];
   let signed2 = 0;
   let perimeter = 0;
   for (let i = 0; i < n; i++) {
     const p = vertices[i]!;
     const q = vertices[(i + 1) % n]!;
-    signed2 += p[0] * q[1] - q[0] * p[1];
+    signed2 += (p[0] - ox) * (q[1] - oy) - (q[0] - ox) * (p[1] - oy);
     perimeter += distance2D(p[0], p[1], q[0], q[1]);
   }
   return {
@@ -276,6 +373,13 @@ export function computePolygonMetrics(vertices: readonly Vec2[]): {
     perimeter,
     isSelfIntersecting: isPolygonSelfIntersecting(vertices),
   };
+}
+
+function makeLineStdForm(p1: Vec2, p2: Vec2): readonly [number, number, number] {
+  const a = p1[1] - p2[1];
+  const b = p2[0] - p1[0];
+  const c = p1[0] * p2[1] - p2[0] * p1[1];
+  return [c, a, b];
 }
 
 function evaluateConstrainedPoint(
@@ -290,7 +394,6 @@ function evaluateConstrainedPoint(
 
   if (
     (paramType === 'line' || paramType === 'segment' || paramType === 'ray') &&
-    isLinearKind(targetEval.kind) &&
     'p1' in targetEval &&
     targetEval.p1 &&
     targetEval.p2
@@ -305,7 +408,6 @@ function evaluateConstrainedPoint(
 
   if (
     paramType === 'circle' &&
-    isCircleKind(targetEval.kind) &&
     'center' in targetEval &&
     targetEval.center &&
     targetEval.radius !== undefined
@@ -320,7 +422,6 @@ function evaluateConstrainedPoint(
 
   if (
     paramType === 'polygon_boundary' &&
-    isPolygonKind(targetEval.kind) &&
     'vertices' in targetEval &&
     targetEval.vertices &&
     targetEval.vertices.length >= 3
@@ -333,6 +434,20 @@ function evaluateConstrainedPoint(
     return { status: 'defined', x: v1[0] + t * (v2[0] - v1[0]), y: v1[1] + t * (v2[1] - v1[1]) };
   }
 
+  if (paramType === 'function_graph' && targetEval.kind === 'function_plot' && targetEval.evalFn) {
+    const r = targetEval.evalFn(parameter, 0);
+    if (!r.ok || !Number.isFinite(r.value)) {
+      return { status: 'undefined', reason: 'outside_function_domain' };
+    }
+    return { status: 'defined', x: parameter, y: r.value };
+  }
+
+  if (paramType === 'parametric_curve' && targetEval.kind === 'parametric_curve' && targetEval.evalParam) {
+    const r = targetEval.evalParam(parameter);
+    if (!r.ok) return { status: 'undefined', reason: 'outside_curve_domain' };
+    return { status: 'defined', x: r.x, y: r.y };
+  }
+
   return { status: 'undefined', reason: 'incompatible_parent' };
 }
 
@@ -343,7 +458,23 @@ export function projectPointOntoObject(
 ): { paramType: ConstrainedParamType; parameter: number; edgeIndex?: number; x: number; y: number } | null {
   if (targetEval.status !== 'defined') return null;
 
-  if (isLinearKind(targetEval.kind) && 'p1' in targetEval && targetEval.p1 && targetEval.p2) {
+  if (targetEval.kind === 'function_plot' && targetEval.evalFn) {
+    const r = targetEval.evalFn(x, 0);
+    if (!r.ok) return null;
+    return { paramType: 'function_graph', parameter: x, x, y: r.value };
+  }
+
+  if (
+    (isLinearKind(targetEval.kind) ||
+      (targetEval.kind === 'transformed_object' &&
+        (targetEval.shapeKind === 'line' ||
+          targetEval.shapeKind === 'segment' ||
+          targetEval.shapeKind === 'ray' ||
+          targetEval.shapeKind === 'vector'))) &&
+    'p1' in targetEval &&
+    targetEval.p1 &&
+    targetEval.p2
+  ) {
     const [x1, y1] = targetEval.p1;
     const [x2, y2] = targetEval.p2;
     const dx = x2 - x1;
@@ -353,10 +484,18 @@ export function projectPointOntoObject(
 
     let t = ((x - x1) * dx + (y - y1) * dy) / lenSq;
     let paramType: ConstrainedParamType = 'line';
-    if (targetEval.kind === 'segment_two_points' || targetEval.kind === 'vector_two_points') {
+    const isSeg =
+      targetEval.kind === 'segment_two_points' ||
+      targetEval.kind === 'vector_two_points' ||
+      (targetEval.kind === 'transformed_object' &&
+        (targetEval.shapeKind === 'segment' || targetEval.shapeKind === 'vector'));
+    const isRay =
+      targetEval.kind === 'ray_two_points' ||
+      (targetEval.kind === 'transformed_object' && targetEval.shapeKind === 'ray');
+    if (isSeg) {
       paramType = 'segment';
       t = Math.max(0, Math.min(1, t));
-    } else if (targetEval.kind === 'ray_two_points') {
+    } else if (isRay) {
       paramType = 'ray';
       t = Math.max(0, t);
     }
@@ -364,7 +503,13 @@ export function projectPointOntoObject(
     return { paramType, parameter: t, x: x1 + t * dx, y: y1 + t * dy };
   }
 
-  if (isCircleKind(targetEval.kind) && 'center' in targetEval && targetEval.center && targetEval.radius !== undefined) {
+  if (
+    (isCircleKind(targetEval.kind) ||
+      (targetEval.kind === 'transformed_object' && targetEval.shapeKind === 'circle')) &&
+    'center' in targetEval &&
+    targetEval.center &&
+    targetEval.radius !== undefined
+  ) {
     const [cx, cy] = targetEval.center;
     const theta = normalizeAngle(Math.atan2(y - cy, x - cx));
     return {
@@ -375,7 +520,13 @@ export function projectPointOntoObject(
     };
   }
 
-  if (isPolygonKind(targetEval.kind) && 'vertices' in targetEval && targetEval.vertices && targetEval.vertices.length >= 3) {
+  if (
+    (isPolygonKind(targetEval.kind) ||
+      (targetEval.kind === 'transformed_object' && targetEval.shapeKind === 'polygon')) &&
+    'vertices' in targetEval &&
+    targetEval.vertices &&
+    targetEval.vertices.length >= 3
+  ) {
     const verts = targetEval.vertices;
     let bestDist = Infinity;
     let bestEdge = 0;
@@ -412,13 +563,20 @@ export function projectPointOntoObject(
 }
 
 /**
- * Authoritative pure topological evaluator for GeometryDocument (v3 — all 27 object kinds).
+ * Unified Pure Topological Evaluator for GeometryDocument v4 (all 37 object kinds).
+ * Evaluates Geometry, Numeric Objects, Sliders, Expressions, Transformations, Functions, Curves & Conics
+ * in one unified DAG pass.
  */
 export function evaluateDocument(
   doc: GeometryDocument,
-  transientOverrides?: Record<ObjectId, TransientOverride>
+  transientOverrides?: Record<ObjectId, TransientOverride>,
+  viewportOverride?: BoundingBox
 ): EvaluationMap {
   const result: EvaluationMap = new Map();
+  const numericVars: Record<string, number> = {};
+  const userFunctions: Record<string, (x: number, callDepth: number) => ExprEvalResult> = {};
+  const bbox = viewportOverride ?? doc.viewport.boundingBox;
+
   const graph = getDependencyGraph(doc);
   let order: ObjectId[];
   try {
@@ -427,12 +585,166 @@ export function evaluateDocument(
     order = [...doc.constructionOrder];
   }
 
+  const registerNumeric = (def: GeoObjectDefinition, val: number) => {
+    if (Number.isFinite(val)) {
+      numericVars[def.name] = val;
+      numericVars[def.id] = val;
+    }
+  };
+
   for (const id of order) {
     const def = doc.objects[id];
     if (!def) continue;
     const override = transientOverrides?.[id];
 
     switch (def.kind) {
+      case 'numeric_slider': {
+        const val = override?.value ?? def.value;
+        if (!Number.isFinite(val)) {
+          result.set(id, { id, kind: def.kind, status: 'undefined', reason: 'non_finite' });
+        } else {
+          registerNumeric(def, val);
+          result.set(id, { id, kind: def.kind, status: 'defined', value: val });
+        }
+        break;
+      }
+
+      case 'numeric_expression': {
+        const ev = evaluateExpressionString(def.expression, {
+          variables: numericVars,
+          functions: userFunctions,
+        });
+        if (!ev.ok) {
+          result.set(id, { id, kind: def.kind, status: 'undefined', reason: ev.code });
+        } else {
+          registerNumeric(def, ev.value);
+          result.set(id, { id, kind: def.kind, status: 'defined', value: ev.value });
+        }
+        break;
+      }
+
+      case 'measurement': {
+        let val: number | null = null;
+        let angleDeg: number | undefined;
+        let angleVertices: readonly [Vec2, Vec2, Vec2] | undefined;
+        let reason = 'parent_undefined';
+
+        switch (def.metric) {
+          case 'distance_points': {
+            const p1 = def.parents[0] ? getDefinedPoint(result, def.parents[0]) : null;
+            const p2 = def.parents[1] ? getDefinedPoint(result, def.parents[1]) : null;
+            if (p1 && p2) val = distance2D(p1[0], p1[1], p2[0], p2[1]);
+            break;
+          }
+          case 'segment_length':
+          case 'vector_magnitude': {
+            const lin = def.parents[0] ? getDefinedLinear(result, def.parents[0]) : null;
+            if (lin) val = distance2D(lin.p1[0], lin.p1[1], lin.p2[0], lin.p2[1]);
+            break;
+          }
+          case 'distance_point_line': {
+            const p = def.parents[0] ? getDefinedPoint(result, def.parents[0]) : null;
+            const lin = def.parents[1] ? getDefinedLinear(result, def.parents[1]) : null;
+            if (p && lin) {
+              const d = pointToLineDistance(p[0], p[1], lin.p1[0], lin.p1[1], lin.p2[0], lin.p2[1]);
+              if (d !== null) val = d;
+            }
+            break;
+          }
+          case 'angle_three_points': {
+            const a = def.parents[0] ? getDefinedPoint(result, def.parents[0]) : null;
+            const b = def.parents[1] ? getDefinedPoint(result, def.parents[1]) : null;
+            const c = def.parents[2] ? getDefinedPoint(result, def.parents[2]) : null;
+            if (a && b && c) {
+              const ux = a[0] - b[0];
+              const uy = a[1] - b[1];
+              const vx = c[0] - b[0];
+              const vy = c[1] - b[1];
+              const scale = Math.max(Math.hypot(ux, uy), Math.hypot(vx, vy), 1);
+              if (isZeroVector(ux, uy, scale) || isZeroVector(vx, vy, scale)) {
+                reason = 'zero_length_arm';
+              } else {
+                // Numerically stable atan2-based oriented angle in [0, 2π), and unoriented interior in [0, π]
+                const raw = Math.atan2(Math.abs(ux * vy - uy * vx), ux * vx + uy * vy);
+                val = raw;
+                angleDeg = (raw * 180) / Math.PI;
+                angleVertices = [a, b, c];
+              }
+            }
+            break;
+          }
+          case 'angle_lines': {
+            const l1 = def.parents[0] ? getDefinedLinear(result, def.parents[0]) : null;
+            const l2 = def.parents[1] ? getDefinedLinear(result, def.parents[1]) : null;
+            if (l1 && l2) {
+              const ux = l1.p2[0] - l1.p1[0];
+              const uy = l1.p2[1] - l1.p1[1];
+              const vx = l2.p2[0] - l2.p1[0];
+              const vy = l2.p2[1] - l2.p1[1];
+              const raw = Math.atan2(Math.abs(ux * vy - uy * vx), Math.abs(ux * vx + uy * vy));
+              val = raw;
+              angleDeg = (raw * 180) / Math.PI;
+            }
+            break;
+          }
+          case 'polygon_perimeter':
+          case 'polygon_area': {
+            const verts = def.parents[0] ? getDefinedPolygonVertices(result, def.parents[0]) : null;
+            if (verts) {
+              const m = computePolygonMetrics(verts);
+              val = def.metric === 'polygon_area' ? m.area : m.perimeter;
+            }
+            break;
+          }
+          case 'circle_circumference':
+          case 'circle_area': {
+            const cir = def.parents[0] ? getDefinedCircle(result, def.parents[0]) : null;
+            if (cir) {
+              val =
+                def.metric === 'circle_area'
+                  ? Math.PI * cir.radius * cir.radius
+                  : 2 * Math.PI * cir.radius;
+            }
+            break;
+          }
+          case 'line_slope': {
+            const lin = def.parents[0] ? getDefinedLinear(result, def.parents[0]) : null;
+            if (lin) {
+              const dx = lin.p2[0] - lin.p1[0];
+              const dy = lin.p2[1] - lin.p1[1];
+              const len = Math.hypot(dx, dy);
+              if (Math.abs(dx) <= epsLen(len)) {
+                reason = 'vertical_line_undefined_slope';
+              } else {
+                val = dy / dx;
+              }
+            }
+            break;
+          }
+          case 'point_x':
+          case 'point_y': {
+            const p = def.parents[0] ? getDefinedPoint(result, def.parents[0]) : null;
+            if (p) val = def.metric === 'point_x' ? p[0] : p[1];
+            break;
+          }
+        }
+
+        if (val === null || !Number.isFinite(val)) {
+          result.set(id, { id, kind: def.kind, status: 'undefined', reason });
+        } else {
+          registerNumeric(def, val);
+          result.set(id, {
+            id,
+            kind: def.kind,
+            status: 'defined',
+            value: val,
+            ...(angleDeg !== undefined ? { angleDeg } : {}),
+            ...(angleVertices ? { angleVertices } : {}),
+          });
+        }
+        break;
+      }
+
       case 'free_point': {
         const x = override?.x ?? def.x;
         const y = override?.y ?? def.y;
@@ -440,6 +752,28 @@ export function evaluateDocument(
           result.set(id, { id, kind: def.kind, status: 'undefined', reason: 'non_finite' });
         } else {
           result.set(id, { id, kind: def.kind, status: 'defined', x, y });
+        }
+        break;
+      }
+
+      case 'point_expression': {
+        const rx = evaluateExpressionString(def.xExpr, {
+          variables: numericVars,
+          functions: userFunctions,
+        });
+        const ry = evaluateExpressionString(def.yExpr, {
+          variables: numericVars,
+          functions: userFunctions,
+        });
+        if (!rx.ok || !ry.ok) {
+          result.set(id, {
+            id,
+            kind: def.kind,
+            status: 'undefined',
+            reason: !rx.ok ? rx.code : !ry.ok ? ry.code : 'undefined',
+          });
+        } else {
+          result.set(id, { id, kind: def.kind, status: 'defined', x: rx.value, y: ry.value });
         }
         break;
       }
@@ -458,18 +792,11 @@ export function evaluateDocument(
       }
 
       case 'polygon_vertex': {
-        const poly = result.get(def.polygonId);
-        if (
-          !poly ||
-          poly.status !== 'defined' ||
-          !isPolygonKind(poly.kind) ||
-          !('vertices' in poly) ||
-          !poly.vertices ||
-          !poly.vertices[def.vertexIndex]
-        ) {
+        const verts = getDefinedPolygonVertices(result, def.polygonId);
+        if (!verts || !verts[def.vertexIndex]) {
           result.set(id, { id, kind: def.kind, status: 'undefined', reason: 'parent_undefined' });
         } else {
-          const [vx, vy] = poly.vertices[def.vertexIndex]!;
+          const [vx, vy] = verts[def.vertexIndex]!;
           result.set(id, { id, kind: def.kind, status: 'defined', x: vx, y: vy });
         }
         break;
@@ -504,9 +831,6 @@ export function evaluateDocument(
           result.set(id, { id, kind: def.kind, status: 'degenerate', reason: 'coincident_points' });
           break;
         }
-        const a = p1[1] - p2[1];
-        const b = p2[0] - p1[0];
-        const c = p1[0] * p2[1] - p2[0] * p1[1];
         result.set(id, {
           id,
           kind: def.kind,
@@ -516,7 +840,7 @@ export function evaluateDocument(
           dx,
           dy,
           length: Math.hypot(dx, dy),
-          stdform: [c, a, b],
+          stdform: makeLineStdForm(p1, p2),
         });
         break;
       }
@@ -552,8 +876,20 @@ export function evaluateDocument(
           result.set(id, { id, kind: def.kind, status: 'undefined', reason: 'parent_undefined' });
           break;
         }
-        const scale = Math.max(Math.abs(c[0]), Math.abs(c[1]), def.radius, 1);
-        if (!Number.isFinite(def.radius) || def.radius <= epsLen(scale)) {
+        let r = def.radius;
+        if (def.radiusExpr) {
+          const evR = evaluateExpressionString(def.radiusExpr, {
+            variables: numericVars,
+            functions: userFunctions,
+          });
+          if (!evR.ok) {
+            result.set(id, { id, kind: def.kind, status: 'undefined', reason: evR.code });
+            break;
+          }
+          r = evR.value;
+        }
+        const scale = Math.max(Math.abs(c[0]), Math.abs(c[1]), Math.abs(r), 1);
+        if (!Number.isFinite(r) || r <= epsLen(scale)) {
           result.set(id, { id, kind: def.kind, status: 'degenerate', reason: 'zero_radius' });
           break;
         }
@@ -562,9 +898,9 @@ export function evaluateDocument(
           kind: def.kind,
           status: 'defined',
           center: c,
-          radius: def.radius,
-          area: Math.PI * def.radius * def.radius,
-          circumference: 2 * Math.PI * def.radius,
+          radius: r,
+          area: Math.PI * r * r,
+          circumference: 2 * Math.PI * r,
         });
         break;
       }
@@ -727,8 +1063,6 @@ export function evaluateDocument(
         break;
       }
 
-      // --- Phase 3 Constructions ---
-
       case 'intersection_point': {
         const l1 = getDefinedLinear(result, def.obj1);
         const l2 = getDefinedLinear(result, def.obj2);
@@ -736,15 +1070,11 @@ export function evaluateDocument(
         const c2 = getDefinedCircle(result, def.obj2);
 
         let res;
-        if (l1 && l2) {
-          res = intersectLinearLinear(l1, l2);
-        } else if (l1 && c2) {
-          res = intersectLinearCircle(l1, c2);
-        } else if (c1 && l2) {
-          res = intersectLinearCircle(l2, c1);
-        } else if (c1 && c2) {
-          res = intersectCircleCircle(c1, c2);
-        } else {
+        if (l1 && l2) res = intersectLinearLinear(l1, l2);
+        else if (l1 && c2) res = intersectLinearCircle(l1, c2);
+        else if (c1 && l2) res = intersectLinearCircle(l2, c1);
+        else if (c1 && c2) res = intersectCircleCircle(c1, c2);
+        else {
           result.set(id, { id, kind: def.kind, status: 'undefined', reason: 'parent_undefined' });
           break;
         }
@@ -762,8 +1092,6 @@ export function evaluateDocument(
             });
           }
         } else if (res.classification === 'one' && res.points[0]) {
-          // At tangency (one intersection), both branch 0 and branch 1 share the tangency point
-          // while preserving distinct persistent IDs!
           const [ix, iy] = res.points[0];
           result.set(id, { id, kind: def.kind, status: 'defined', x: ix, y: iy });
         } else if (res.classification === 'two' && res.points[def.branchIndex]) {
@@ -787,7 +1115,6 @@ export function evaluateDocument(
           result.set(id, { id, kind: def.kind, status: 'undefined', reason: 'parent_undefined' });
           break;
         }
-        // Mathematically valid even when p1 = p2
         const [mx, my] = computeMidpoint(p1, p2);
         result.set(id, { id, kind: def.kind, status: 'defined', x: mx, y: my });
         break;
@@ -822,14 +1149,7 @@ export function evaluateDocument(
           result.set(id, { id, kind: def.kind, status: 'degenerate', reason: res.reason });
           break;
         }
-        result.set(id, {
-          id,
-          kind: def.kind,
-          status: 'defined',
-          p1: res.p1,
-          p2: res.p2,
-          stdform: res.stdform,
-        });
+        result.set(id, { id, kind: def.kind, status: 'defined', p1: res.p1, p2: res.p2, stdform: res.stdform });
         break;
       }
 
@@ -845,14 +1165,7 @@ export function evaluateDocument(
           result.set(id, { id, kind: def.kind, status: 'degenerate', reason: res.reason });
           break;
         }
-        result.set(id, {
-          id,
-          kind: def.kind,
-          status: 'defined',
-          p1: res.p1,
-          p2: res.p2,
-          stdform: res.stdform,
-        });
+        result.set(id, { id, kind: def.kind, status: 'defined', p1: res.p1, p2: res.p2, stdform: res.stdform });
         break;
       }
 
@@ -878,14 +1191,7 @@ export function evaluateDocument(
           result.set(id, { id, kind: def.kind, status: 'degenerate', reason: res.reason });
           break;
         }
-        result.set(id, {
-          id,
-          kind: def.kind,
-          status: 'defined',
-          p1: res.p1,
-          p2: res.p2,
-          stdform: res.stdform,
-        });
+        result.set(id, { id, kind: def.kind, status: 'defined', p1: res.p1, p2: res.p2, stdform: res.stdform });
         break;
       }
 
@@ -902,14 +1208,7 @@ export function evaluateDocument(
           result.set(id, { id, kind: def.kind, status: 'degenerate', reason: res.reason });
           break;
         }
-        result.set(id, {
-          id,
-          kind: def.kind,
-          status: 'defined',
-          p1: res.p1,
-          p2: res.p2,
-          stdform: res.stdform,
-        });
+        result.set(id, { id, kind: def.kind, status: 'defined', p1: res.p1, p2: res.p2, stdform: res.stdform });
         break;
       }
 
@@ -991,6 +1290,295 @@ export function evaluateDocument(
         break;
       }
 
+      case 'transformed_object': {
+        const src = result.get(def.sourceId);
+        if (!src || src.status !== 'defined') {
+          result.set(id, { id, kind: def.kind, status: 'undefined', reason: 'parent_undefined' });
+          break;
+        }
+
+        const params: TransformParams = { op: def.op };
+        let paramInvalid = false;
+
+        if (def.op === 'translate') {
+          const vec = def.vectorId ? getDefinedLinear(result, def.vectorId) : null;
+          if (!vec) paramInvalid = true;
+          else params.vector = [vec.p2[0] - vec.p1[0], vec.p2[1] - vec.p1[1]];
+        } else if (def.op === 'reflect_line') {
+          const ax = def.axisId ? getDefinedLinear(result, def.axisId) : null;
+          if (!ax) paramInvalid = true;
+          else {
+            params.axisP1 = ax.p1;
+            params.axisP2 = ax.p2;
+          }
+        } else if (def.op === 'reflect_point') {
+          const cen = def.centerId ? getDefinedPoint(result, def.centerId) : null;
+          if (!cen) paramInvalid = true;
+          else params.center = cen;
+        } else if (def.op === 'rotate') {
+          const cen = def.centerId ? getDefinedPoint(result, def.centerId) : null;
+          const ang = def.angleExpr
+            ? evaluateExpressionString(def.angleExpr, { variables: numericVars, functions: userFunctions })
+            : null;
+          if (!cen || !ang || !ang.ok) paramInvalid = true;
+          else {
+            params.center = cen;
+            params.angleRad = ang.value;
+          }
+        } else if (def.op === 'dilate') {
+          const cen = def.centerId ? getDefinedPoint(result, def.centerId) : null;
+          const fac = def.factorExpr
+            ? evaluateExpressionString(def.factorExpr, { variables: numericVars, functions: userFunctions })
+            : null;
+          if (!cen || !fac || !fac.ok) paramInvalid = true;
+          else {
+            params.center = cen;
+            params.factor = fac.value;
+          }
+        }
+
+        if (paramInvalid) {
+          result.set(id, { id, kind: def.kind, status: 'undefined', reason: 'parent_undefined' });
+          break;
+        }
+
+        const srcPt = getDefinedPoint(result, def.sourceId);
+        const srcLin = getDefinedLinear(result, def.sourceId);
+        const srcCir = getDefinedCircle(result, def.sourceId);
+        const srcPoly = getDefinedPolygonVertices(result, def.sourceId);
+
+        if (srcPt) {
+          const tp = transformPoint(srcPt, params);
+          if (tp.status !== 'defined') {
+            result.set(id, { id, kind: def.kind, status: 'degenerate', reason: tp.reason });
+          } else {
+            result.set(id, {
+              id,
+              kind: def.kind,
+              status: 'defined',
+              shapeKind: 'point',
+              x: tp.point[0],
+              y: tp.point[1],
+            });
+          }
+        } else if (srcLin) {
+          const t1 = transformPoint(srcLin.p1, params);
+          const t2 = transformPoint(srcLin.p2, params);
+          if (t1.status !== 'defined' || t2.status !== 'defined') {
+            result.set(id, { id, kind: def.kind, status: 'degenerate', reason: 'transform_failed' });
+          } else {
+            const dx = t2.point[0] - t1.point[0];
+            const dy = t2.point[1] - t1.point[1];
+            const scale = Math.max(Math.abs(t1.point[0]), Math.abs(t1.point[1]), 1);
+            if (isZeroVector(dx, dy, scale)) {
+              result.set(id, { id, kind: def.kind, status: 'degenerate', reason: 'zero_scale_collapse' });
+            } else {
+              result.set(id, {
+                id,
+                kind: def.kind,
+                status: 'defined',
+                shapeKind: srcLin.domain,
+                p1: t1.point,
+                p2: t2.point,
+                dx,
+                dy,
+                length: Math.hypot(dx, dy),
+                stdform: makeLineStdForm(t1.point, t2.point),
+              });
+            }
+          }
+        } else if (srcCir) {
+          const tc = transformPoint(srcCir.center, params);
+          const tr = transformRadius(srcCir.radius, params);
+          if (tc.status !== 'defined' || tr === null) {
+            result.set(id, { id, kind: def.kind, status: 'degenerate', reason: 'zero_radius' });
+          } else {
+            result.set(id, {
+              id,
+              kind: def.kind,
+              status: 'defined',
+              shapeKind: 'circle',
+              center: tc.point,
+              radius: tr,
+              area: Math.PI * tr * tr,
+            });
+          }
+        } else if (srcPoly) {
+          const nextVerts: Vec2[] = [];
+          let failed = false;
+          for (const v of srcPoly) {
+            const tv = transformPoint(v, params);
+            if (tv.status !== 'defined') {
+              failed = true;
+              break;
+            }
+            nextVerts.push(tv.point);
+          }
+          if (failed || (params.op === 'dilate' && params.factor === 0)) {
+            result.set(id, { id, kind: def.kind, status: 'degenerate', reason: 'zero_scale_collapse' });
+          } else {
+            const m = computePolygonMetrics(nextVerts);
+            result.set(id, {
+              id,
+              kind: def.kind,
+              status: 'defined',
+              shapeKind: 'polygon',
+              vertices: nextVerts,
+              ...m,
+            });
+          }
+        } else {
+          result.set(id, { id, kind: def.kind, status: 'undefined', reason: 'unsupported_source' });
+        }
+        break;
+      }
+
+      case 'function_plot': {
+        const parsed = parseExpression(def.expression);
+        if (!parsed.ok) {
+          result.set(id, { id, kind: def.kind, status: 'undefined', reason: parsed.code });
+          break;
+        }
+        const varsSnap = { ...numericVars };
+        const funcsSnap = { ...userFunctions };
+        const paramName = def.paramName;
+        const ast = parsed.ast;
+
+        const evalFn = (x: number, callDepth = 0): ExprEvalResult => {
+          if (def.domainMin !== undefined && x < def.domainMin) {
+            return { ok: false, code: 'domain_error', message: 'Outside domainMin' };
+          }
+          if (def.domainMax !== undefined && x > def.domainMax) {
+            return { ok: false, code: 'domain_error', message: 'Outside domainMax' };
+          }
+          return evaluateAst(
+            ast,
+            { variables: { ...varsSnap, [paramName]: x }, functions: funcsSnap },
+            callDepth
+          );
+        };
+
+        userFunctions[def.name] = evalFn;
+        const xMin = def.domainMin !== undefined ? Math.max(bbox[0], def.domainMin) : bbox[0];
+        const xMax = def.domainMax !== undefined ? Math.min(bbox[2], def.domainMax) : bbox[2];
+        const segments = sampleFunctionSegments(evalFn, xMin, xMax, bbox[3], bbox[1]);
+
+        result.set(id, {
+          id,
+          kind: def.kind,
+          status: 'defined',
+          segments,
+          evalFn,
+        });
+        break;
+      }
+
+      case 'parametric_curve': {
+        const px = parseExpression(def.xExpr);
+        const py = parseExpression(def.yExpr);
+        if (!px.ok || !py.ok) {
+          result.set(id, { id, kind: def.kind, status: 'undefined', reason: 'syntax_error' });
+          break;
+        }
+        const varsSnap = { ...numericVars };
+        const funcsSnap = { ...userFunctions };
+        const pName = def.paramName;
+
+        const evalX = (t: number) =>
+          evaluateAst(px.ast, { variables: { ...varsSnap, [pName]: t }, functions: funcsSnap });
+        const evalY = (t: number) =>
+          evaluateAst(py.ast, { variables: { ...varsSnap, [pName]: t }, functions: funcsSnap });
+
+        const segments = sampleParametricCurve(evalX, evalY, def.tMin, def.tMax);
+        const evalParam = (t: number) => {
+          const rx = evalX(t);
+          const ry = evalY(t);
+          if (!rx.ok || !ry.ok) return { ok: false as const };
+          return { ok: true as const, x: rx.value, y: ry.value };
+        };
+
+        result.set(id, {
+          id,
+          kind: def.kind,
+          status: segments.length > 0 ? 'defined' : 'undefined',
+          segments,
+          evalParam,
+        });
+        break;
+      }
+
+      case 'conic_parabola': {
+        const focus = getDefinedPoint(result, def.focusId);
+        const dir = getDefinedLinear(result, def.directrixId);
+        if (!focus || !dir) {
+          result.set(id, { id, kind: def.kind, status: 'undefined', reason: 'parent_undefined' });
+          break;
+        }
+        const span = Math.max(bbox[2] - bbox[0], bbox[1] - bbox[3], 12);
+        const res = sampleParabola(focus, dir.p1, dir.p2, span);
+        if (res.status !== 'defined') {
+          result.set(id, { id, kind: def.kind, status: 'degenerate', reason: res.reason });
+          break;
+        }
+        result.set(id, {
+          id,
+          kind: def.kind,
+          status: 'defined',
+          conicVertex: res.vertex,
+          segments: res.segments,
+        });
+        break;
+      }
+
+      case 'conic_ellipse':
+      case 'conic_hyperbola': {
+        const f1 = getDefinedPoint(result, def.focus1Id);
+        const f2 = getDefinedPoint(result, def.focus2Id);
+        if (!f1 || !f2) {
+          result.set(id, { id, kind: def.kind, status: 'undefined', reason: 'parent_undefined' });
+          break;
+        }
+
+        let aVal: number | null = null;
+        if (def.throughPointId) {
+          const tp = getDefinedPoint(result, def.throughPointId);
+          if (tp) {
+            const d1 = distance2D(tp[0], tp[1], f1[0], f1[1]);
+            const d2 = distance2D(tp[0], tp[1], f2[0], f2[1]);
+            aVal = def.kind === 'conic_ellipse' ? (d1 + d2) * 0.5 : Math.abs(d1 - d2) * 0.5;
+          }
+        } else if (def.semiMajorExpr) {
+          const evA = evaluateExpressionString(def.semiMajorExpr, {
+            variables: numericVars,
+            functions: userFunctions,
+          });
+          if (evA.ok) aVal = evA.value;
+        }
+
+        if (aVal === null || !Number.isFinite(aVal)) {
+          result.set(id, { id, kind: def.kind, status: 'undefined', reason: 'invalid_parameter' });
+          break;
+        }
+
+        const res =
+          def.kind === 'conic_ellipse' ? sampleEllipse(f1, f2, aVal) : sampleHyperbola(f1, f2, aVal);
+        if (res.status !== 'defined') {
+          result.set(id, { id, kind: def.kind, status: 'degenerate', reason: res.reason });
+          break;
+        }
+        result.set(id, {
+          id,
+          kind: def.kind,
+          status: 'defined',
+          conicCenter: res.center,
+          semiMajorA: res.a,
+          semiMinorB: res.b,
+          focalC: res.c,
+          segments: res.segments,
+        });
+        break;
+      }
+
       case 'text_annotation': {
         if (def.anchorId) {
           const anchor = result.get(def.anchorId);
@@ -1006,16 +1594,16 @@ export function evaluateDocument(
           }
           let ax = def.x;
           let ay = def.y;
-          if (isPointKind(anchor.kind) && 'x' in anchor && anchor.x !== undefined && anchor.y !== undefined) {
+          if ('x' in anchor && anchor.x !== undefined && anchor.y !== undefined) {
             ax = anchor.x;
             ay = anchor.y;
-          } else if (isCircleKind(anchor.kind) && 'center' in anchor && anchor.center) {
+          } else if ('center' in anchor && anchor.center) {
             ax = anchor.center[0];
             ay = anchor.center[1];
-          } else if (isLinearKind(anchor.kind) && 'p1' in anchor && anchor.p1 && anchor.p2) {
+          } else if ('p1' in anchor && anchor.p1 && anchor.p2) {
             ax = (anchor.p1[0] + anchor.p2[0]) / 2;
             ay = (anchor.p1[1] + anchor.p2[1]) / 2;
-          } else if (isPolygonKind(anchor.kind) && 'vertices' in anchor && anchor.vertices && anchor.vertices.length > 0) {
+          } else if ('vertices' in anchor && anchor.vertices && anchor.vertices.length > 0) {
             ax = anchor.vertices.reduce((s, v) => s + v[0], 0) / anchor.vertices.length;
             ay = anchor.vertices.reduce((s, v) => s + v[1], 0) / anchor.vertices.length;
           }

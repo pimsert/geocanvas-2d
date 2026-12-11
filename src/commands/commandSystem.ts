@@ -193,11 +193,11 @@ export class UpdateObjectCommand implements GeometryCommand {
   private readonly before: GeoObjectDefinition;
   private readonly after: GeoObjectDefinition;
 
-  constructor(before: GeoObjectDefinition, after: GeoObjectDefinition) {
+  constructor(before: GeoObjectDefinition, after: GeoObjectDefinition, description?: string) {
     this.id = before.id;
     this.before = structuredClone(before);
     this.after = structuredClone(after);
-    this.description = `Update ${after.name}`;
+    this.description = description ?? `Update ${after.name}`;
   }
 
   apply(doc: GeometryDocument): GeometryDocument {
@@ -220,6 +220,47 @@ export class UpdateObjectCommand implements GeometryCommand {
         [this.id]: structuredClone(this.before),
       },
     });
+  }
+}
+
+/**
+ * Atomic multi-object update (e.g. symbol rename with dependent expression remapping,
+ * multi-selection style/visibility edits) as a single undoable transaction.
+ */
+export class BatchUpdateObjectsCommand implements GeometryCommand {
+  readonly type = 'BATCH_UPDATE_OBJECTS';
+  readonly description: string;
+  private readonly entries: Array<{ before: GeoObjectDefinition; after: GeoObjectDefinition }>;
+
+  constructor(
+    entries: Array<{ before: GeoObjectDefinition; after: GeoObjectDefinition }>,
+    description?: string
+  ) {
+    this.entries = entries.map((e) => ({
+      before: structuredClone(e.before),
+      after: structuredClone(e.after),
+    }));
+    this.description = description ?? `Update ${this.entries.length} object(s)`;
+  }
+
+  apply(doc: GeometryDocument): GeometryDocument {
+    const nextObjects = { ...doc.objects };
+    for (const entry of this.entries) {
+      if (nextObjects[entry.after.id]) {
+        nextObjects[entry.after.id] = structuredClone(entry.after);
+      }
+    }
+    return touch({ ...doc, objects: nextObjects });
+  }
+
+  revert(doc: GeometryDocument): GeometryDocument {
+    const nextObjects = { ...doc.objects };
+    for (const entry of this.entries) {
+      if (nextObjects[entry.before.id]) {
+        nextObjects[entry.before.id] = structuredClone(entry.before);
+      }
+    }
+    return touch({ ...doc, objects: nextObjects });
   }
 }
 

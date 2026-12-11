@@ -1,14 +1,17 @@
 import {
   DEFAULT_CENTER_POINT_STYLE,
   DEFAULT_CIRCLE_STYLE,
+  DEFAULT_CONIC_STYLE,
   DEFAULT_CONSTRAINED_POINT_STYLE,
   DEFAULT_CONSTRUCTED_LINE_STYLE,
   DEFAULT_DERIVED_POINT_STYLE,
   DEFAULT_LINE_STYLE,
+  DEFAULT_MEASUREMENT_STYLE,
   DEFAULT_POINT_STYLE,
   DEFAULT_POLYGON_STYLE,
   DEFAULT_RAY_STYLE,
   DEFAULT_SEGMENT_STYLE,
+  DEFAULT_SLIDER_STYLE,
   DEFAULT_TEXT_STYLE,
   DEFAULT_VECTOR_STYLE,
   MAX_NUMERIC_RADIUS,
@@ -28,6 +31,7 @@ import {
   type ObjectId,
   type TriangleCenterType,
 } from '../geometry/model/document';
+import { extractReferencedSymbols, parseExpression } from '../mathematics/expressionEngine';
 import {
   computeRegularPolygonVertices,
   evaluateDocument,
@@ -49,6 +53,8 @@ export interface ToolClickContext {
   regularSides: number;
   regularOrientation: 'ccw' | 'cw';
   textContent: string;
+  rotateAngleExpr?: string;
+  dilateFactorExpr?: string;
 }
 
 export interface ToolActionResult {
@@ -956,6 +962,651 @@ export class ToolController {
         hint: this.stepHint(doc, locale),
         canFinishPolygon: this.pickedPointIds.length >= 3,
         hasInProgressStep: true,
+      };
+    }
+
+    // --- Phase 4: Slider creation ---
+    if (this.tool === 'slider') {
+      const existingNames = this.allExistingNames(doc);
+      const sliderName = generateNextNamedSeries('a', existingNames);
+      const sliderObj: GeoObjectDefinition = {
+        id: generateObjectId('sld'),
+        name: sliderName,
+        kind: 'numeric_slider',
+        parents: [],
+        value: 1,
+        min: -5,
+        max: 5,
+        step: 0.1,
+        animate: false,
+        speed: 1,
+        animationMode: 'oscillate',
+        visible: true,
+        auxiliary: false,
+        locked: false,
+        style: { ...DEFAULT_SLIDER_STYLE },
+      };
+      return {
+        commitItems: [sliderObj],
+        commitDescription: `Create slider ${sliderName}`,
+        selectId: sliderObj.id,
+        preview: null,
+        hint: null,
+        canFinishPolygon: false,
+        hasInProgressStep: false,
+      };
+    }
+
+    // --- Phase 4: Area measurement ---
+    if (this.tool === 'area') {
+      const hitObj = ctx.hitObjectId ? doc.objects[ctx.hitObjectId] : undefined;
+      if (!hitObj || (!isPolygonKind(hitObj.kind) && !isCircleKind(hitObj.kind))) {
+        return {
+          preview: null,
+          hint: null,
+          canFinishPolygon: false,
+          hasInProgressStep: false,
+          invalidMessage: isTh
+            ? 'กรุณาคลิกรูปหลายเหลี่ยมหรือวงกลมเพื่อวัดพื้นที่'
+            : 'Click a polygon or circle to measure area',
+        };
+      }
+      const existingNames = this.allExistingNames(doc);
+      const name = generateNextNamedSeries('area', existingNames);
+      const metric = isCircleKind(hitObj.kind) ? 'circle_area' : 'polygon_area';
+      const meas: GeoObjectDefinition = {
+        id: generateObjectId('meas'),
+        name,
+        kind: 'measurement',
+        parents: [hitObj.id],
+        metric,
+        visible: true,
+        auxiliary: false,
+        locked: true,
+        style: { ...DEFAULT_MEASUREMENT_STYLE },
+      };
+      return {
+        commitItems: [meas],
+        commitDescription: `Measure ${name}`,
+        selectId: meas.id,
+        preview: null,
+        hint: null,
+        canFinishPolygon: false,
+        hasInProgressStep: false,
+      };
+    }
+
+    // --- Phase 4: Slope measurement ---
+    if (this.tool === 'slope') {
+      const hitObj = ctx.hitObjectId ? doc.objects[ctx.hitObjectId] : undefined;
+      if (!hitObj || !isLinearKind(hitObj.kind)) {
+        return {
+          preview: null,
+          hint: null,
+          canFinishPolygon: false,
+          hasInProgressStep: false,
+          invalidMessage: isTh
+            ? 'กรุณาคลิกเส้นตรง ส่วนของเส้นตรง หรือรังสีเพื่อวัดความชัน'
+            : 'Click a line, segment, or ray to measure slope',
+        };
+      }
+      const existingNames = this.allExistingNames(doc);
+      const name = generateNextNamedSeries('m', existingNames);
+      const meas: GeoObjectDefinition = {
+        id: generateObjectId('meas'),
+        name,
+        kind: 'measurement',
+        parents: [hitObj.id],
+        metric: 'line_slope',
+        visible: true,
+        auxiliary: false,
+        locked: true,
+        style: { ...DEFAULT_MEASUREMENT_STYLE },
+      };
+      return {
+        commitItems: [meas],
+        commitDescription: `Measure slope ${name}`,
+        selectId: meas.id,
+        preview: null,
+        hint: null,
+        canFinishPolygon: false,
+        hasInProgressStep: false,
+      };
+    }
+
+    // --- Phase 4: Distance measurement (segment OR 2 points OR point + line) ---
+    if (this.tool === 'distance') {
+      const hitObj = ctx.hitObjectId ? doc.objects[ctx.hitObjectId] : undefined;
+      if (this.pickedRefIds.length === 0 && hitObj && hitObj.kind === 'segment_two_points') {
+        const name = generateNextNamedSeries('d', this.allExistingNames(doc));
+        const meas: GeoObjectDefinition = {
+          id: generateObjectId('meas'),
+          name,
+          kind: 'measurement',
+          parents: [hitObj.id],
+          metric: 'segment_length',
+          visible: true,
+          auxiliary: false,
+          locked: true,
+          style: { ...DEFAULT_MEASUREMENT_STYLE },
+        };
+        return {
+          commitItems: [meas],
+          commitDescription: `Measure length ${name}`,
+          selectId: meas.id,
+          preview: null,
+          hint: null,
+          canFinishPolygon: false,
+          hasInProgressStep: false,
+        };
+      }
+      if (!hitObj || (!isPointKind(hitObj.kind) && !isLinearKind(hitObj.kind))) {
+        return {
+          preview: null,
+          hint: null,
+          canFinishPolygon: false,
+          hasInProgressStep: this.hasInProgressStep(),
+          invalidMessage: isTh
+            ? 'กรุณาเลือกจุด 2 จุด ส่วนของเส้นตรง หรือจุดกับเส้นตรง'
+            : 'Select 2 points, a segment, or a point and a line',
+        };
+      }
+      if (this.pickedRefIds.includes(hitObj.id)) {
+        return {
+          preview: null,
+          hint: null,
+          canFinishPolygon: false,
+          hasInProgressStep: true,
+          invalidMessage: isTh ? 'กรุณาเลือกวัตถุที่แตกต่างกัน' : 'Please select a different object',
+        };
+      }
+      this.pickedRefIds.push(hitObj.id);
+      if (this.pickedRefIds.length < 2) {
+        return {
+          preview: null,
+          hint: isTh ? 'เลือกจุดหรือเส้นที่ 2 เพื่อวัดระยะทาง' : 'Select second point or line',
+          canFinishPolygon: false,
+          hasInProgressStep: true,
+        };
+      }
+      const [id1, id2] = this.pickedRefIds as [ObjectId, ObjectId];
+      const o1 = doc.objects[id1]!;
+      const o2 = doc.objects[id2]!;
+      const name = generateNextNamedSeries('d', this.allExistingNames(doc));
+      let metric: 'distance_points' | 'distance_point_line';
+      let targetIds: [ObjectId, ObjectId];
+      if (isPointKind(o1.kind) && isPointKind(o2.kind)) {
+        metric = 'distance_points';
+        targetIds = [id1, id2];
+      } else if (isPointKind(o1.kind) && isLinearKind(o2.kind)) {
+        metric = 'distance_point_line';
+        targetIds = [id1, id2];
+      } else if (isLinearKind(o1.kind) && isPointKind(o2.kind)) {
+        metric = 'distance_point_line';
+        targetIds = [id2, id1];
+      } else {
+        this.cancel();
+        return {
+          preview: null,
+          hint: null,
+          canFinishPolygon: false,
+          hasInProgressStep: false,
+          invalidMessage: isTh ? 'ต้องเลือกจุด 2 จุด หรือจุดกับเส้น' : 'Must select 2 points or point and line',
+        };
+      }
+      const meas: GeoObjectDefinition = {
+        id: generateObjectId('meas'),
+        name,
+        kind: 'measurement',
+        parents: [...targetIds],
+        metric,
+        visible: true,
+        auxiliary: false,
+        locked: true,
+        style: { ...DEFAULT_MEASUREMENT_STYLE },
+      };
+      this.cancel();
+      return {
+        commitItems: [meas],
+        commitDescription: `Measure ${name}`,
+        selectId: meas.id,
+        preview: null,
+        hint: null,
+        canFinishPolygon: false,
+        hasInProgressStep: false,
+      };
+    }
+
+    // --- Phase 4: Angle measurement (3 points: arm1 -> vertex -> arm2) ---
+    if (this.tool === 'angle') {
+      const pick = this.resolveOrStagePoint(ctx);
+      if (this.pickedPointIds.includes(pick.id)) {
+        return {
+          preview: this.buildPreview(ctx.world, ctx),
+          hint: null,
+          canFinishPolygon: false,
+          hasInProgressStep: true,
+          invalidMessage: isTh ? 'กรุณาเลือกจุด 3 จุดที่แตกต่างกัน' : 'Select 3 distinct points',
+        };
+      }
+      this.pickedPointIds.push(pick.id);
+      if (this.pickedPointIds.length < 3) {
+        return {
+          preview: this.buildPreview(ctx.world, ctx),
+          hint: isTh
+            ? `เลือกจุดที่ ${this.pickedPointIds.length + 1}/3 (${this.pickedPointIds.length === 1 ? 'จุดยอดมุม' : 'แขนมุมที่ 2'})`
+            : `Select point ${this.pickedPointIds.length + 1}/3`,
+          canFinishPolygon: false,
+          hasInProgressStep: true,
+        };
+      }
+      const [a, b, c] = this.pickedPointIds as [ObjectId, ObjectId, ObjectId];
+      const name = generateNextNamedSeries('ang', this.allExistingNames(doc));
+      const meas: GeoObjectDefinition = {
+        id: generateObjectId('ang'),
+        name,
+        kind: 'measurement',
+        parents: [a, b, c],
+        metric: 'angle_three_points',
+        displayUnit: 'deg',
+        visible: true,
+        auxiliary: false,
+        locked: true,
+        style: { ...DEFAULT_MEASUREMENT_STYLE },
+      };
+      const items: GeoObjectDefinition[] = [...this.stagedPoints, meas];
+      this.cancel();
+      return {
+        commitItems: items,
+        commitDescription: `Measure angle ${name}`,
+        selectId: meas.id,
+        preview: null,
+        hint: null,
+        canFinishPolygon: false,
+        hasInProgressStep: false,
+      };
+    }
+
+    // --- Phase 4: Transformations (translate, reflect_line, reflect_point, rotate, dilate) ---
+    if (
+      this.tool === 'translate' ||
+      this.tool === 'reflect_line' ||
+      this.tool === 'reflect_point' ||
+      this.tool === 'rotate' ||
+      this.tool === 'dilate'
+    ) {
+      const hitObj = ctx.hitObjectId ? doc.objects[ctx.hitObjectId] : undefined;
+      if (!hitObj) {
+        return {
+          preview: null,
+          hint: null,
+          canFinishPolygon: false,
+          hasInProgressStep: this.hasInProgressStep(),
+          invalidMessage: isTh ? 'กรุณาคลิกเลือกวัตถุบนกระดาน' : 'Please select an object on the board',
+        };
+      }
+
+      if (this.pickedRefIds.length === 0) {
+        const transformable =
+          isPointKind(hitObj.kind) ||
+          isLinearKind(hitObj.kind) ||
+          isCircleKind(hitObj.kind) ||
+          isPolygonKind(hitObj.kind) ||
+          hitObj.kind === 'transformed_object';
+        if (!transformable) {
+          return {
+            preview: null,
+            hint: null,
+            canFinishPolygon: false,
+            hasInProgressStep: false,
+            invalidMessage: isTh
+              ? 'วัตถุนี้ไม่รองรับการแปลงทางเรขาคณิต'
+              : 'This object cannot be transformed',
+          };
+        }
+        this.pickedRefIds.push(hitObj.id);
+        const step2Hint =
+          this.tool === 'translate'
+            ? isTh
+              ? 'เลือกเวกเตอร์กำหนดการเลื่อนขนาน'
+              : 'Select translation vector'
+            : this.tool === 'reflect_line'
+              ? isTh
+                ? 'เลือกเส้นตรงเป็นแกนสะท้อน'
+                : 'Select reflection line'
+              : isTh
+                ? 'เลือกจุดศูนย์กลาง'
+                : 'Select center point';
+        return {
+          preview: null,
+          hint: step2Hint,
+          canFinishPolygon: false,
+          hasInProgressStep: true,
+        };
+      }
+
+      const targetId = this.pickedRefIds[0]!;
+      const targetObj = doc.objects[targetId]!;
+      const existingNames = this.allExistingNames(doc);
+      const baseName = `${targetObj.name}'`;
+      const name = existingNames.includes(baseName)
+        ? generateNextNamedSeries(`${targetObj.name}'`, existingNames)
+        : baseName;
+
+      const resolveExprParents = (expr: string): ObjectId[] => {
+        const parsed = parseExpression(expr);
+        if (!parsed.ok) return [];
+        const syms = extractReferencedSymbols(parsed.ast);
+        const ids: ObjectId[] = [];
+        for (const sym of syms) {
+          const found = Object.values(doc.objects).find((o) => o.name === sym);
+          if (found) ids.push(found.id);
+        }
+        return ids;
+      };
+
+      if (this.tool === 'translate') {
+        if (hitObj.kind !== 'vector_two_points') {
+          return {
+            preview: null,
+            hint: null,
+            canFinishPolygon: false,
+            hasInProgressStep: true,
+            invalidMessage: isTh ? 'กรุณาเลือกเวกเตอร์' : 'Please select a vector',
+          };
+        }
+        const obj: GeoObjectDefinition = {
+          id: generateObjectId('tr'),
+          name,
+          kind: 'transformed_object',
+          parents: [targetId, hitObj.id],
+          op: 'translate',
+          sourceId: targetId,
+          vectorId: hitObj.id,
+          visible: true,
+          auxiliary: false,
+          locked: true,
+          style: { ...targetObj.style, strokeColor: '#0ea5e9', fillColor: '#0ea5e9' },
+        };
+        this.cancel();
+        return {
+          commitItems: [obj],
+          commitDescription: `Translate ${targetObj.name}`,
+          selectId: obj.id,
+          preview: null,
+          hint: null,
+          canFinishPolygon: false,
+          hasInProgressStep: false,
+        };
+      }
+
+      if (this.tool === 'reflect_line') {
+        if (!isLinearKind(hitObj.kind)) {
+          return {
+            preview: null,
+            hint: null,
+            canFinishPolygon: false,
+            hasInProgressStep: true,
+            invalidMessage: isTh ? 'กรุณาเลือกเส้นตรงเป็นแกนสะท้อน' : 'Please select a reflection line',
+          };
+        }
+        const obj: GeoObjectDefinition = {
+          id: generateObjectId('tr'),
+          name,
+          kind: 'transformed_object',
+          parents: [targetId, hitObj.id],
+          op: 'reflect_line',
+          sourceId: targetId,
+          axisId: hitObj.id,
+          visible: true,
+          auxiliary: false,
+          locked: true,
+          style: { ...targetObj.style, strokeColor: '#ec4899', fillColor: '#ec4899' },
+        };
+        this.cancel();
+        return {
+          commitItems: [obj],
+          commitDescription: `Reflect ${targetObj.name}`,
+          selectId: obj.id,
+          preview: null,
+          hint: null,
+          canFinishPolygon: false,
+          hasInProgressStep: false,
+        };
+      }
+
+      if (!isPointKind(hitObj.kind)) {
+        return {
+          preview: null,
+          hint: null,
+          canFinishPolygon: false,
+          hasInProgressStep: true,
+          invalidMessage: isTh ? 'กรุณาเลือกจุดศูนย์กลาง' : 'Please select a center point',
+        };
+      }
+
+      if (this.tool === 'reflect_point') {
+        const obj: GeoObjectDefinition = {
+          id: generateObjectId('tr'),
+          name,
+          kind: 'transformed_object',
+          parents: [targetId, hitObj.id],
+          op: 'reflect_point',
+          sourceId: targetId,
+          centerId: hitObj.id,
+          visible: true,
+          auxiliary: false,
+          locked: true,
+          style: { ...targetObj.style, strokeColor: '#ec4899', fillColor: '#ec4899' },
+        };
+        this.cancel();
+        return {
+          commitItems: [obj],
+          commitDescription: `Reflect ${targetObj.name}`,
+          selectId: obj.id,
+          preview: null,
+          hint: null,
+          canFinishPolygon: false,
+          hasInProgressStep: false,
+        };
+      }
+
+      if (this.tool === 'rotate') {
+        const angleExpr = (ctx.rotateAngleExpr ?? '45°').trim() || '45°';
+        if (!parseExpression(angleExpr).ok) {
+          return {
+            preview: null,
+            hint: null,
+            canFinishPolygon: false,
+            hasInProgressStep: true,
+            invalidMessage: isTh ? 'นิพจน์มุมหมุนไม่ถูกต้อง' : 'Invalid rotation angle expression',
+          };
+        }
+        const parents = Array.from(new Set([targetId, hitObj.id, ...resolveExprParents(angleExpr)]));
+        const obj: GeoObjectDefinition = {
+          id: generateObjectId('tr'),
+          name,
+          kind: 'transformed_object',
+          parents,
+          op: 'rotate',
+          sourceId: targetId,
+          centerId: hitObj.id,
+          angleExpr,
+          visible: true,
+          auxiliary: false,
+          locked: true,
+          style: { ...targetObj.style, strokeColor: '#8b5cf6', fillColor: '#8b5cf6' },
+        };
+        this.cancel();
+        return {
+          commitItems: [obj],
+          commitDescription: `Rotate ${targetObj.name}`,
+          selectId: obj.id,
+          preview: null,
+          hint: null,
+          canFinishPolygon: false,
+          hasInProgressStep: false,
+        };
+      }
+
+      // dilate
+      const factorExpr = (ctx.dilateFactorExpr ?? '2').trim() || '2';
+      if (!parseExpression(factorExpr).ok) {
+        return {
+          preview: null,
+          hint: null,
+          canFinishPolygon: false,
+          hasInProgressStep: true,
+          invalidMessage: isTh ? 'นิพจน์อัตราส่วนไม่ถูกต้อง' : 'Invalid scale factor expression',
+        };
+      }
+      const parents = Array.from(new Set([targetId, hitObj.id, ...resolveExprParents(factorExpr)]));
+      const obj: GeoObjectDefinition = {
+        id: generateObjectId('tr'),
+        name,
+        kind: 'transformed_object',
+        parents,
+        op: 'dilate',
+        sourceId: targetId,
+        centerId: hitObj.id,
+        factorExpr,
+        visible: true,
+        auxiliary: false,
+        locked: true,
+        style: { ...targetObj.style, strokeColor: '#14b8a6', fillColor: '#14b8a6' },
+      };
+      this.cancel();
+      return {
+        commitItems: [obj],
+        commitDescription: `Dilate ${targetObj.name}`,
+        selectId: obj.id,
+        preview: null,
+        hint: null,
+        canFinishPolygon: false,
+        hasInProgressStep: false,
+      };
+    }
+
+    // --- Phase 4: Parabola (focus point + directrix line) ---
+    if (this.tool === 'parabola') {
+      const hitObj = ctx.hitObjectId ? doc.objects[ctx.hitObjectId] : undefined;
+      if (!hitObj || (!isPointKind(hitObj.kind) && !isLinearKind(hitObj.kind))) {
+        return {
+          preview: null,
+          hint: null,
+          canFinishPolygon: false,
+          hasInProgressStep: this.hasInProgressStep(),
+          invalidMessage: isTh
+            ? 'กรุณาเลือกจุดโฟกัสและเส้นไดเรกตริกซ์'
+            : 'Select a focus point and a directrix line',
+        };
+      }
+      if (!this.pickedRefIds.includes(hitObj.id)) {
+        this.pickedRefIds.push(hitObj.id);
+      }
+      if (this.pickedRefIds.length < 2) {
+        return {
+          preview: null,
+          hint: isPointKind(hitObj.kind)
+            ? isTh
+              ? 'เลือกเส้นตรงไดเรกตริกซ์'
+              : 'Select directrix line'
+            : isTh
+              ? 'เลือกจุดโฟกัส'
+              : 'Select focus point',
+          canFinishPolygon: false,
+          hasInProgressStep: true,
+        };
+      }
+      const [id1, id2] = this.pickedRefIds as [ObjectId, ObjectId];
+      const o1 = doc.objects[id1]!;
+      const o2 = doc.objects[id2]!;
+      const focusId = isPointKind(o1.kind) ? id1 : isPointKind(o2.kind) ? id2 : null;
+      const directrixId = isLinearKind(o1.kind) ? id1 : isLinearKind(o2.kind) ? id2 : null;
+      if (!focusId || !directrixId) {
+        this.cancel();
+        return {
+          preview: null,
+          hint: null,
+          canFinishPolygon: false,
+          hasInProgressStep: false,
+          invalidMessage: isTh ? 'ต้องเลือก 1 จุดโฟกัส และ 1 เส้นตรง' : 'Select 1 focus point and 1 line',
+        };
+      }
+      const name = generateNextNamedSeries('par', this.allExistingNames(doc));
+      const par: GeoObjectDefinition = {
+        id: generateObjectId('con'),
+        name,
+        kind: 'conic_parabola',
+        parents: [focusId, directrixId],
+        focusId,
+        directrixId,
+        visible: true,
+        auxiliary: false,
+        locked: true,
+        style: { ...DEFAULT_CONIC_STYLE },
+      };
+      this.cancel();
+      return {
+        commitItems: [par],
+        commitDescription: `Create parabola ${name}`,
+        selectId: par.id,
+        preview: null,
+        hint: null,
+        canFinishPolygon: false,
+        hasInProgressStep: false,
+      };
+    }
+
+    // --- Phase 4: Ellipse & Hyperbola (2 foci + 1 point on curve) ---
+    if (this.tool === 'ellipse' || this.tool === 'hyperbola') {
+      const pick = this.resolveOrStagePoint(ctx);
+      if (this.pickedPointIds.includes(pick.id)) {
+        return {
+          preview: this.buildPreview(ctx.world, ctx),
+          hint: null,
+          canFinishPolygon: false,
+          hasInProgressStep: true,
+          invalidMessage: isTh ? 'กรุณาเลือกจุด 3 จุดที่แตกต่างกัน' : 'Select 3 distinct points',
+        };
+      }
+      this.pickedPointIds.push(pick.id);
+      if (this.pickedPointIds.length < 3) {
+        return {
+          preview: this.buildPreview(ctx.world, ctx),
+          hint: isTh
+            ? `เลือกจุดที่ ${this.pickedPointIds.length + 1}/3 (${this.pickedPointIds.length === 1 ? 'โฟกัสที่ 2' : 'จุดบนเส้นโค้ง'})`
+            : `Select point ${this.pickedPointIds.length + 1}/3`,
+          canFinishPolygon: false,
+          hasInProgressStep: true,
+        };
+      }
+      const [f1, f2, pt] = this.pickedPointIds as [ObjectId, ObjectId, ObjectId];
+      const prefix = this.tool === 'ellipse' ? 'ell' : 'hyp';
+      const name = generateNextNamedSeries(prefix, this.allExistingNames(doc));
+      const conic: GeoObjectDefinition = {
+        id: generateObjectId('con'),
+        name,
+        kind: this.tool === 'ellipse' ? 'conic_ellipse' : 'conic_hyperbola',
+        parents: [f1, f2, pt],
+        focus1Id: f1,
+        focus2Id: f2,
+        throughPointId: pt,
+        visible: true,
+        auxiliary: false,
+        locked: true,
+        style: { ...DEFAULT_CONIC_STYLE },
+      };
+      const items: GeoObjectDefinition[] = [...this.stagedPoints, conic];
+      this.cancel();
+      return {
+        commitItems: items,
+        commitDescription: `Create ${this.tool} ${name}`,
+        selectId: conic.id,
+        preview: null,
+        hint: null,
+        canFinishPolygon: false,
+        hasInProgressStep: false,
       };
     }
 

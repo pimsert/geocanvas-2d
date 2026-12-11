@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import {
+  BatchUpdateObjectsCommand,
   CascadeDeleteCommand,
   CreateObjectsCommand,
   MoveConstrainedPointCommand,
@@ -8,6 +9,7 @@ import {
   type GeometryCommand,
   type PointStylePatch,
 } from '../commands/commandSystem';
+import { renameSymbolInExpression } from '../mathematics/expressionEngine';
 import {
   getDependencyGraph,
   validateDocumentGraph,
@@ -46,6 +48,8 @@ export interface DocumentStoreState {
     fromEdge?: number,
     toEdge?: number
   ) => boolean;
+  commitSliderValue: (id: ObjectId, fromValue: number, toValue: number) => boolean;
+  setSliderAnimation: (id: ObjectId, animating: boolean) => void;
   updateObject: (
     id: ObjectId,
     updater: (current: GeoObjectDefinition) => GeoObjectDefinition
@@ -171,6 +175,38 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => ({
     return true;
   },
 
+  commitSliderValue: (id, fromValue, toValue) => {
+    const { document, undoStack } = get();
+    const existing = document.objects[id];
+    if (!existing || existing.kind !== 'numeric_slider' || existing.locked) return false;
+    const clamped = Math.max(existing.min, Math.min(existing.max, toValue));
+    if (!Number.isFinite(clamped) || Math.abs(clamped - fromValue) <= EPS_ABS) return false;
+    const before = { ...existing, value: fromValue };
+    const after = { ...existing, value: clamped };
+    const cmd = new UpdateObjectCommand(before, after);
+    set({
+      document: cmd.apply(document),
+      undoStack: [...undoStack, cmd],
+      redoStack: [],
+    });
+    return true;
+  },
+
+  setSliderAnimation: (id, animate) => {
+    const { document } = get();
+    const existing = document.objects[id];
+    if (!existing || existing.kind !== 'numeric_slider' || existing.animate === animate) return;
+    set({
+      document: {
+        ...document,
+        objects: {
+          ...document.objects,
+          [id]: { ...existing, animate },
+        },
+      },
+    });
+  },
+
   updateObject: (id, updater) => {
     const { document, undoStack } = get();
     const existing = document.objects[id];
@@ -195,9 +231,88 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => ({
   renameObject: (id, nextName) => {
     const trimmed = nextName.trim();
     if (!trimmed) return false;
-    const existing = get().document.objects[id];
+    const { document, undoStack } = get();
+    const existing = document.objects[id];
     if (!existing || existing.name === trimmed) return false;
-    return get().updateObject(id, (obj) => ({ ...obj, name: trimmed }));
+
+    const oldName = existing.name;
+    const entries: Array<{ before: GeoObjectDefinition; after: GeoObjectDefinition }> = [
+      { before: existing, after: { ...existing, name: trimmed } },
+    ];
+
+    // Atomically remap dependent expressions referencing oldName (respecting parameter shadowing)
+    for (const candidate of Object.values(document.objects)) {
+      if (candidate.id === id) continue;
+      if (!candidate.parents.includes(id)) continue;
+
+      let updated: GeoObjectDefinition | null = null;
+      if (candidate.kind === 'numeric_expression') {
+        const nextExpr = renameSymbolInExpression(candidate.expression, oldName, trimmed);
+        if (nextExpr !== candidate.expression) {
+          updated = { ...candidate, expression: nextExpr };
+        }
+      } else if (candidate.kind === 'function_plot') {
+        const nextExpr = renameSymbolInExpression(
+          candidate.expression,
+          oldName,
+          trimmed,
+          new Set([candidate.paramName])
+        );
+        if (nextExpr !== candidate.expression) {
+          updated = { ...candidate, expression: nextExpr };
+        }
+      } else if (candidate.kind === 'parametric_curve') {
+        const bound = new Set([candidate.paramName]);
+        const nx = renameSymbolInExpression(candidate.xExpr, oldName, trimmed, bound);
+        const ny = renameSymbolInExpression(candidate.yExpr, oldName, trimmed, bound);
+        if (nx !== candidate.xExpr || ny !== candidate.yExpr) {
+          updated = { ...candidate, xExpr: nx, yExpr: ny };
+        }
+      } else if (candidate.kind === 'point_expression') {
+        const nx = renameSymbolInExpression(candidate.xExpr, oldName, trimmed);
+        const ny = renameSymbolInExpression(candidate.yExpr, oldName, trimmed);
+        if (nx !== candidate.xExpr || ny !== candidate.yExpr) {
+          updated = { ...candidate, xExpr: nx, yExpr: ny };
+        }
+      } else if (candidate.kind === 'circle_center_radius' && candidate.radiusExpr) {
+        const nr = renameSymbolInExpression(candidate.radiusExpr, oldName, trimmed);
+        if (nr !== candidate.radiusExpr) {
+          updated = { ...candidate, radiusExpr: nr };
+        }
+      } else if (candidate.kind === 'transformed_object') {
+        const na = candidate.angleExpr
+          ? renameSymbolInExpression(candidate.angleExpr, oldName, trimmed)
+          : undefined;
+        const nf = candidate.factorExpr
+          ? renameSymbolInExpression(candidate.factorExpr, oldName, trimmed)
+          : undefined;
+        if (na !== candidate.angleExpr || nf !== candidate.factorExpr) {
+          updated = {
+            ...candidate,
+            ...(na !== undefined ? { angleExpr: na } : {}),
+            ...(nf !== undefined ? { factorExpr: nf } : {}),
+          };
+        }
+      }
+
+      if (updated) {
+        const parsed = GeoObjectDefinitionSchema.safeParse(updated);
+        if (parsed.success) {
+          entries.push({ before: candidate, after: parsed.data });
+        }
+      }
+    }
+
+    const cmd = new BatchUpdateObjectsCommand(entries, `Rename ${oldName} to ${trimmed}`);
+    const nextDoc = cmd.apply(document);
+    if (!validateDocumentGraph(nextDoc).valid) return false;
+
+    set({
+      document: nextDoc,
+      undoStack: [...undoStack, cmd],
+      redoStack: [],
+    });
+    return true;
   },
 
   setObjectVisibility: (id, visible) => {

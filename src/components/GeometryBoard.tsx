@@ -28,6 +28,7 @@ export function GeometryBoard({ engineRef, toolControllerRef }: GeometryBoardPro
 
   const draggingId = useRuntimeStore((s) => s.draggingId);
   const preview = useRuntimeStore((s) => s.preview);
+  const transientOverrides = useRuntimeStore((s) => s.transientOverrides);
 
   const t = MESSAGES[locale];
 
@@ -49,6 +50,8 @@ export function GeometryBoard({ engineRef, toolControllerRef }: GeometryBoardPro
           regularSides: ui.regularSidesInput,
           regularOrientation: ui.regularOrientationInput,
           textContent: ui.textInput,
+          rotateAngleExpr: ui.rotateAngleInput,
+          dilateFactorExpr: ui.dilateFactorInput,
         });
 
         if (result.commitItems && result.commitItems.length > 0) {
@@ -130,6 +133,11 @@ export function GeometryBoard({ engineRef, toolControllerRef }: GeometryBoardPro
   useEffect(() => {
     engineRef.current?.syncDocument(document, selectedId);
   }, [document, selectedId, engineRef]);
+
+  // Synchronize transient slider overrides without recreating the board or flooding history
+  useEffect(() => {
+    engineRef.current?.syncTransientOverrides(transientOverrides);
+  }, [transientOverrides, engineRef]);
 
   // Synchronize active tool & clear unfinished steps on switch
   useEffect(() => {

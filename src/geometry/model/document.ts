@@ -51,6 +51,8 @@ export const ConstrainedParamTypeSchema = z.enum([
   'ray',
   'circle',
   'polygon_boundary',
+  'function_graph',
+  'parametric_curve',
 ]);
 
 export type ConstrainedParamType = z.infer<typeof ConstrainedParamTypeSchema>;
@@ -116,9 +118,10 @@ export const CircleCenterPointSchema = z.object({
 export const CircleCenterRadiusSchema = z.object({
   ...BaseObjectFields,
   kind: z.literal('circle_center_radius'),
-  parents: z.tuple([z.string().min(1)]),
+  parents: z.array(z.string().min(1)).min(1),
   center: z.string().min(1),
   radius: z.number().finite().positive().max(MAX_NUMERIC_RADIUS),
+  radiusExpr: z.string().min(1).max(MAX_TEXT_LENGTH).optional(),
 });
 
 export const CircleThreePointsSchema = z.object({
@@ -300,6 +303,131 @@ export const CircumcircleSchema = z.object({
   triangleId: z.string().min(1),
 });
 
+// --- Phase 4: Measurements, Transformations, Sliders, Expressions, Functions & Conics ---
+
+export const NumericSliderSchema = z.object({
+  ...BaseObjectFields,
+  kind: z.literal('numeric_slider'),
+  parents: z.array(z.string()).max(0),
+  value: z.number().finite(),
+  min: z.number().finite(),
+  max: z.number().finite(),
+  step: z.number().finite().positive(),
+  animate: z.boolean(),
+  speed: z.number().finite().positive().max(10),
+  animationMode: z.enum(['oscillate', 'repeat']),
+});
+
+export const NumericExpressionSchema = z.object({
+  ...BaseObjectFields,
+  kind: z.literal('numeric_expression'),
+  parents: z.array(z.string().min(1)),
+  expression: z.string().min(1).max(MAX_TEXT_LENGTH),
+});
+
+export const MeasurementMetricSchema = z.enum([
+  'distance_points',
+  'segment_length',
+  'distance_point_line',
+  'angle_three_points',
+  'angle_lines',
+  'polygon_perimeter',
+  'polygon_area',
+  'circle_circumference',
+  'circle_area',
+  'line_slope',
+  'point_x',
+  'point_y',
+  'vector_magnitude',
+]);
+export type MeasurementMetric = z.infer<typeof MeasurementMetricSchema>;
+
+export const MeasurementObjectSchema = z.object({
+  ...BaseObjectFields,
+  kind: z.literal('measurement'),
+  parents: z.array(z.string().min(1)).min(1).max(3),
+  metric: MeasurementMetricSchema,
+  displayUnit: z.enum(['deg', 'rad']).optional(),
+});
+
+export const PointExpressionSchema = z.object({
+  ...BaseObjectFields,
+  kind: z.literal('point_expression'),
+  parents: z.array(z.string().min(1)),
+  xExpr: z.string().min(1).max(MAX_TEXT_LENGTH),
+  yExpr: z.string().min(1).max(MAX_TEXT_LENGTH),
+});
+
+export const TransformOpSchema = z.enum([
+  'translate',
+  'reflect_line',
+  'reflect_point',
+  'rotate',
+  'dilate',
+]);
+
+export const TransformedObjectSchema = z.object({
+  ...BaseObjectFields,
+  kind: z.literal('transformed_object'),
+  parents: z.array(z.string().min(1)).min(2),
+  sourceId: z.string().min(1),
+  op: TransformOpSchema,
+  vectorId: z.string().min(1).optional(),
+  axisId: z.string().min(1).optional(),
+  centerId: z.string().min(1).optional(),
+  angleExpr: z.string().min(1).max(MAX_TEXT_LENGTH).optional(),
+  factorExpr: z.string().min(1).max(MAX_TEXT_LENGTH).optional(),
+});
+
+export const FunctionPlotSchema = z.object({
+  ...BaseObjectFields,
+  kind: z.literal('function_plot'),
+  parents: z.array(z.string().min(1)),
+  paramName: z.string().min(1).max(16),
+  expression: z.string().min(1).max(MAX_TEXT_LENGTH),
+  domainMin: z.number().finite().optional(),
+  domainMax: z.number().finite().optional(),
+});
+
+export const ParametricCurveSchema = z.object({
+  ...BaseObjectFields,
+  kind: z.literal('parametric_curve'),
+  parents: z.array(z.string().min(1)),
+  paramName: z.string().min(1).max(16),
+  xExpr: z.string().min(1).max(MAX_TEXT_LENGTH),
+  yExpr: z.string().min(1).max(MAX_TEXT_LENGTH),
+  tMin: z.number().finite(),
+  tMax: z.number().finite(),
+});
+
+export const ConicParabolaSchema = z.object({
+  ...BaseObjectFields,
+  kind: z.literal('conic_parabola'),
+  parents: z.tuple([z.string().min(1), z.string().min(1)]),
+  focusId: z.string().min(1),
+  directrixId: z.string().min(1),
+});
+
+export const ConicEllipseSchema = z.object({
+  ...BaseObjectFields,
+  kind: z.literal('conic_ellipse'),
+  parents: z.array(z.string().min(1)).min(2),
+  focus1Id: z.string().min(1),
+  focus2Id: z.string().min(1),
+  throughPointId: z.string().min(1).optional(),
+  semiMajorExpr: z.string().min(1).max(MAX_TEXT_LENGTH).optional(),
+});
+
+export const ConicHyperbolaSchema = z.object({
+  ...BaseObjectFields,
+  kind: z.literal('conic_hyperbola'),
+  parents: z.array(z.string().min(1)).min(2),
+  focus1Id: z.string().min(1),
+  focus2Id: z.string().min(1),
+  throughPointId: z.string().min(1).optional(),
+  semiMajorExpr: z.string().min(1).max(MAX_TEXT_LENGTH).optional(),
+});
+
 export const GeoObjectDefinitionSchema = z.discriminatedUnion('kind', [
   FreePointObjectSchema,
   PointOnObjectSchema,
@@ -328,6 +456,16 @@ export const GeoObjectDefinitionSchema = z.discriminatedUnion('kind', [
   TriangleCenterSchema,
   IncircleSchema,
   CircumcircleSchema,
+  NumericSliderSchema,
+  NumericExpressionSchema,
+  MeasurementObjectSchema,
+  PointExpressionSchema,
+  TransformedObjectSchema,
+  FunctionPlotSchema,
+  ParametricCurveSchema,
+  ConicParabolaSchema,
+  ConicEllipseSchema,
+  ConicHyperbolaSchema,
 ]);
 
 export type FreePointObject = z.infer<typeof FreePointObjectSchema>;
@@ -357,6 +495,16 @@ export type TangentPointObject = z.infer<typeof TangentPointSchema>;
 export type TriangleCenterObject = z.infer<typeof TriangleCenterSchema>;
 export type IncircleObject = z.infer<typeof IncircleSchema>;
 export type CircumcircleObject = z.infer<typeof CircumcircleSchema>;
+export type NumericSliderObject = z.infer<typeof NumericSliderSchema>;
+export type NumericExpressionObject = z.infer<typeof NumericExpressionSchema>;
+export type MeasurementObject = z.infer<typeof MeasurementObjectSchema>;
+export type PointExpressionObject = z.infer<typeof PointExpressionSchema>;
+export type TransformedObject = z.infer<typeof TransformedObjectSchema>;
+export type FunctionPlotObject = z.infer<typeof FunctionPlotSchema>;
+export type ParametricCurveObject = z.infer<typeof ParametricCurveSchema>;
+export type ConicParabolaObject = z.infer<typeof ConicParabolaSchema>;
+export type ConicEllipseObject = z.infer<typeof ConicEllipseSchema>;
+export type ConicHyperbolaObject = z.infer<typeof ConicHyperbolaSchema>;
 
 export type GeoObjectDefinition = z.infer<typeof GeoObjectDefinitionSchema>;
 export type GeoObjectKind = GeoObjectDefinition['kind'];
@@ -376,8 +524,8 @@ export const ViewportSettingsSchema = z.object({
 
 export type ViewportSettings = z.infer<typeof ViewportSettingsSchema>;
 
-export const GeometryDocumentV3Schema = z.object({
-  schemaVersion: z.literal(3),
+export const GeometryDocumentV4Schema = z.object({
+  schemaVersion: z.literal(4),
   id: z.string().min(1),
   metadata: z.object({
     title: z.string(),
@@ -390,9 +538,9 @@ export const GeometryDocumentV3Schema = z.object({
   constructionOrder: z.array(z.string()),
 });
 
-export type GeometryDocument = z.infer<typeof GeometryDocumentV3Schema>;
+export type GeometryDocument = z.infer<typeof GeometryDocumentV4Schema>;
 
-// Legacy schemas for deterministic v1 -> v3 and v2 -> v3 migrations
+// Legacy schemas for deterministic v1/v2/v3 -> v4 migrations
 const LegacyPointStyleV1Schema = z.object({
   strokeColor: z.string(),
   strokeWidth: z.number(),
@@ -428,8 +576,8 @@ const GeometryDocumentV1Schema = z.object({
   constructionOrder: z.array(z.string()),
 });
 
-const GeometryDocumentV2Schema = z.object({
-  schemaVersion: z.literal(2),
+const GeometryDocumentV2OrV3Schema = z.object({
+  schemaVersion: z.union([z.literal(2), z.literal(3)]),
   id: z.string().min(1),
   metadata: z.object({
     title: z.string(),
@@ -535,6 +683,32 @@ export const DEFAULT_POLYGON_STYLE: GeoStyle = {
   fontSize: 12,
 };
 
+export const DEFAULT_FUNCTION_STYLE: GeoStyle = {
+  ...DEFAULT_LINE_STYLE,
+  strokeColor: '#4f46e5',
+  strokeWidth: 2.4,
+};
+
+export const DEFAULT_CONIC_STYLE: GeoStyle = {
+  ...DEFAULT_CIRCLE_STYLE,
+  strokeColor: '#db2777',
+  fillColor: '#db2777',
+  fillOpacity: 0.04,
+};
+
+export const DEFAULT_SLIDER_STYLE: GeoStyle = {
+  ...DEFAULT_LINE_STYLE,
+  strokeColor: '#4f46e5',
+  fillColor: '#4f46e5',
+};
+
+export const DEFAULT_MEASUREMENT_STYLE: GeoStyle = {
+  ...DEFAULT_LINE_STYLE,
+  strokeColor: '#d97706',
+  fillColor: '#d97706',
+  fillOpacity: 0.14,
+};
+
 export const DEFAULT_TEXT_STYLE: GeoStyle = {
   strokeColor: '#0f172a',
   strokeWidth: 1,
@@ -597,6 +771,7 @@ export function isPointKind(kind: GeoObjectKind): boolean {
   return (
     kind === 'free_point' ||
     kind === 'point_on_object' ||
+    kind === 'point_expression' ||
     kind === 'polygon_vertex' ||
     kind === 'intersection_point' ||
     kind === 'midpoint_two_points' ||
@@ -642,14 +817,36 @@ export function isCircleKind(kind: GeoObjectKind): boolean {
   );
 }
 
+export function isConicKind(kind: GeoObjectKind): boolean {
+  return (
+    kind === 'conic_parabola' ||
+    kind === 'conic_ellipse' ||
+    kind === 'conic_hyperbola'
+  );
+}
+
 export function isPolygonKind(kind: GeoObjectKind): boolean {
   return kind === 'triangle' || kind === 'polygon' || kind === 'regular_polygon';
+}
+
+export function isNumericKind(kind: GeoObjectKind): boolean {
+  return kind === 'numeric_slider' || kind === 'numeric_expression' || kind === 'measurement';
+}
+
+export function isCurveOrConicKind(kind: GeoObjectKind): boolean {
+  return (
+    kind === 'function_plot' ||
+    kind === 'parametric_curve' ||
+    kind === 'conic_parabola' ||
+    kind === 'conic_ellipse' ||
+    kind === 'conic_hyperbola'
+  );
 }
 
 export function createEmptyDocument(locale: 'th' | 'en' = 'th'): GeometryDocument {
   const now = new Date().toISOString();
   return {
-    schemaVersion: 3,
+    schemaVersion: 4,
     id: generateObjectId('doc'),
     metadata: {
       title: locale === 'th' ? 'งานเรขาคณิตใหม่' : 'Untitled Geometry',
@@ -669,7 +866,7 @@ export function createEmptyDocument(locale: 'th' | 'en' = 'th'): GeometryDocumen
   };
 }
 
-export function migrateV1ToV3(v1: z.infer<typeof GeometryDocumentV1Schema>): GeometryDocument {
+export function migrateV1ToV4(v1: z.infer<typeof GeometryDocumentV1Schema>): GeometryDocument {
   const objects: Record<ObjectId, GeoObjectDefinition> = {};
   for (const [id, pt] of Object.entries(v1.objects)) {
     objects[id] = {
@@ -685,7 +882,7 @@ export function migrateV1ToV3(v1: z.infer<typeof GeometryDocumentV1Schema>): Geo
     };
   }
   return {
-    schemaVersion: 3,
+    schemaVersion: 4,
     id: v1.id,
     metadata: { ...v1.metadata },
     viewport: { ...v1.viewport, boundingBox: [...v1.viewport.boundingBox] },
@@ -694,14 +891,16 @@ export function migrateV1ToV3(v1: z.infer<typeof GeometryDocumentV1Schema>): Geo
   };
 }
 
-export function migrateV2ToV3(v2: z.infer<typeof GeometryDocumentV2Schema>): GeometryDocument {
+export function migrateV2OrV3ToV4(
+  legacy: z.infer<typeof GeometryDocumentV2OrV3Schema>
+): GeometryDocument {
   return {
-    schemaVersion: 3,
-    id: v2.id,
-    metadata: { ...v2.metadata },
-    viewport: { ...v2.viewport, boundingBox: [...v2.viewport.boundingBox] },
-    objects: structuredClone(v2.objects),
-    constructionOrder: [...v2.constructionOrder],
+    schemaVersion: 4,
+    id: legacy.id,
+    metadata: { ...legacy.metadata },
+    viewport: { ...legacy.viewport, boundingBox: [...legacy.viewport.boundingBox] },
+    objects: structuredClone(legacy.objects),
+    constructionOrder: [...legacy.constructionOrder],
   };
 }
 
@@ -716,13 +915,13 @@ export function parseDocument(raw: string): GeometryDocument {
   }
   const version = (parsed as { schemaVersion: unknown }).schemaVersion;
   if (version === 1) {
-    return migrateV1ToV3(GeometryDocumentV1Schema.parse(parsed));
+    return migrateV1ToV4(GeometryDocumentV1Schema.parse(parsed));
   }
-  if (version === 2) {
-    return migrateV2ToV3(GeometryDocumentV2Schema.parse(parsed));
+  if (version === 2 || version === 3) {
+    return migrateV2OrV3ToV4(GeometryDocumentV2OrV3Schema.parse(parsed));
   }
-  if (version === 3) {
-    return GeometryDocumentV3Schema.parse(parsed);
+  if (version === 4) {
+    return GeometryDocumentV4Schema.parse(parsed);
   }
   throw new Error(`Unsupported GeometryDocument schemaVersion: ${String(version)}`);
 }
