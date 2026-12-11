@@ -671,3 +671,36 @@ export function evaluateExpressionString(
   }
   return evaluateAst(parsed.ast, env);
 }
+
+/**
+ * Token-aware symbol renamer for mathematical expressions.
+ * Replaces exact identifier tokens equal to `oldName` with `newName` while respecting
+ * bound function parameters (shadowing) and never touching substrings inside other identifiers.
+ */
+export function renameSymbolInExpression(
+  expr: string,
+  oldName: string,
+  newName: string,
+  boundParams: ReadonlySet<string> = new Set()
+): string {
+  if (!oldName || !newName || oldName === newName || boundParams.has(oldName)) {
+    return expr;
+  }
+  const tokRes = tokenizeExpression(expr);
+  if (!tokRes.ok) return expr;
+
+  const replacements: Array<{ start: number; end: number }> = [];
+  for (const tok of tokRes.tokens) {
+    if (tok.kind === 'ident' && tok.text === oldName) {
+      replacements.push({ start: tok.pos, end: tok.pos + tok.text.length });
+    }
+  }
+  if (replacements.length === 0) return expr;
+
+  let out = expr;
+  for (let i = replacements.length - 1; i >= 0; i--) {
+    const r = replacements[i]!;
+    out = out.slice(0, r.start) + newName + out.slice(r.end);
+  }
+  return out;
+}
