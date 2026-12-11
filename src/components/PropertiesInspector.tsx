@@ -18,7 +18,9 @@ import { formatEvaluatedSummary } from './ObjectExplorer';
 export function PropertiesInspector() {
   const locale = useUIStore((s) => s.locale);
   const selectedId = useUIStore((s) => s.selectedId);
+  const selectedIds = useUIStore((s) => s.selectedIds);
   const setSelectedId = useUIStore((s) => s.setSelectedId);
+  const clearSelection = useUIStore((s) => s.clearSelection);
   const setPendingDeleteId = useUIStore((s) => s.setPendingDeleteId);
 
   const allObjects = useDocumentStore((s) => s.document.objects);
@@ -27,6 +29,10 @@ export function PropertiesInspector() {
   const setObjectVisibility = useDocumentStore((s) => s.setObjectVisibility);
   const setObjectLocked = useDocumentStore((s) => s.setObjectLocked);
   const updatePointStyle = useDocumentStore((s) => s.updatePointStyle);
+  const batchUpdateStyle = useDocumentStore((s) => s.batchUpdateStyle);
+  const batchSetVisibility = useDocumentStore((s) => s.batchSetVisibility);
+  const cloneSubgraph = useDocumentStore((s) => s.cloneSubgraph);
+  const deleteMultipleObjects = useDocumentStore((s) => s.deleteMultipleObjects);
   const updateObject = useDocumentStore((s) => s.updateObject);
   const getCascadeDeleteIds = useDocumentStore((s) => s.getCascadeDeleteIds);
   const deleteObject = useDocumentStore((s) => s.deleteObject);
@@ -85,7 +91,72 @@ export function PropertiesInspector() {
         </h2>
       </div>
 
-      {!selectedObj ? (
+      {selectedIds.length > 1 ? (
+        <div data-testid="inspector-multi-selection" className="flex-1 overflow-y-auto p-3.5 space-y-4">
+          <div className="text-xs font-bold text-indigo-600 dark:text-indigo-400">
+            {selectedIds.length} {locale === 'th' ? 'วัตถุที่เลือกพร้อมกัน' : 'objects selected'}
+          </div>
+          <div>
+            <span className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1.5">
+              {t.inspector.color}
+            </span>
+            <div className="flex items-center gap-2 flex-wrap">
+              {COLOR_PALETTE.map((hex) => (
+                <button
+                  key={hex}
+                  type="button"
+                  data-testid={`multi-color-${hex}`}
+                  onClick={() => batchUpdateStyle(selectedIds, { strokeColor: hex, fillColor: hex })}
+                  className="w-6 h-6 rounded-full border-2 border-white dark:border-slate-800 hover:scale-110 transition cursor-pointer"
+                  style={{ backgroundColor: hex }}
+                />
+              ))}
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              data-testid="multi-show-all"
+              onClick={() => batchSetVisibility(selectedIds, true)}
+              className="flex-1 py-1.5 rounded-lg text-xs font-medium border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 cursor-pointer"
+            >
+              {t.inspector.visible}
+            </button>
+            <button
+              type="button"
+              data-testid="multi-hide-all"
+              onClick={() => batchSetVisibility(selectedIds, false)}
+              className="flex-1 py-1.5 rounded-lg text-xs font-medium border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 cursor-pointer"
+            >
+              {t.inspector.hidden}
+            </button>
+          </div>
+          <div className="flex items-center gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
+            <button
+              type="button"
+              data-testid="multi-clone-btn"
+              onClick={() => {
+                const cloned = cloneSubgraph(selectedIds);
+                if (cloned.length > 0) useUIStore.getState().setSelectedIds(cloned);
+              }}
+              className="flex-1 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 text-white cursor-pointer"
+            >
+              {locale === 'th' ? 'โคลนทั้งหมด' : 'Clone All'}
+            </button>
+            <button
+              type="button"
+              data-testid="multi-delete-btn"
+              onClick={() => {
+                deleteMultipleObjects(selectedIds);
+                clearSelection();
+              }}
+              className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-rose-600 text-white cursor-pointer"
+            >
+              {t.inspector.delete}
+            </button>
+          </div>
+        </div>
+      ) : !selectedObj ? (
         <div className="flex-1 flex items-center justify-center p-5 text-center text-xs text-slate-400 dark:text-slate-500 leading-relaxed">
           {t.inspector.empty}
         </div>

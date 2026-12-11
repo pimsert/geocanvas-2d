@@ -51,6 +51,7 @@ export type ThemeMode = 'light' | 'dark';
 export interface UIStoreState {
   activeTool: ActiveTool;
   selectedId: ObjectId | null;
+  selectedIds: ObjectId[];
   theme: ThemeMode;
   locale: Locale;
   explorerOpen: boolean;
@@ -71,6 +72,9 @@ export interface UIStoreState {
 
   setActiveTool: (tool: ActiveTool) => void;
   setSelectedId: (id: ObjectId | null) => void;
+  toggleSelectedId: (id: ObjectId) => void;
+  setSelectedIds: (ids: ObjectId[]) => void;
+  clearSelection: () => void;
   setTheme: (theme: ThemeMode) => void;
   toggleTheme: () => void;
   setLocale: (locale: Locale) => void;
@@ -102,6 +106,7 @@ const isNarrowInitial = () =>
 export const useUIStore = create<UIStoreState>((set) => ({
   activeTool: 'select',
   selectedId: null,
+  selectedIds: [],
   theme: 'light',
   locale: 'th',
   explorerOpen: !isNarrowInitial(),
@@ -128,7 +133,25 @@ export const useUIStore = create<UIStoreState>((set) => ({
       hasInProgressStep: false,
       invalidFeedback: null,
     }),
-  setSelectedId: (selectedId) => set({ selectedId }),
+  setSelectedId: (selectedId) =>
+    set({ selectedId, selectedIds: selectedId ? [selectedId] : [] }),
+  toggleSelectedId: (id) =>
+    set((s) => {
+      const exists = s.selectedIds.includes(id);
+      const next = exists ? s.selectedIds.filter((x) => x !== id) : [...s.selectedIds, id];
+      return {
+        selectedIds: next,
+        selectedId: next.length > 0 ? next[next.length - 1]! : null,
+      };
+    }),
+  setSelectedIds: (ids) => {
+    const unique = Array.from(new Set(ids));
+    set({
+      selectedIds: unique,
+      selectedId: unique.length > 0 ? unique[unique.length - 1]! : null,
+    });
+  },
+  clearSelection: () => set({ selectedId: null, selectedIds: [] }),
   setTheme: (theme) => set({ theme }),
   toggleTheme: () => set((s) => ({ theme: s.theme === 'light' ? 'dark' : 'light' })),
   setLocale: (locale) => set({ locale }),

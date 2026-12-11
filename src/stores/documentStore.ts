@@ -27,7 +27,16 @@ import {
   type GeometryDocument,
   type ObjectId,
 } from '../geometry/model/document';
+import { buildClonedSubgraph } from '../geometry/operations/cloneSubgraph';
 import { EPS_ABS, distance2D, epsLen } from '../geometry/validation/tolerances';
+import { useProjectStore } from './projectStore';
+
+export const MAX_HISTORY_ENTRIES = 100;
+
+function pushHistory(stack: GeometryCommand[], cmd: GeometryCommand): GeometryCommand[] {
+  const next = [...stack, cmd];
+  return next.length > MAX_HISTORY_ENTRIES ? next.slice(next.length - MAX_HISTORY_ENTRIES) : next;
+}
 
 export interface DocumentStoreState {
   document: GeometryDocument;
@@ -59,7 +68,17 @@ export interface DocumentStoreState {
   setObjectLocked: (id: ObjectId, locked: boolean) => void;
   updatePointStyle: (id: ObjectId, patch: PointStylePatch) => void;
   getCascadeDeleteIds: (id: ObjectId) => ObjectId[];
+  getMultiCascadeDeleteIds: (ids: readonly ObjectId[]) => ObjectId[];
   deleteObject: (id: ObjectId) => ObjectId[];
+  deleteMultipleObjects: (ids: readonly ObjectId[]) => ObjectId[];
+  batchUpdateStyle: (ids: readonly ObjectId[], patch: PointStylePatch) => boolean;
+  batchSetVisibility: (ids: readonly ObjectId[], visible: boolean) => boolean;
+  cloneSubgraph: (ids: readonly ObjectId[], offset?: readonly [number, number]) => ObjectId[];
+  createGroup: (name: string, objectIds: readonly ObjectId[]) => string | null;
+  ungroup: (groupId: string) => void;
+  toggleGroupCollapsed: (groupId: string) => void;
+  setGroupVisibility: (groupId: string, visible: boolean) => void;
+  navigateHistoryTo: (targetUndoCount: number) => void;
   setAxesVisible: (showAxes: boolean) => void;
   setGridVisible: (showGrid: boolean) => void;
   setSnapToGrid: (snapToGrid: boolean) => void;
@@ -97,9 +116,10 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => ({
     const cmd = new CreateObjectsCommand([point], `Create point ${name}`);
     set({
       document: cmd.apply(document),
-      undoStack: [...undoStack, cmd],
+      undoStack: pushHistory(undoStack, cmd),
       redoStack: [],
     });
+    useProjectStore.getState().markDirty();
     return point;
   },
 
@@ -122,9 +142,10 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => ({
 
     set({
       document: candidate,
-      undoStack: [...undoStack, cmd],
+      undoStack: pushHistory(undoStack, cmd),
       redoStack: [],
     });
+    useProjectStore.getState().markDirty();
     return true;
   },
 
@@ -150,9 +171,10 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => ({
     const cmd = new MovePointCommand(id, from, to);
     set({
       document: cmd.apply(document),
-      undoStack: [...undoStack, cmd],
+      undoStack: pushHistory(undoStack, cmd),
       redoStack: [],
     });
+    useProjectStore.getState().markDirty();
     return true;
   },
 
@@ -169,9 +191,10 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => ({
     const cmd = new MoveConstrainedPointCommand(id, fromParam, toParam, fromEdge, toEdge);
     set({
       document: cmd.apply(document),
-      undoStack: [...undoStack, cmd],
+      undoStack: pushHistory(undoStack, cmd),
       redoStack: [],
     });
+    useProjectStore.getState().markDirty();
     return true;
   },
 
@@ -183,12 +206,13 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => ({
     if (!Number.isFinite(clamped) || Math.abs(clamped - fromValue) <= EPS_ABS) return false;
     const before = { ...existing, value: fromValue };
     const after = { ...existing, value: clamped };
-    const cmd = new UpdateObjectCommand(before, after);
+    const cmd = new UpdateObjectCommand(before, after, `Update slider ${existing.name}`);
     set({
       document: cmd.apply(document),
-      undoStack: [...undoStack, cmd],
+      undoStack: pushHistory(undoStack, cmd),
       redoStack: [],
     });
+    useProjectStore.getState().markDirty();
     return true;
   },
 
@@ -222,9 +246,10 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => ({
 
     set({
       document: candidate,
-      undoStack: [...undoStack, cmd],
+      undoStack: pushHistory(undoStack, cmd),
       redoStack: [],
     });
+    useProjectStore.getState().markDirty();
     return true;
   },
 
@@ -309,9 +334,10 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => ({
 
     set({
       document: nextDoc,
-      undoStack: [...undoStack, cmd],
+      undoStack: pushHistory(undoStack, cmd),
       redoStack: [],
     });
+    useProjectStore.getState().markDirty();
     return true;
   },
 
@@ -342,10 +368,22 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => ({
     return getDependencyGraph(doc).getCascadeDeleteSet([id]);
   },
 
+  getMultiCascadeDeleteIds: (ids) => {
+    const doc = get().document;
+    const validIds = ids.filter((id) => Boolean(doc.objects[id]));
+    if (validIds.length === 0) return [];
+    return getDependencyGraph(doc).getCascadeDeleteSet(validIds);
+  },
+
   deleteObject: (id) => {
+    return get().deleteMultipleObjects([id]);
+  },
+
+  deleteMultipleObjects: (ids) => {
     const { document, undoStack } = get();
-    if (!document.objects[id]) return [];
-    const cascadeIds = getDependencyGraph(document).getCascadeDeleteSet([id]);
+    const validIds = ids.filter((id) => Boolean(document.objects[id]));
+    if (validIds.length === 0) return [];
+    const cascadeIds = getDependencyGraph(document).getCascadeDeleteSet(validIds);
     const snapshots = cascadeIds
       .map((cid) => {
         const def = document.objects[cid];
@@ -359,10 +397,121 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => ({
     const cmd = new CascadeDeleteCommand(snapshots);
     set({
       document: cmd.apply(document),
-      undoStack: [...undoStack, cmd],
+      undoStack: pushHistory(undoStack, cmd),
       redoStack: [],
     });
+    useProjectStore.getState().markDirty();
     return cascadeIds;
+  },
+
+  batchUpdateStyle: (ids, patch) => {
+    const { document, undoStack } = get();
+    const entries: Array<{ before: GeoObjectDefinition; after: GeoObjectDefinition }> = [];
+    for (const id of ids) {
+      const existing = document.objects[id];
+      if (!existing) continue;
+      const after = { ...existing, style: { ...existing.style, ...patch } };
+      const parsed = GeoObjectDefinitionSchema.safeParse(after);
+      if (parsed.success) {
+        entries.push({ before: existing, after: parsed.data });
+      }
+    }
+    if (entries.length === 0) return false;
+    const cmd = new BatchUpdateObjectsCommand(entries, `Style ${entries.length} object(s)`);
+    set({
+      document: cmd.apply(document),
+      undoStack: pushHistory(undoStack, cmd),
+      redoStack: [],
+    });
+    useProjectStore.getState().markDirty();
+    return true;
+  },
+
+  batchSetVisibility: (ids, visible) => {
+    const { document, undoStack } = get();
+    const entries: Array<{ before: GeoObjectDefinition; after: GeoObjectDefinition }> = [];
+    for (const id of ids) {
+      const existing = document.objects[id];
+      if (!existing || existing.visible === visible) continue;
+      entries.push({ before: existing, after: { ...existing, visible } });
+    }
+    if (entries.length === 0) return false;
+    const cmd = new BatchUpdateObjectsCommand(
+      entries,
+      `${visible ? 'Show' : 'Hide'} ${entries.length} object(s)`
+    );
+    set({
+      document: cmd.apply(document),
+      undoStack: pushHistory(undoStack, cmd),
+      redoStack: [],
+    });
+    useProjectStore.getState().markDirty();
+    return true;
+  },
+
+  cloneSubgraph: (ids, offset = [1, 1]) => {
+    const { document } = get();
+    const { cloned } = buildClonedSubgraph(document, ids, offset);
+    if (cloned.length === 0) return [];
+    const ok = get().commitBatchCreate(cloned, `Clone ${cloned.length} object(s)`);
+    return ok ? cloned.map((c) => c.id) : [];
+  },
+
+  createGroup: (name, objectIds) => {
+    const trimmed = name.trim();
+    const { document } = get();
+    const validIds = Array.from(new Set(objectIds)).filter((id) => Boolean(document.objects[id]));
+    if (!trimmed || validIds.length === 0) return null;
+    const groupId = generateObjectId('grp');
+    const nextGroups = {
+      ...(document.groups ?? {}),
+      [groupId]: { id: groupId, name: trimmed, objectIds: validIds, collapsed: false },
+    };
+    set({
+      document: { ...document, groups: nextGroups },
+    });
+    useProjectStore.getState().markDirty();
+    return groupId;
+  },
+
+  ungroup: (groupId) => {
+    const { document } = get();
+    if (!document.groups?.[groupId]) return;
+    const nextGroups = { ...document.groups };
+    delete nextGroups[groupId];
+    set({ document: { ...document, groups: nextGroups } });
+    useProjectStore.getState().markDirty();
+  },
+
+  toggleGroupCollapsed: (groupId) => {
+    const { document } = get();
+    const g = document.groups?.[groupId];
+    if (!g) return;
+    set({
+      document: {
+        ...document,
+        groups: {
+          ...document.groups,
+          [groupId]: { ...g, collapsed: !g.collapsed },
+        },
+      },
+    });
+  },
+
+  setGroupVisibility: (groupId, visible) => {
+    const g = get().document.groups?.[groupId];
+    if (!g) return;
+    get().batchSetVisibility(g.objectIds, visible);
+  },
+
+  navigateHistoryTo: (targetUndoCount) => {
+    const clamped = Math.max(0, targetUndoCount);
+    while (get().undoStack.length > clamped) {
+      if (!get().undo()) break;
+    }
+    while (get().undoStack.length < clamped && get().redoStack.length > 0) {
+      if (!get().redo()) break;
+    }
   },
 
   setAxesVisible: (showAxes) => {
@@ -439,6 +588,7 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => ({
       undoStack: undoStack.slice(0, -1),
       redoStack: [...redoStack, cmd],
     });
+    useProjectStore.getState().markDirty();
     return true;
   },
 
@@ -451,6 +601,7 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => ({
       undoStack: [...undoStack, cmd],
       redoStack: redoStack.slice(0, -1),
     });
+    useProjectStore.getState().markDirty();
     return true;
   },
 }));
