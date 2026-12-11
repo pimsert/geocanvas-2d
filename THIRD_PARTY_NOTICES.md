@@ -46,3 +46,7 @@ SOFTWARE.
 - **Happy DOM** (`happy-dom`) — MIT License — Copyright (c) David Ortner.
 - **Playwright** (`@playwright/test`) — Apache License 2.0 — Copyright (c) Microsoft Corporation.
 - **ESLint & TypeScript-ESLint** (`eslint`, `typescript-eslint`, `eslint-plugin-react-hooks`) — MIT License.
+
+## Phase 5 Additions (Apache License 2.0)
+- **dexie** (`4.4.7`) — Apache License 2.0 — Copyright (c) David Fahlander — Browser-native IndexedDB wrapper.
+- **fake-indexeddb** (`6.2.9`, devDependency) — Apache License 2.0 — Copyright (c) Jeremy Scheff — In-memory IndexedDB test implementation for Vitest.

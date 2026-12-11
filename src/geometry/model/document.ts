@@ -524,6 +524,14 @@ export const ViewportSettingsSchema = z.object({
 
 export type ViewportSettings = z.infer<typeof ViewportSettingsSchema>;
 
+export const ObjectGroupSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1).max(80),
+  objectIds: z.array(z.string().min(1)),
+  collapsed: z.boolean().optional(),
+});
+export type ObjectGroup = z.infer<typeof ObjectGroupSchema>;
+
 export const GeometryDocumentV4Schema = z.object({
   schemaVersion: z.literal(4),
   id: z.string().min(1),
@@ -536,6 +544,7 @@ export const GeometryDocumentV4Schema = z.object({
   viewport: ViewportSettingsSchema,
   objects: z.record(z.string(), GeoObjectDefinitionSchema),
   constructionOrder: z.array(z.string()),
+  groups: z.record(z.string(), ObjectGroupSchema).optional(),
 });
 
 export type GeometryDocument = z.infer<typeof GeometryDocumentV4Schema>;
