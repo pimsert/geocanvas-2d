@@ -2,8 +2,11 @@ import { useState } from 'react';
 import {
   Axis3D,
   BookOpen,
+  Download,
   FilePlus2,
+  FolderOpen,
   Grid3X3,
+  History,
   Languages,
   Magnet,
   Moon,
@@ -11,12 +14,15 @@ import {
   PanelRight,
   Redo2,
   RotateCcw,
+  Save,
   Sun,
   Undo2,
 } from 'lucide-react';
 import { DEMO_PROJECTS } from '../examples/demos';
+import { generateObjectId } from '../geometry/model/document';
 import { MESSAGES } from '../i18n/messages';
 import { useDocumentStore } from '../stores/documentStore';
+import { useProjectStore } from '../stores/projectStore';
 import { useUIStore } from '../stores/uiStore';
 
 interface HeaderProps {
@@ -50,14 +56,72 @@ export function Header({ onResetViewport }: HeaderProps) {
   const resetDocument = useDocumentStore((s) => s.resetDocument);
   const loadDocument = useDocumentStore((s) => s.loadDocument);
 
+  const [fileMenuOpen, setFileMenuOpen] = useState(false);
+
+  const projectTitle = useProjectStore((s) => s.title);
+  const saveStatus = useProjectStore((s) => s.saveStatus);
+  const historyOpen = useProjectStore((s) => s.historyOpen);
+  const setLibraryOpen = useProjectStore((s) => s.setLibraryOpen);
+  const setHistoryOpen = useProjectStore((s) => s.setHistoryOpen);
+  const saveCurrentProject = useProjectStore((s) => s.saveCurrentProject);
+  const saveAsNewProject = useProjectStore((s) => s.saveAsNewProject);
+  const downloadCurrentProject = useProjectStore((s) => s.downloadCurrentProject);
+  const setActiveProjectState = useProjectStore((s) => s.setActiveProjectState);
+  const currentDoc = useDocumentStore((s) => s.document);
+
   const t = MESSAGES[locale];
+  const isTh = locale === 'th';
 
   const handleNewCanvas = () => {
+    const now = new Date().toISOString();
     resetDocument(locale);
+    setActiveProjectState({
+      projectId: generateObjectId('proj'),
+      title: isTh ? 'โครงงานใหม่' : 'Untitled Project',
+      description: '',
+      createdAt: now,
+      updatedAt: now,
+      dbRevision: 0,
+      saved: false,
+    });
     setSelectedId(null);
     setActiveTool('select');
     onResetViewport();
+    setFileMenuOpen(false);
   };
+
+  const handleDownload = () => {
+    const { filename, content } = downloadCurrentProject(currentDoc);
+    const blob = new Blob([content], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(url);
+    setFileMenuOpen(false);
+  };
+
+  const saveStatusLabel =
+    saveStatus === 'saved'
+      ? isTh
+        ? 'บันทึกแล้ว'
+        : 'Saved'
+      : saveStatus === 'saving'
+        ? isTh
+          ? 'กำลังบันทึก...'
+          : 'Saving...'
+        : saveStatus === 'unsaved'
+          ? isTh
+            ? 'ยังไม่บันทึก'
+            : 'Unsaved'
+          : saveStatus === 'failed'
+            ? isTh
+              ? 'บันทึกล้มเหลว'
+              : 'Save Failed'
+            : isTh
+              ? 'พื้นที่จัดเก็บไม่พร้อม'
+              : 'Storage Unavailable';
 
   const iconBtnClass = (active = false) =>
     `inline-flex items-center justify-center h-8 w-8 rounded-lg border text-xs transition cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed ${
@@ -100,6 +164,108 @@ export function Header({ onResetViewport }: HeaderProps) {
         <div className="hidden sm:block w-px h-5 bg-slate-200 dark:bg-slate-700 mx-1" />
 
         <div className="flex items-center gap-0.5">
+          {/* File Menu */}
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => {
+                setFileMenuOpen((o) => !o);
+                setDemoOpen(false);
+              }}
+              data-testid="btn-file-menu"
+              className="inline-flex items-center gap-1 h-8 px-2 rounded-lg border border-transparent text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+            >
+              <FolderOpen className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">{isTh ? 'ไฟล์' : 'File'}</span>
+            </button>
+
+            {fileMenuOpen && (
+              <div
+                data-testid="file-menu-dropdown"
+                className="absolute left-0 mt-1 w-56 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-lg py-1.5 z-50 text-xs"
+              >
+                <button
+                  type="button"
+                  data-testid="menu-new-project"
+                  onClick={handleNewCanvas}
+                  className="w-full text-left px-3 py-1.5 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 flex items-center justify-between cursor-pointer"
+                >
+                  <span>{isTh ? 'โครงงานใหม่' : 'New Project'}</span>
+                  <span className="text-[10px] text-slate-400">Ctrl+N</span>
+                </button>
+                <button
+                  type="button"
+                  data-testid="menu-open-library"
+                  onClick={() => {
+                    setFileMenuOpen(false);
+                    setLibraryOpen(true);
+                  }}
+                  className="w-full text-left px-3 py-1.5 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 flex items-center justify-between cursor-pointer"
+                >
+                  <span>{isTh ? 'คลังโครงงาน / เปิด...' : 'Project Library / Open...'}</span>
+                  <span className="text-[10px] text-slate-400">Ctrl+O</span>
+                </button>
+                <div className="my-1 border-t border-slate-200 dark:border-slate-800" />
+                <button
+                  type="button"
+                  data-testid="menu-save"
+                  onClick={() => {
+                    setFileMenuOpen(false);
+                    void saveCurrentProject(currentDoc);
+                  }}
+                  className="w-full text-left px-3 py-1.5 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 flex items-center justify-between cursor-pointer"
+                >
+                  <span>{isTh ? 'บันทึก' : 'Save'}</span>
+                  <span className="text-[10px] text-slate-400">Ctrl+S</span>
+                </button>
+                <button
+                  type="button"
+                  data-testid="menu-save-as"
+                  onClick={() => {
+                    setFileMenuOpen(false);
+                    void saveAsNewProject(currentDoc, `${projectTitle} (Copy)`);
+                  }}
+                  className="w-full text-left px-3 py-1.5 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 flex items-center justify-between cursor-pointer"
+                >
+                  <span>{isTh ? 'บันทึกเป็นสำเนาใหม่' : 'Save As Copy'}</span>
+                  <span className="text-[10px] text-slate-400">Ctrl+Shift+S</span>
+                </button>
+                <div className="my-1 border-t border-slate-200 dark:border-slate-800" />
+                <button
+                  type="button"
+                  data-testid="menu-download-file"
+                  onClick={handleDownload}
+                  className="w-full text-left px-3 py-1.5 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>{isTh ? 'ดาวน์โหลด .thaigeo' : 'Download .thaigeo'}</span>
+                </button>
+                <button
+                  type="button"
+                  data-testid="menu-import-file"
+                  onClick={() => {
+                    setFileMenuOpen(false);
+                    setLibraryOpen(true);
+                  }}
+                  className="w-full text-left px-3 py-1.5 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 cursor-pointer"
+                >
+                  {isTh ? 'นำเข้าไฟล์ .thaigeo...' : 'Import .thaigeo...'}
+                </button>
+              </div>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => void saveCurrentProject(currentDoc)}
+            className={iconBtnClass()}
+            title={isTh ? 'บันทึกโครงงาน (Ctrl+S)' : 'Save Project (Ctrl+S)'}
+            aria-label={isTh ? 'บันทึกโครงงาน' : 'Save Project'}
+            data-testid="btn-quick-save"
+          >
+            <Save className="w-4 h-4" />
+          </button>
+
           <button
             type="button"
             onClick={handleNewCanvas}
@@ -109,6 +275,25 @@ export function Header({ onResetViewport }: HeaderProps) {
             data-testid="btn-new-canvas"
           >
             <FilePlus2 className="w-4 h-4" />
+          </button>
+
+          {/* Active Project Title & Save Status Badge */}
+          <button
+            type="button"
+            data-testid="save-status-badge"
+            onClick={() => setLibraryOpen(true)}
+            title={projectTitle}
+            className={`hidden lg:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium border cursor-pointer max-w-[180px] ${
+              saveStatus === 'saved'
+                ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800'
+                : saveStatus === 'failed' || saveStatus === 'unavailable'
+                  ? 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-800'
+                  : 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800'
+            }`}
+          >
+            <span className="truncate">{projectTitle}</span>
+            <span className="opacity-70">•</span>
+            <span className="shrink-0">{saveStatusLabel}</span>
           </button>
 
           {/* Demo Projects Dropdown */}
@@ -248,6 +433,17 @@ export function Header({ onResetViewport }: HeaderProps) {
         >
           <Languages className="w-3.5 h-3.5" />
           <span>{locale.toUpperCase()}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setHistoryOpen(!historyOpen)}
+          className={iconBtnClass(historyOpen)}
+          title={isTh ? 'ประวัติการทำงาน (History)' : 'History Panel'}
+          aria-label={isTh ? 'ประวัติการทำงาน' : 'History Panel'}
+          data-testid="btn-toggle-history"
+        >
+          <History className="w-4 h-4" />
         </button>
 
         <button

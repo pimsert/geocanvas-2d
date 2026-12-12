@@ -226,7 +226,7 @@ export const MESSAGES: Record<Locale, Messages> = {
   th: {
     appName: 'ThaiGeo Studio',
     appSubtitle: 'เรขาคณิตพลวัตและคณิตศาสตร์ขั้นสูง 2 มิติ',
-    phaseBadge: 'Phase 4',
+    phaseBadge: 'Phase 5',
     menus: {
       newCanvas: 'ล้างกระดานใหม่',
       demos: 'ตัวอย่าง (Demo)',
@@ -447,7 +447,7 @@ export const MESSAGES: Record<Locale, Messages> = {
   en: {
     appName: 'ThaiGeo Studio',
     appSubtitle: '2D Dynamic Geometry & Advanced Math',
-    phaseBadge: 'Phase 4',
+    phaseBadge: 'Phase 5',
     menus: {
       newCanvas: 'New Canvas',
       demos: 'Examples (Demo)',

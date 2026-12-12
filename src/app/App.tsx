@@ -2,13 +2,18 @@ import { useEffect, useRef } from 'react';
 import { CommandBar } from '../components/CommandBar';
 import { GeometryBoard } from '../components/GeometryBoard';
 import { Header } from '../components/Header';
+import { HistoryPanel } from '../components/HistoryPanel';
 import { ObjectExplorer } from '../components/ObjectExplorer';
+import { ProjectBanners } from '../components/ProjectBanners';
+import { ProjectLibraryModal } from '../components/ProjectLibraryModal';
 import { PropertiesInspector } from '../components/PropertiesInspector';
 import { StatusBar } from '../components/StatusBar';
 import { Toolbar } from '../components/Toolbar';
 import type { GeometryEngine } from '../geometry/engine/GeometryEngine';
 import { MESSAGES } from '../i18n/messages';
+import { defaultProjectRepository } from '../persistence/projectRepository';
 import { useDocumentStore } from '../stores/documentStore';
+import { subscribeCrossTabSync, useProjectStore } from '../stores/projectStore';
 import { useRuntimeStore } from '../stores/runtimeStore';
 import { useUIStore } from '../stores/uiStore';
 import { ToolController } from '../tools/toolController';
@@ -28,15 +33,62 @@ export function App() {
 
   const getCascadeDeleteIds = useDocumentStore((s) => s.getCascadeDeleteIds);
   const deleteObject = useDocumentStore((s) => s.deleteObject);
+  const currentRevision = useProjectStore((s) => s.currentRevision);
+  const lastSavedRevision = useProjectStore((s) => s.lastSavedRevision);
+  const dbRevision = useProjectStore((s) => s.dbRevision);
+  const historyOpen = useProjectStore((s) => s.historyOpen);
   const t = MESSAGES[locale];
 
-  // Sync dark mode class and document lang attribute
+  // Initial load: check recovery drafts, project list, cross-tab sync, and saved UI preferences
+  useEffect(() => {
+    void useProjectStore.getState().checkRecoveryDraft();
+    void useProjectStore.getState().refreshProjects();
+    void (async () => {
+      const prefTheme = await defaultProjectRepository.loadPreference<'light' | 'dark'>('theme');
+      if (prefTheme.ok && (prefTheme.data === 'light' || prefTheme.data === 'dark')) {
+        useUIStore.getState().setTheme(prefTheme.data);
+      }
+      const prefLocale = await defaultProjectRepository.loadPreference<'th' | 'en'>('locale');
+      if (prefLocale.ok && (prefLocale.data === 'th' || prefLocale.data === 'en')) {
+        useUIStore.getState().setLocale(prefLocale.data);
+      }
+    })();
+
+    const unsub = subscribeCrossTabSync((projectId, remoteRev) => {
+      useProjectStore.getState().notifyRemoteRevision(projectId, remoteRev);
+    });
+    return () => unsub();
+  }, []);
+
+  // Debounced autosave + crash recovery draft snapshot (never fires on transient drags/animations)
+  useEffect(() => {
+    if (currentRevision <= lastSavedRevision) return;
+    const draftTimer = window.setTimeout(() => {
+      void useProjectStore.getState().saveDraftSnapshot(useDocumentStore.getState().document);
+    }, 600);
+
+    const autosaveTimer = window.setTimeout(() => {
+      const ps = useProjectStore.getState();
+      if (ps.dbRevision > 0 && ps.currentRevision > ps.lastSavedRevision && !ps.conflict) {
+        void ps.saveCurrentProject(useDocumentStore.getState().document);
+      }
+    }, 1800);
+
+    return () => {
+      window.clearTimeout(draftTimer);
+      window.clearTimeout(autosaveTimer);
+    };
+  }, [currentRevision, lastSavedRevision, dbRevision]);
+
+  // Sync dark mode class and document lang attribute + persist global user preferences
   useEffect(() => {
     document.documentElement.classList.toggle('dark', theme === 'dark');
+    void defaultProjectRepository.savePreference('theme', theme);
   }, [theme]);
 
   useEffect(() => {
     document.documentElement.lang = locale;
+    void defaultProjectRepository.savePreference('locale', locale);
   }, [locale]);
 
   // Trigger board resize when side panels open/close
@@ -45,7 +97,7 @@ export function App() {
       engineRef.current?.resize();
     }, 30);
     return () => window.clearTimeout(id);
-  }, [explorerOpen, inspectorOpen]);
+  }, [explorerOpen, inspectorOpen, historyOpen]);
 
   // Global keyboard shortcuts (Escape, Enter for polygon finish, Ctrl/Cmd+Z, Ctrl/Cmd+Y)
   useEffect(() => {
@@ -102,6 +154,50 @@ export function App() {
       ) {
         e.preventDefault();
         useDocumentStore.getState().redo();
+        return;
+      }
+
+      // Phase 5 file & editing shortcuts (never intercept when typing inside inputs)
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        const ps = useProjectStore.getState();
+        const doc = useDocumentStore.getState().document;
+        if (e.shiftKey) {
+          void ps.saveAsNewProject(doc, `${ps.title} (Copy)`);
+        } else {
+          void ps.saveCurrentProject(doc);
+        }
+        return;
+      }
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'o') {
+        e.preventDefault();
+        useProjectStore.getState().setLibraryOpen(true);
+        return;
+      }
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'n') {
+        e.preventDefault();
+        useProjectStore.getState().setLibraryOpen(true);
+        return;
+      }
+
+      if (e.key === 'Delete' || e.key === 'Backspace') {
+        const ui = useUIStore.getState();
+        if (ui.selectedIds.length > 1) {
+          e.preventDefault();
+          useDocumentStore.getState().deleteMultipleObjects(ui.selectedIds);
+          ui.clearSelection();
+        } else if (ui.selectedId) {
+          e.preventDefault();
+          const affected = useDocumentStore.getState().getCascadeDeleteIds(ui.selectedId);
+          if (affected.length > 1) {
+            ui.setPendingDeleteId(ui.selectedId);
+          } else {
+            useDocumentStore.getState().deleteObject(ui.selectedId);
+            ui.setSelectedId(null);
+          }
+        }
       }
     };
 
@@ -119,6 +215,7 @@ export function App() {
   return (
     <div className="h-screen w-screen flex flex-col overflow-hidden bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
       <Header onResetViewport={handleResetViewport} />
+      <ProjectBanners />
       <Toolbar />
 
       <div className="flex-1 flex relative min-h-0 overflow-hidden">
@@ -130,6 +227,8 @@ export function App() {
 
         <GeometryBoard engineRef={engineRef} toolControllerRef={toolControllerRef} />
 
+        <HistoryPanel />
+
         {inspectorOpen && (
           <div className="absolute inset-y-0 right-0 z-20 lg:static lg:z-auto shadow-lg lg:shadow-none">
             <PropertiesInspector />
@@ -139,6 +238,7 @@ export function App() {
 
       <CommandBar />
       <StatusBar />
+      <ProjectLibraryModal onResetViewport={handleResetViewport} />
 
       {/* Dependency-Aware Cascade Deletion Confirmation Dialog */}
       {pendingDeleteId && (
