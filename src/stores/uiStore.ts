@@ -44,6 +44,10 @@ export type ActiveTool =
   | 'parabola'
   | 'ellipse'
   | 'hyperbola'
+  | 'right_angle_marker'
+  | 'equal_length_marker'
+  | 'equal_angle_marker'
+  | 'parallel_marker'
   | 'text';
 
 export type ThemeMode = 'light' | 'dark';
@@ -61,8 +65,16 @@ export interface UIStoreState {
   regularSidesInput: number;
   regularOrientationInput: RegularPolygonOrientation;
   textInput: string;
+  textContentTypeInput: 'plain' | 'latex' | 'mixed';
+  markerCountInput: 1 | 2 | 3;
   rotateAngleInput: string;
   dilateFactorInput: string;
+
+  protocolOpen: boolean;
+  exportDialogOpen: boolean;
+  presentationMode: boolean;
+  hideAuxiliaryInPresentation: boolean;
+  playbackVisibleIds: ReadonlySet<ObjectId> | null;
 
   toolStepHintOverride: string | null;
   canFinishPolygon: boolean;
@@ -88,8 +100,15 @@ export interface UIStoreState {
   setRegularSidesInput: (n: number) => void;
   setRegularOrientationInput: (o: RegularPolygonOrientation) => void;
   setTextInput: (text: string) => void;
+  setTextContentTypeInput: (ct: 'plain' | 'latex' | 'mixed') => void;
+  setMarkerCountInput: (count: 1 | 2 | 3) => void;
   setRotateAngleInput: (expr: string) => void;
   setDilateFactorInput: (expr: string) => void;
+  setProtocolOpen: (open: boolean) => void;
+  setExportDialogOpen: (open: boolean) => void;
+  setPresentationMode: (on: boolean) => void;
+  setHideAuxiliaryInPresentation: (hide: boolean) => void;
+  setPlaybackVisibleIds: (ids: ReadonlySet<ObjectId> | null) => void;
 
   setToolStepState: (state: {
     hint: string | null;
@@ -116,8 +135,15 @@ export const useUIStore = create<UIStoreState>((set) => ({
   regularSidesInput: 5,
   regularOrientationInput: 'ccw',
   textInput: 'ข้อความ',
+  textContentTypeInput: 'mixed',
+  markerCountInput: 1,
   rotateAngleInput: '45°',
   dilateFactorInput: '2',
+  protocolOpen: false,
+  exportDialogOpen: false,
+  presentationMode: false,
+  hideAuxiliaryInPresentation: false,
+  playbackVisibleIds: null,
 
   toolStepHintOverride: null,
   canFinishPolygon: false,
@@ -165,8 +191,15 @@ export const useUIStore = create<UIStoreState>((set) => ({
   setRegularSidesInput: (regularSidesInput) => set({ regularSidesInput }),
   setRegularOrientationInput: (regularOrientationInput) => set({ regularOrientationInput }),
   setTextInput: (textInput) => set({ textInput }),
+  setTextContentTypeInput: (textContentTypeInput) => set({ textContentTypeInput }),
+  setMarkerCountInput: (markerCountInput) => set({ markerCountInput }),
   setRotateAngleInput: (rotateAngleInput) => set({ rotateAngleInput }),
   setDilateFactorInput: (dilateFactorInput) => set({ dilateFactorInput }),
+  setProtocolOpen: (protocolOpen) => set({ protocolOpen }),
+  setExportDialogOpen: (exportDialogOpen) => set({ exportDialogOpen }),
+  setPresentationMode: (presentationMode) => set({ presentationMode }),
+  setHideAuxiliaryInPresentation: (hideAuxiliaryInPresentation) => set({ hideAuxiliaryInPresentation }),
+  setPlaybackVisibleIds: (playbackVisibleIds) => set({ playbackVisibleIds }),
 
   setToolStepState: ({ hint, canFinishPolygon, hasInProgressStep }) =>
     set({ toolStepHintOverride: hint, canFinishPolygon, hasInProgressStep }),

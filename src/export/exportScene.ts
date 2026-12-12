@@ -1,0 +1,578 @@
+import {
+  evaluateDocument,
+  type EvaluatedObject,
+  type Vec2,
+} from '../geometry/evaluation/evaluator';
+import type { PolylineSegment } from '../geometry/constructions/functionsAndConics';
+import {
+  DEFAULT_BOUNDING_BOX,
+  isCircleKind,
+  isInfiniteLineKind,
+  isLinearKind,
+  isPointKind,
+  isPolygonKind,
+  type BoundingBox,
+  type GeometryDocument,
+  type ObjectId,
+} from '../geometry/model/document';
+import {
+  ACADEMIC_STYLE_PRESETS,
+  type AcademicStylePreset,
+  type AcademicStylePresetId,
+} from './stylePresets';
+
+export interface ExportOptions {
+  widthMm: number;
+  heightMm: number;
+  boundsMode: 'viewport' | 'content' | 'manual';
+  manualBounds?: BoundingBox;
+  padding: number;
+  stylePreset: AcademicStylePresetId;
+  showAxes: boolean;
+  showGrid: boolean;
+  includeLabels: boolean;
+  includeAuxiliary: boolean;
+  transparentBackground: boolean;
+  selectedOnly?: ReadonlySet<ObjectId>;
+  precision: number;
+}
+
+export const DEFAULT_EXPORT_OPTIONS: ExportOptions = {
+  widthMm: 160,
+  heightMm: 120,
+  boundsMode: 'viewport',
+  padding: 1.0,
+  stylePreset: 'default',
+  showAxes: true,
+  showGrid: true,
+  includeLabels: true,
+  includeAuxiliary: true,
+  transparentBackground: false,
+  precision: 3,
+};
+
+export interface ScenePoint {
+  id: ObjectId;
+  name: string;
+  x: number;
+  y: number;
+  radiusPt: number;
+  fillColor: string;
+  strokeColor: string;
+  labelVisible: boolean;
+  labelOffsetX: number;
+  labelOffsetY: number;
+  auxiliary: boolean;
+}
+
+export interface SceneLinear {
+  id: ObjectId;
+  name: string;
+  kind: 'line' | 'segment' | 'ray' | 'vector';
+  p1: Vec2;
+  p2: Vec2;
+  strokeColor: string;
+  strokeWidth: number;
+  dash: 0 | 1 | 2 | 3;
+  auxiliary: boolean;
+}
+
+export interface SceneCircle {
+  id: ObjectId;
+  name: string;
+  center: Vec2;
+  radius: number;
+  strokeColor: string;
+  strokeWidth: number;
+  dash: 0 | 1 | 2 | 3;
+  fillColor: string;
+  fillOpacity: number;
+  auxiliary: boolean;
+}
+
+export interface ScenePolygon {
+  id: ObjectId;
+  name: string;
+  vertices: Vec2[];
+  strokeColor: string;
+  strokeWidth: number;
+  dash: 0 | 1 | 2 | 3;
+  fillColor: string;
+  fillOpacity: number;
+  auxiliary: boolean;
+}
+
+export interface SceneCurve {
+  id: ObjectId;
+  name: string;
+  kind: 'function_plot' | 'parametric_curve' | 'conic_parabola' | 'conic_ellipse' | 'conic_hyperbola';
+  segments: PolylineSegment[];
+  strokeColor: string;
+  strokeWidth: number;
+  dash: 0 | 1 | 2 | 3;
+  expression?: string;
+  paramName?: string;
+  xExpr?: string;
+  yExpr?: string;
+  tMin?: number;
+  tMax?: number;
+  conicCenter?: Vec2;
+  semiMajorA?: number;
+  semiMinorB?: number;
+}
+
+export interface SceneMarker {
+  id: ObjectId;
+  name: string;
+  kind: 'right_angle_marker' | 'equal_length_marker' | 'equal_angle_marker' | 'parallel_marker' | 'angle_arc';
+  segments: PolylineSegment[];
+  strokeColor: string;
+  strokeWidth: number;
+  labelText?: string;
+  labelPos?: Vec2;
+}
+
+export interface SceneText {
+  id: ObjectId;
+  name: string;
+  x: number;
+  y: number;
+  text: string;
+  contentType: 'plain' | 'latex' | 'mixed';
+  displayMode: boolean;
+  fontSize: number;
+  color: string;
+  fontFamily: string;
+}
+
+export interface ExportScene {
+  widthMm: number;
+  heightMm: number;
+  /** Final equal-aspect mathematical bounds [xMin, yMax, xMax, yMin] */
+  bounds: BoundingBox;
+  preset: AcademicStylePreset;
+  options: ExportOptions;
+  points: ScenePoint[];
+  linears: SceneLinear[];
+  circles: SceneCircle[];
+  polygons: ScenePolygon[];
+  curves: SceneCurve[];
+  markers: SceneMarker[];
+  texts: SceneText[];
+  skippedUndefinedCount: number;
+}
+
+/**
+ * Exact parametric clipping of an infinite line or ray to axis-aligned bounds [xMin, yMax, xMax, yMin].
+ */
+export function clipLineToBounds(
+  p1: Vec2,
+  p2: Vec2,
+  bounds: BoundingBox,
+  domain: 'line' | 'ray' | 'segment'
+): [Vec2, Vec2] | null {
+  const [xMin, yMax, xMax, yMin] = bounds;
+  const dx = p2[0] - p1[0];
+  const dy = p2[1] - p1[1];
+  if (Math.hypot(dx, dy) < 1e-12) return null;
+
+  let tMin = domain === 'line' ? -Infinity : 0;
+  let tMax = domain === 'segment' ? 1 : Infinity;
+
+  const clipAxis = (p0: number, d: number, minVal: number, maxVal: number): boolean => {
+    if (Math.abs(d) < 1e-12) {
+      return p0 >= minVal && p0 <= maxVal;
+    }
+    let t1 = (minVal - p0) / d;
+    let t2 = (maxVal - p0) / d;
+    if (t1 > t2) [t1, t2] = [t2, t1];
+    tMin = Math.max(tMin, t1);
+    tMax = Math.min(tMax, t2);
+    return tMin <= tMax;
+  };
+
+  if (!clipAxis(p1[0], dx, xMin, xMax)) return null;
+  if (!clipAxis(p1[1], dy, yMin, yMax)) return null;
+  if (!Number.isFinite(tMin) || !Number.isFinite(tMax)) return null;
+
+  return [
+    [p1[0] + tMin * dx, p1[1] + tMin * dy],
+    [p1[0] + tMax * dx, p1[1] + tMax * dy],
+  ];
+}
+
+function fitBoundsToAspect(raw: BoundingBox, widthMm: number, heightMm: number): BoundingBox {
+  const [xMin, yMax, xMax, yMin] = raw;
+  const w = Math.max(1e-6, xMax - xMin);
+  const h = Math.max(1e-6, yMax - yMin);
+  const cx = (xMin + xMax) / 2;
+  const cy = (yMin + yMax) / 2;
+  const targetRatio = Math.max(0.1, widthMm / Math.max(1, heightMm));
+  const curRatio = w / h;
+
+  if (curRatio < targetRatio) {
+    const newW = h * targetRatio;
+    return [cx - newW / 2, cy + h / 2, cx + newW / 2, cy - h / 2];
+  }
+  const newH = w / targetRatio;
+  return [cx - w / 2, cy + newH / 2, cx + w / 2, cy - newH / 2];
+}
+
+function computeContentBounds(
+  doc: GeometryDocument,
+  evals: Map<ObjectId, EvaluatedObject>,
+  padding: number
+): BoundingBox {
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  const add = (x: number, y: number) => {
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
+  };
+
+  for (const id of doc.constructionOrder) {
+    const def = doc.objects[id];
+    const ev = evals.get(id);
+    if (!def || !def.visible || !ev || ev.status !== 'defined') continue;
+    if ('x' in ev && ev.x !== undefined && ev.y !== undefined) add(ev.x, ev.y);
+    if ('p1' in ev && ev.p1 && ev.p2 && (def.kind === 'segment_two_points' || def.kind === 'vector_two_points')) {
+      add(ev.p1[0], ev.p1[1]);
+      add(ev.p2[0], ev.p2[1]);
+    }
+    if ('center' in ev && ev.center && ev.radius !== undefined) {
+      add(ev.center[0] - ev.radius, ev.center[1] - ev.radius);
+      add(ev.center[0] + ev.radius, ev.center[1] + ev.radius);
+    }
+    if ('vertices' in ev && ev.vertices) {
+      for (const v of ev.vertices) add(v[0], v[1]);
+    }
+  }
+
+  if (!Number.isFinite(minX)) return [...DEFAULT_BOUNDING_BOX];
+  const pad = Math.max(0.5, padding);
+  return [minX - pad, maxY + pad, maxX + pad, minY - pad];
+}
+
+/**
+ * Build a pure, frozen, renderer-independent ExportScene from GeometryDocument.
+ * Does NOT mutate the persistent document and does NOT read from the live JSXGraph DOM.
+ */
+export function buildExportScene(
+  doc: GeometryDocument,
+  partialOptions: Partial<ExportOptions> = {},
+  viewportBounds?: BoundingBox
+): ExportScene {
+  const options: ExportOptions = { ...DEFAULT_EXPORT_OPTIONS, ...partialOptions };
+  const widthMm = Math.max(20, Math.min(1000, options.widthMm));
+  const heightMm = Math.max(20, Math.min(1000, options.heightMm));
+  const preset = ACADEMIC_STYLE_PRESETS[options.stylePreset] ?? ACADEMIC_STYLE_PRESETS.default;
+
+  // Initial evaluation to determine content bounds if requested
+  const baseBounds: BoundingBox =
+    options.boundsMode === 'manual' && options.manualBounds
+      ? [...options.manualBounds]
+      : viewportBounds
+        ? [...viewportBounds]
+        : [...doc.viewport.boundingBox];
+
+  const initialEvals = evaluateDocument(doc, {}, baseBounds);
+  const rawBounds =
+    options.boundsMode === 'content'
+      ? computeContentBounds(doc, initialEvals, options.padding)
+      : baseBounds;
+
+  const bounds = fitBoundsToAspect(rawBounds, widthMm, heightMm);
+  // Final evaluation locked to exact equal-aspect export bounds (ensures viewport-dependent curves match!)
+  const evals = evaluateDocument(doc, {}, bounds);
+
+  const points: ScenePoint[] = [];
+  const linears: SceneLinear[] = [];
+  const circles: SceneCircle[] = [];
+  const polygons: ScenePolygon[] = [];
+  const curves: SceneCurve[] = [];
+  const markers: SceneMarker[] = [];
+  const texts: SceneText[] = [];
+  let skippedUndefinedCount = 0;
+
+  const resolveStroke = (orig: string, isAux: boolean) =>
+    preset.monochrome ? (isAux ? preset.auxiliaryStroke : preset.lineStroke) : orig;
+  const resolveFill = (orig: string) => (preset.monochrome ? preset.lineStroke : orig);
+
+  for (const id of doc.constructionOrder) {
+    const def = doc.objects[id];
+    if (!def || !def.visible) continue;
+    if (!options.includeAuxiliary && def.auxiliary) continue;
+    if (options.selectedOnly && options.selectedOnly.size > 0 && !options.selectedOnly.has(id)) {
+      continue;
+    }
+
+    const ev = evals.get(id);
+    if (!ev || ev.status !== 'defined') {
+      skippedUndefinedCount++;
+      continue;
+    }
+
+    const strokeWidth = def.style.strokeWidth * preset.strokeWidthScale;
+    const dash: 0 | 1 | 2 | 3 = def.auxiliary && preset.monochrome ? preset.auxiliaryDash : def.style.dash;
+
+    if (isPointKind(def.kind) && 'x' in ev && ev.x !== undefined && ev.y !== undefined) {
+      points.push({
+        id,
+        name: def.name,
+        x: ev.x,
+        y: ev.y,
+        radiusPt: def.style.pointSize * preset.pointSizeScale,
+        fillColor: preset.monochrome ? preset.pointFill : def.style.fillColor,
+        strokeColor: preset.pointStroke,
+        labelVisible: options.includeLabels && def.style.labelVisible,
+        labelOffsetX: def.style.labelOffsetX,
+        labelOffsetY: def.style.labelOffsetY,
+        auxiliary: def.auxiliary,
+      });
+      continue;
+    }
+
+    if (isLinearKind(def.kind) && 'p1' in ev && ev.p1 && ev.p2) {
+      const domain = isInfiniteLineKind(def.kind)
+        ? 'line'
+        : def.kind === 'ray_two_points'
+          ? 'ray'
+          : 'segment';
+      const clipped = clipLineToBounds(ev.p1, ev.p2, bounds, domain);
+      if (clipped) {
+        linears.push({
+          id,
+          name: def.name,
+          kind: def.kind === 'vector_two_points' ? 'vector' : domain,
+          p1: clipped[0],
+          p2: clipped[1],
+          strokeColor: resolveStroke(def.style.strokeColor, def.auxiliary),
+          strokeWidth,
+          dash,
+          auxiliary: def.auxiliary,
+        });
+      }
+      continue;
+    }
+
+    if (isCircleKind(def.kind) && 'center' in ev && ev.center && ev.radius !== undefined) {
+      circles.push({
+        id,
+        name: def.name,
+        center: ev.center,
+        radius: ev.radius,
+        strokeColor: resolveStroke(def.style.strokeColor, def.auxiliary),
+        strokeWidth,
+        dash,
+        fillColor: resolveFill(def.style.fillColor),
+        fillOpacity: def.style.fillOpacity * preset.fillOpacityScale,
+        auxiliary: def.auxiliary,
+      });
+      continue;
+    }
+
+    if (isPolygonKind(def.kind) && 'vertices' in ev && ev.vertices && ev.vertices.length >= 3) {
+      polygons.push({
+        id,
+        name: def.name,
+        vertices: ev.vertices,
+        strokeColor: resolveStroke(def.style.strokeColor, def.auxiliary),
+        strokeWidth,
+        dash,
+        fillColor: resolveFill(def.style.fillColor),
+        fillOpacity: def.style.fillOpacity * preset.fillOpacityScale,
+        auxiliary: def.auxiliary,
+      });
+      continue;
+    }
+
+    if (def.kind === 'transformed_object' && ev.kind === 'transformed_object') {
+      if (ev.shapeKind === 'point' && ev.x !== undefined && ev.y !== undefined) {
+        points.push({
+          id,
+          name: def.name,
+          x: ev.x,
+          y: ev.y,
+          radiusPt: def.style.pointSize * preset.pointSizeScale,
+          fillColor: preset.monochrome ? preset.pointFill : def.style.fillColor,
+          strokeColor: preset.pointStroke,
+          labelVisible: options.includeLabels && def.style.labelVisible,
+          labelOffsetX: def.style.labelOffsetX,
+          labelOffsetY: def.style.labelOffsetY,
+          auxiliary: def.auxiliary,
+        });
+      } else if (
+        (ev.shapeKind === 'line' ||
+          ev.shapeKind === 'segment' ||
+          ev.shapeKind === 'ray' ||
+          ev.shapeKind === 'vector') &&
+        ev.p1 &&
+        ev.p2
+      ) {
+        const dom = ev.shapeKind === 'vector' ? 'segment' : ev.shapeKind;
+        const clipped = clipLineToBounds(ev.p1, ev.p2, bounds, dom);
+        if (clipped) {
+          linears.push({
+            id,
+            name: def.name,
+            kind: ev.shapeKind,
+            p1: clipped[0],
+            p2: clipped[1],
+            strokeColor: resolveStroke(def.style.strokeColor, def.auxiliary),
+            strokeWidth,
+            dash,
+            auxiliary: def.auxiliary,
+          });
+        }
+      } else if (ev.shapeKind === 'circle' && ev.center && ev.radius !== undefined) {
+        circles.push({
+          id,
+          name: def.name,
+          center: ev.center,
+          radius: ev.radius,
+          strokeColor: resolveStroke(def.style.strokeColor, def.auxiliary),
+          strokeWidth,
+          dash,
+          fillColor: resolveFill(def.style.fillColor),
+          fillOpacity: def.style.fillOpacity * preset.fillOpacityScale,
+          auxiliary: def.auxiliary,
+        });
+      } else if (ev.shapeKind === 'polygon' && ev.vertices && ev.vertices.length >= 3) {
+        polygons.push({
+          id,
+          name: def.name,
+          vertices: ev.vertices,
+          strokeColor: resolveStroke(def.style.strokeColor, def.auxiliary),
+          strokeWidth,
+          dash,
+          fillColor: resolveFill(def.style.fillColor),
+          fillOpacity: def.style.fillOpacity * preset.fillOpacityScale,
+          auxiliary: def.auxiliary,
+        });
+      }
+      continue;
+    }
+
+    if (
+      (def.kind === 'function_plot' ||
+        def.kind === 'parametric_curve' ||
+        def.kind === 'conic_parabola' ||
+        def.kind === 'conic_ellipse' ||
+        def.kind === 'conic_hyperbola') &&
+      'segments' in ev &&
+      ev.segments
+    ) {
+      curves.push({
+        id,
+        name: def.name,
+        kind: def.kind,
+        segments: ev.segments,
+        strokeColor: resolveStroke(def.style.strokeColor, def.auxiliary),
+        strokeWidth,
+        dash,
+        expression: def.kind === 'function_plot' ? def.expression : undefined,
+        paramName: def.kind === 'function_plot' || def.kind === 'parametric_curve' ? def.paramName : undefined,
+        xExpr: def.kind === 'parametric_curve' ? def.xExpr : undefined,
+        yExpr: def.kind === 'parametric_curve' ? def.yExpr : undefined,
+        tMin: def.kind === 'parametric_curve' ? def.tMin : undefined,
+        tMax: def.kind === 'parametric_curve' ? def.tMax : undefined,
+        conicCenter: 'conicCenter' in ev ? ev.conicCenter : undefined,
+        semiMajorA: 'semiMajorA' in ev ? ev.semiMajorA : undefined,
+        semiMinorB: 'semiMinorB' in ev ? ev.semiMinorB : undefined,
+      });
+      continue;
+    }
+
+    if (
+      (def.kind === 'right_angle_marker' ||
+        def.kind === 'equal_length_marker' ||
+        def.kind === 'equal_angle_marker' ||
+        def.kind === 'parallel_marker') &&
+      ev.kind === def.kind &&
+      'segments' in ev &&
+      ev.segments &&
+      ev.segments.length > 0
+    ) {
+      markers.push({
+        id,
+        name: def.name,
+        kind: def.kind,
+        segments: ev.segments,
+        strokeColor: resolveStroke(def.style.strokeColor, def.auxiliary),
+        strokeWidth,
+      });
+      continue;
+    }
+
+    if (
+      def.kind === 'measurement' &&
+      def.metric === 'angle_three_points' &&
+      ev.kind === 'measurement' &&
+      ev.angleVertices &&
+      ev.angleDeg !== undefined
+    ) {
+      const [pA, pB, pC] = ev.angleVertices;
+      const a1 = Math.atan2(pA[1] - pB[1], pA[0] - pB[0]);
+      const a2 = Math.atan2(pC[1] - pB[1], pC[0] - pB[0]);
+      let delta = a2 - a1;
+      while (delta > Math.PI) delta -= 2 * Math.PI;
+      while (delta < -Math.PI) delta += 2 * Math.PI;
+      const r = 0.7;
+      const arc: Vec2[] = [];
+      for (let i = 0; i <= 24; i++) {
+        const ang = a1 + (delta * i) / 24;
+        arc.push([pB[0] + r * Math.cos(ang), pB[1] + r * Math.sin(ang)]);
+      }
+      const mid = a1 + delta / 2;
+      markers.push({
+        id,
+        name: def.name,
+        kind: 'angle_arc',
+        segments: [arc],
+        strokeColor: resolveStroke(def.style.strokeColor, def.auxiliary),
+        strokeWidth,
+        labelText: options.includeLabels ? `${ev.angleDeg.toFixed(1)}°` : undefined,
+        labelPos: [pB[0] + (r + 0.45) * Math.cos(mid), pB[1] + (r + 0.45) * Math.sin(mid)],
+      });
+      continue;
+    }
+
+    if (def.kind === 'text_annotation' && ev.kind === 'text_annotation' && ev.x !== undefined && ev.y !== undefined) {
+      if (options.includeLabels) {
+        texts.push({
+          id,
+          name: def.name,
+          x: ev.x,
+          y: ev.y,
+          text: ev.text,
+          contentType: def.contentType ?? 'plain',
+          displayMode: def.displayMode ?? false,
+          fontSize: def.style.fontSize * preset.fontSizeScale,
+          color: preset.monochrome ? preset.labelColor : def.style.strokeColor,
+          fontFamily: preset.fontFamily,
+        });
+      }
+    }
+  }
+
+  return {
+    widthMm,
+    heightMm,
+    bounds,
+    preset,
+    options,
+    points,
+    linears,
+    circles,
+    polygons,
+    curves,
+    markers,
+    texts,
+    skippedUndefinedCount,
+  };
+}
