@@ -219,12 +219,13 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
   saveCurrentProject: async (doc, opts) => {
     const repo = opts?.repo ?? defaultProjectRepository;
     const state = get();
+    const targetProjectId = state.projectId;
     const targetRev = state.currentRevision;
 
     set({ saveStatus: 'saving', saveError: null });
 
     const res = await repo.saveProject({
-      projectId: state.projectId,
+      projectId: targetProjectId,
       title: state.title,
       description: state.description,
       document: doc,
@@ -232,13 +233,22 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
       forceOverwrite: opts?.forceOverwrite,
     });
 
+    // Guard against in-flight async save completing after user switched to another project
+    if (get().projectId !== targetProjectId) {
+      if (res.ok) {
+        broadcastProjectSaved(targetProjectId, res.data.revision);
+        await get().refreshProjects('updatedAt', repo);
+      }
+      return res.ok;
+    }
+
     if (!res.ok) {
       if (res.code === 'revision_conflict') {
         set({
           saveStatus: 'failed',
           saveError: res.message,
           conflict: {
-            projectId: state.projectId,
+            projectId: targetProjectId,
             localRevision: state.dbRevision,
             remoteRevision: res.remoteRevision ?? state.dbRevision + 1,
             detectedAt: new Date().toISOString(),
@@ -266,7 +276,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
       recoveryDraft: null,
     });
 
-    broadcastProjectSaved(state.projectId, res.data.revision);
+    broadcastProjectSaved(targetProjectId, res.data.revision);
     await get().refreshProjects('updatedAt', repo);
     return true;
   },
