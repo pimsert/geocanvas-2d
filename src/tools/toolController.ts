@@ -6,6 +6,7 @@ import {
   DEFAULT_CONSTRUCTED_LINE_STYLE,
   DEFAULT_DERIVED_POINT_STYLE,
   DEFAULT_LINE_STYLE,
+  DEFAULT_MARKER_STYLE,
   DEFAULT_MEASUREMENT_STYLE,
   DEFAULT_POINT_STYLE,
   DEFAULT_POLYGON_STYLE,
@@ -32,6 +33,7 @@ import {
   type TriangleCenterType,
 } from '../geometry/model/document';
 import { extractReferencedSymbols, parseExpression } from '../mathematics/expressionEngine';
+import { validateLatexInput } from '../mathematics/latexSafety';
 import {
   computeRegularPolygonVertices,
   evaluateDocument,
@@ -53,6 +55,8 @@ export interface ToolClickContext {
   regularSides: number;
   regularOrientation: 'ccw' | 'cw';
   textContent: string;
+  textContentType?: 'plain' | 'latex' | 'mixed';
+  markerCount?: 1 | 2 | 3;
   rotateAngleExpr?: string;
   dilateFactorExpr?: string;
 }
@@ -740,6 +744,19 @@ export class ToolController {
         ctx.hitObjectId && doc.objects[ctx.hitObjectId] && doc.objects[ctx.hitObjectId]!.kind !== 'text_annotation'
           ? doc.objects[ctx.hitObjectId]
           : undefined;
+      const contentType = ctx.textContentType ?? 'plain';
+      if (contentType !== 'plain') {
+        const check = validateLatexInput(content);
+        if (!check.ok) {
+          return {
+            preview: null,
+            hint: null,
+            canFinishPolygon: false,
+            hasInProgressStep: false,
+            invalidMessage: check.message,
+          };
+        }
+      }
       const name = generateNextNamedSeries('t', this.allExistingNames(doc));
       const textObj: GeoObjectDefinition = {
         id: generateObjectId('txt'),
@@ -747,6 +764,7 @@ export class ToolController {
         kind: 'text_annotation',
         parents: anchorDef ? [anchorDef.id] : [],
         text: content,
+        contentType,
         x,
         y,
         ...(anchorDef ? { anchorId: anchorDef.id } : {}),
@@ -1603,6 +1621,138 @@ export class ToolController {
         commitItems: items,
         commitDescription: `Create ${this.tool} ${name}`,
         selectId: conic.id,
+        preview: null,
+        hint: null,
+        canFinishPolygon: false,
+        hasInProgressStep: false,
+      };
+    }
+
+    // --- Phase 6: Academic Markers (Right Angle, Equal Length, Equal Angle, Parallel) ---
+    if (this.tool === 'equal_length_marker' || this.tool === 'parallel_marker') {
+      const hitObj = ctx.hitObjectId ? doc.objects[ctx.hitObjectId] : undefined;
+      if (!hitObj || !isLinearKind(hitObj.kind)) {
+        return {
+          preview: null,
+          hint: null,
+          canFinishPolygon: false,
+          hasInProgressStep: false,
+          invalidMessage: isTh
+            ? 'กรุณาคลิกส่วนของเส้นตรงหรือเส้นตรงเพื่อติดสัญลักษณ์'
+            : 'Click a segment or line to attach marker',
+        };
+      }
+      const existingNames = this.allExistingNames(doc);
+      if (this.tool === 'equal_length_marker') {
+        const name = generateNextNamedSeries('tick', existingNames);
+        const marker: GeoObjectDefinition = {
+          id: generateObjectId('mrk'),
+          name,
+          kind: 'equal_length_marker',
+          parents: [hitObj.id],
+          segmentId: hitObj.id,
+          tickCount: ctx.markerCount ?? 1,
+          visible: true,
+          auxiliary: false,
+          locked: true,
+          style: { ...DEFAULT_MARKER_STYLE },
+        };
+        return {
+          commitItems: [marker],
+          commitDescription: `Add equal-length marker ${name}`,
+          selectId: marker.id,
+          preview: null,
+          hint: null,
+          canFinishPolygon: false,
+          hasInProgressStep: false,
+        };
+      }
+      const name = generateNextNamedSeries('parmk', existingNames);
+      const chevronCount: 1 | 2 = ctx.markerCount === 2 ? 2 : 1;
+      const marker: GeoObjectDefinition = {
+        id: generateObjectId('mrk'),
+        name,
+        kind: 'parallel_marker',
+        parents: [hitObj.id],
+        lineId: hitObj.id,
+        chevronCount,
+        visible: true,
+        auxiliary: false,
+        locked: true,
+        style: { ...DEFAULT_MARKER_STYLE },
+      };
+      return {
+        commitItems: [marker],
+        commitDescription: `Add parallel marker ${name}`,
+        selectId: marker.id,
+        preview: null,
+        hint: null,
+        canFinishPolygon: false,
+        hasInProgressStep: false,
+      };
+    }
+
+    if (this.tool === 'right_angle_marker' || this.tool === 'equal_angle_marker') {
+      const pick = this.resolveOrStagePoint(ctx);
+      if (this.pickedPointIds.includes(pick.id)) {
+        return {
+          preview: this.buildPreview(ctx.world, ctx),
+          hint: null,
+          canFinishPolygon: false,
+          hasInProgressStep: true,
+          invalidMessage: isTh ? 'กรุณาเลือกจุด 3 จุดที่แตกต่างกัน' : 'Select 3 distinct points',
+        };
+      }
+      this.pickedPointIds.push(pick.id);
+      if (this.pickedPointIds.length < 3) {
+        return {
+          preview: this.buildPreview(ctx.world, ctx),
+          hint: isTh
+            ? `เลือกจุดที่ ${this.pickedPointIds.length + 1}/3 (${this.pickedPointIds.length === 1 ? 'จุดยอดมุม' : 'แขนมุมที่ 2'})`
+            : `Select point ${this.pickedPointIds.length + 1}/3`,
+          canFinishPolygon: false,
+          hasInProgressStep: true,
+        };
+      }
+      const [p1, vertex, p2] = this.pickedPointIds as [ObjectId, ObjectId, ObjectId];
+      const existingNames = this.allExistingNames(doc);
+      const marker: GeoObjectDefinition =
+        this.tool === 'right_angle_marker'
+          ? {
+              id: generateObjectId('mrk'),
+              name: generateNextNamedSeries('ra', existingNames),
+              kind: 'right_angle_marker',
+              parents: [p1, vertex, p2],
+              p1,
+              vertex,
+              p2,
+              asserted: true,
+              size: 0.45,
+              visible: true,
+              auxiliary: false,
+              locked: true,
+              style: { ...DEFAULT_MARKER_STYLE },
+            }
+          : {
+              id: generateObjectId('mrk'),
+              name: generateNextNamedSeries('amrk', existingNames),
+              kind: 'equal_angle_marker',
+              parents: [p1, vertex, p2],
+              p1,
+              vertex,
+              p2,
+              arcCount: ctx.markerCount ?? 1,
+              visible: true,
+              auxiliary: false,
+              locked: true,
+              style: { ...DEFAULT_MARKER_STYLE },
+            };
+      const items: GeoObjectDefinition[] = [...this.stagedPoints, marker];
+      this.cancel();
+      return {
+        commitItems: items,
+        commitDescription: `Add ${marker.kind} ${marker.name}`,
+        selectId: marker.id,
         preview: null,
         hint: null,
         canFinishPolygon: false,

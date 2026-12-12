@@ -8,13 +8,16 @@ import {
   Grid3X3,
   History,
   Languages,
+  ListOrdered,
   Magnet,
   Moon,
   PanelLeft,
   PanelRight,
+  Presentation,
   Redo2,
   RotateCcw,
   Save,
+  Share2,
   Sun,
   Undo2,
 } from 'lucide-react';
@@ -63,6 +66,11 @@ export function Header({ onResetViewport }: HeaderProps) {
   const historyOpen = useProjectStore((s) => s.historyOpen);
   const setLibraryOpen = useProjectStore((s) => s.setLibraryOpen);
   const setHistoryOpen = useProjectStore((s) => s.setHistoryOpen);
+  const protocolOpen = useUIStore((s) => s.protocolOpen);
+  const setProtocolOpen = useUIStore((s) => s.setProtocolOpen);
+  const setExportDialogOpen = useUIStore((s) => s.setExportDialogOpen);
+  const presentationMode = useUIStore((s) => s.presentationMode);
+  const setPresentationMode = useUIStore((s) => s.setPresentationMode);
   const saveCurrentProject = useProjectStore((s) => s.saveCurrentProject);
   const saveAsNewProject = useProjectStore((s) => s.saveAsNewProject);
   const downloadCurrentProject = useProjectStore((s) => s.downloadCurrentProject);
@@ -433,6 +441,40 @@ export function Header({ onResetViewport }: HeaderProps) {
         >
           <Languages className="w-3.5 h-3.5" />
           <span>{locale.toUpperCase()}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setExportDialogOpen(true)}
+          className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shadow-xs transition cursor-pointer"
+          title={isTh ? 'ส่งออกภาพวิชาการ (SVG / PNG / PDF / TikZ)' : 'Export Figure (SVG / PNG / PDF / TikZ)'}
+          aria-label={isTh ? 'ส่งออกภาพ' : 'Export Figure'}
+          data-testid="btn-open-export"
+        >
+          <Share2 className="w-3.5 h-3.5" />
+          <span className="hidden md:inline">{isTh ? 'ส่งออก' : 'Export'}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setProtocolOpen(!protocolOpen)}
+          className={iconBtnClass(protocolOpen)}
+          title={isTh ? 'ลำดับการสร้าง & Playback (Construction Protocol)' : 'Construction Protocol & Playback'}
+          aria-label={isTh ? 'ลำดับการสร้าง' : 'Construction Protocol'}
+          data-testid="btn-toggle-protocol"
+        >
+          <ListOrdered className="w-4 h-4" />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setPresentationMode(!presentationMode)}
+          className={iconBtnClass(presentationMode)}
+          title={isTh ? 'โหมดนำเสนอ (Presentation Mode)' : 'Presentation Mode'}
+          aria-label={isTh ? 'โหมดนำเสนอ' : 'Presentation Mode'}
+          data-testid="btn-presentation-mode"
+        >
+          <Presentation className="w-4 h-4" />
         </button>
 
         <button

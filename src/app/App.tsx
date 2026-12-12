@@ -1,5 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { CommandBar } from '../components/CommandBar';
+import { ConstructionProtocolPanel } from '../components/ConstructionProtocolPanel';
+import { ExportFigureModal } from '../components/ExportFigureModal';
 import { GeometryBoard } from '../components/GeometryBoard';
 import { Header } from '../components/Header';
 import { HistoryPanel } from '../components/HistoryPanel';
@@ -30,6 +32,12 @@ export function App() {
   const setPendingDeleteId = useUIStore((s) => s.setPendingDeleteId);
   const setSelectedId = useUIStore((s) => s.setSelectedId);
   const setActiveTool = useUIStore((s) => s.setActiveTool);
+  const presentationMode = useUIStore((s) => s.presentationMode);
+  const setPresentationMode = useUIStore((s) => s.setPresentationMode);
+  const hideAuxiliaryInPresentation = useUIStore((s) => s.hideAuxiliaryInPresentation);
+  const setHideAuxiliaryInPresentation = useUIStore((s) => s.setHideAuxiliaryInPresentation);
+  const protocolOpen = useUIStore((s) => s.protocolOpen);
+  const setProtocolOpen = useUIStore((s) => s.setProtocolOpen);
 
   const getCascadeDeleteIds = useDocumentStore((s) => s.getCascadeDeleteIds);
   const deleteObject = useDocumentStore((s) => s.deleteObject);
@@ -91,13 +99,13 @@ export function App() {
     void defaultProjectRepository.savePreference('locale', locale);
   }, [locale]);
 
-  // Trigger board resize when side panels open/close
+  // Trigger board resize when side panels or presentation mode open/close
   useEffect(() => {
     const id = window.setTimeout(() => {
       engineRef.current?.resize();
     }, 30);
     return () => window.clearTimeout(id);
-  }, [explorerOpen, inspectorOpen, historyOpen]);
+  }, [explorerOpen, inspectorOpen, historyOpen, protocolOpen, presentationMode]);
 
   // Global keyboard shortcuts (Escape, Enter for polygon finish, Ctrl/Cmd+Z, Ctrl/Cmd+Y)
   useEffect(() => {
@@ -214,12 +222,50 @@ export function App() {
 
   return (
     <div className="h-screen w-screen flex flex-col overflow-hidden bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
-      <Header onResetViewport={handleResetViewport} />
-      <ProjectBanners />
-      <Toolbar />
+      {!presentationMode && <Header onResetViewport={handleResetViewport} />}
+      {!presentationMode && <ProjectBanners />}
+      {!presentationMode && <Toolbar />}
+
+      {presentationMode && (
+        <div
+          data-testid="presentation-bar"
+          className="h-11 px-4 bg-slate-900 text-white flex items-center justify-between gap-2 text-xs shrink-0 z-40"
+        >
+          <span className="font-bold">ThaiGeo Studio — {locale === 'th' ? 'โหมดนำเสนอ' : 'Presentation Mode'}</span>
+          <div className="flex items-center gap-2">
+            <label className="inline-flex items-center gap-1.5 cursor-pointer">
+              <input
+                type="checkbox"
+                data-testid="pres-hide-aux"
+                checked={hideAuxiliaryInPresentation}
+                onChange={(e) => setHideAuxiliaryInPresentation(e.target.checked)}
+              />
+              <span>{locale === 'th' ? 'ซ่อนเส้นช่วยสร้าง' : 'Hide Auxiliary'}</span>
+            </label>
+            <button
+              type="button"
+              onClick={() => setProtocolOpen(!protocolOpen)}
+              className="px-2.5 py-1 rounded bg-white/15 hover:bg-white/25 cursor-pointer"
+            >
+              {locale === 'th' ? 'ลำดับการสร้าง' : 'Protocol'}
+            </button>
+            <button
+              type="button"
+              data-testid="btn-exit-presentation"
+              onClick={() => {
+                setHideAuxiliaryInPresentation(false);
+                setPresentationMode(false);
+              }}
+              className="px-3 py-1 rounded bg-indigo-500 hover:bg-indigo-400 font-semibold cursor-pointer"
+            >
+              {locale === 'th' ? 'ออกจากโหมดนำเสนอ' : 'Exit Presentation'}
+            </button>
+          </div>
+        </div>
+      )}
 
       <div className="flex-1 flex relative min-h-0 overflow-hidden">
-        {explorerOpen && (
+        {!presentationMode && explorerOpen && (
           <div className="absolute inset-y-0 left-0 z-20 lg:static lg:z-auto shadow-lg lg:shadow-none">
             <ObjectExplorer />
           </div>
@@ -227,18 +273,20 @@ export function App() {
 
         <GeometryBoard engineRef={engineRef} toolControllerRef={toolControllerRef} />
 
-        <HistoryPanel />
+        <ConstructionProtocolPanel />
+        {!presentationMode && <HistoryPanel />}
 
-        {inspectorOpen && (
+        {!presentationMode && inspectorOpen && (
           <div className="absolute inset-y-0 right-0 z-20 lg:static lg:z-auto shadow-lg lg:shadow-none">
             <PropertiesInspector />
           </div>
         )}
       </div>
 
-      <CommandBar />
-      <StatusBar />
+      {!presentationMode && <CommandBar />}
+      {!presentationMode && <StatusBar />}
       <ProjectLibraryModal onResetViewport={handleResetViewport} />
+      <ExportFigureModal />
 
       {/* Dependency-Aware Cascade Deletion Confirmation Dialog */}
       {pendingDeleteId && (

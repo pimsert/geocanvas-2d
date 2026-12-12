@@ -222,6 +222,18 @@ export function buildClonedSubgraph(
         if (copy.throughPointId) copy.throughPointId = remapId(copy.throughPointId);
         if (copy.semiMajorExpr) copy.semiMajorExpr = remapExpr(copy.semiMajorExpr);
         break;
+      case 'right_angle_marker':
+      case 'equal_angle_marker':
+        copy.p1 = remapId(copy.p1);
+        copy.vertex = remapId(copy.vertex);
+        copy.p2 = remapId(copy.p2);
+        break;
+      case 'equal_length_marker':
+        copy.segmentId = remapId(copy.segmentId);
+        break;
+      case 'parallel_marker':
+        copy.lineId = remapId(copy.lineId);
+        break;
     }
 
     cloned.push(copy);
