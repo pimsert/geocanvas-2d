@@ -165,6 +165,11 @@ export const TextAnnotationSchema = z.object({
   kind: z.literal('text_annotation'),
   parents: z.array(z.string().min(1)).max(1),
   text: z.string().min(1).max(MAX_TEXT_LENGTH),
+  contentType: z.enum(['plain', 'latex', 'mixed']).optional(),
+  displayMode: z.boolean().optional(),
+  fontFamily: z.enum(['sans', 'serif', 'sarabun', 'mono']).optional(),
+  align: z.enum(['left', 'center', 'right']).optional(),
+  precision: z.number().int().min(0).max(6).optional(),
   x: z.number().finite(),
   y: z.number().finite(),
   anchorId: z.string().min(1).optional(),
@@ -428,6 +433,48 @@ export const ConicHyperbolaSchema = z.object({
   semiMajorExpr: z.string().min(1).max(MAX_TEXT_LENGTH).optional(),
 });
 
+// --- Phase 6 Academic Geometry Markers ---
+
+export const RightAngleMarkerSchema = z.object({
+  ...BaseObjectFields,
+  kind: z.literal('right_angle_marker'),
+  parents: z.tuple([z.string().min(1), z.string().min(1), z.string().min(1)]),
+  p1: z.string().min(1),
+  vertex: z.string().min(1),
+  p2: z.string().min(1),
+  asserted: z.boolean().default(true),
+  size: z.number().finite().positive().max(5).default(0.45),
+});
+
+export const EqualLengthMarkerSchema = z.object({
+  ...BaseObjectFields,
+  kind: z.literal('equal_length_marker'),
+  parents: z.tuple([z.string().min(1)]),
+  segmentId: z.string().min(1),
+  tickCount: z.union([z.literal(1), z.literal(2), z.literal(3)]),
+  groupTag: z.string().max(32).optional(),
+});
+
+export const EqualAngleMarkerSchema = z.object({
+  ...BaseObjectFields,
+  kind: z.literal('equal_angle_marker'),
+  parents: z.tuple([z.string().min(1), z.string().min(1), z.string().min(1)]),
+  p1: z.string().min(1),
+  vertex: z.string().min(1),
+  p2: z.string().min(1),
+  arcCount: z.union([z.literal(1), z.literal(2), z.literal(3)]),
+  groupTag: z.string().max(32).optional(),
+});
+
+export const ParallelMarkerSchema = z.object({
+  ...BaseObjectFields,
+  kind: z.literal('parallel_marker'),
+  parents: z.tuple([z.string().min(1)]),
+  lineId: z.string().min(1),
+  chevronCount: z.union([z.literal(1), z.literal(2)]),
+  groupTag: z.string().max(32).optional(),
+});
+
 export const GeoObjectDefinitionSchema = z.discriminatedUnion('kind', [
   FreePointObjectSchema,
   PointOnObjectSchema,
@@ -466,6 +513,10 @@ export const GeoObjectDefinitionSchema = z.discriminatedUnion('kind', [
   ConicParabolaSchema,
   ConicEllipseSchema,
   ConicHyperbolaSchema,
+  RightAngleMarkerSchema,
+  EqualLengthMarkerSchema,
+  EqualAngleMarkerSchema,
+  ParallelMarkerSchema,
 ]);
 
 export type FreePointObject = z.infer<typeof FreePointObjectSchema>;
@@ -505,6 +556,10 @@ export type ParametricCurveObject = z.infer<typeof ParametricCurveSchema>;
 export type ConicParabolaObject = z.infer<typeof ConicParabolaSchema>;
 export type ConicEllipseObject = z.infer<typeof ConicEllipseSchema>;
 export type ConicHyperbolaObject = z.infer<typeof ConicHyperbolaSchema>;
+export type RightAngleMarkerObject = z.infer<typeof RightAngleMarkerSchema>;
+export type EqualLengthMarkerObject = z.infer<typeof EqualLengthMarkerSchema>;
+export type EqualAngleMarkerObject = z.infer<typeof EqualAngleMarkerSchema>;
+export type ParallelMarkerObject = z.infer<typeof ParallelMarkerSchema>;
 
 export type GeoObjectDefinition = z.infer<typeof GeoObjectDefinitionSchema>;
 export type GeoObjectKind = GeoObjectDefinition['kind'];
@@ -718,6 +773,15 @@ export const DEFAULT_MEASUREMENT_STYLE: GeoStyle = {
   fillOpacity: 0.14,
 };
 
+export const DEFAULT_MARKER_STYLE: GeoStyle = {
+  ...DEFAULT_LINE_STYLE,
+  strokeColor: '#334155',
+  strokeWidth: 1.8,
+  fillColor: '#334155',
+  fillOpacity: 0.08,
+  labelVisible: false,
+};
+
 export const DEFAULT_TEXT_STYLE: GeoStyle = {
   strokeColor: '#0f172a',
   strokeWidth: 1,
@@ -849,6 +913,15 @@ export function isCurveOrConicKind(kind: GeoObjectKind): boolean {
     kind === 'conic_parabola' ||
     kind === 'conic_ellipse' ||
     kind === 'conic_hyperbola'
+  );
+}
+
+export function isMarkerKind(kind: GeoObjectKind): boolean {
+  return (
+    kind === 'right_angle_marker' ||
+    kind === 'equal_length_marker' ||
+    kind === 'equal_angle_marker' ||
+    kind === 'parallel_marker'
   );
 }
 

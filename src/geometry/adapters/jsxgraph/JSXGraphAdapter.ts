@@ -15,6 +15,7 @@ import {
   isConicKind,
   isInfiniteLineKind,
   isLinearKind,
+  isMarkerKind,
   isPointKind,
   isPolygonKind,
   type BoundingBox,
@@ -22,6 +23,7 @@ import {
   type GeometryDocument,
   type ObjectId,
 } from '../../model/document';
+import { renderAnnotationToSafeHtml } from '../../../mathematics/latexSafety';
 import {
   HIT_PX_DESKTOP,
   HIT_PX_TOUCH,
@@ -209,6 +211,8 @@ export class JSXGraphAdapter implements GeometryEngine {
   private currentOverrides: Record<ObjectId, TransientOverride> = {};
   private currentViewportBBox: BoundingBox = [...DEFAULT_BOUNDING_BOX];
   private isUpdatingViewportCurves = false;
+  private playbackVisibleIds: ReadonlySet<ObjectId> | null = null;
+  private hideAuxiliaryOverride = false;
   private activeTool: ActiveTool = 'select';
   private theme: ThemeMode = 'light';
   private selectedId: ObjectId | null = null;
@@ -431,6 +435,24 @@ export class JSXGraphAdapter implements GeometryEngine {
     } finally {
       this.board.unsuspendUpdate();
     }
+  }
+
+  setDisplayOverrides(opts: {
+    playbackVisibleIds: ReadonlySet<ObjectId> | null;
+    hideAuxiliary: boolean;
+  }): void {
+    this.playbackVisibleIds = opts.playbackVisibleIds;
+    this.hideAuxiliaryOverride = opts.hideAuxiliary;
+    if (this.currentDoc && this.board) {
+      this.syncDocument(this.currentDoc, this.selectedId);
+    }
+  }
+
+  private isEffectiveVisible(def: GeoObjectDefinition, ev: EvaluatedObject | undefined): boolean {
+    if (!def.visible || ev?.status !== 'defined') return false;
+    if (this.hideAuxiliaryOverride && def.auxiliary) return false;
+    if (this.playbackVisibleIds !== null && !this.playbackVisibleIds.has(def.id)) return false;
+    return true;
   }
 
   setActiveTool(tool: ActiveTool): void {
@@ -798,8 +820,7 @@ export class JSXGraphAdapter implements GeometryEngine {
     palette: (typeof THEME_PALETTE)['light'] | (typeof THEME_PALETTE)['dark']
   ): void {
     if (!this.board) return;
-    const isDefined = ev?.status === 'defined';
-    const visible = def.visible && isDefined;
+    const visible = this.isEffectiveVisible(def, ev);
     const auxiliaries: JXG.GeometryElement[] = [];
 
     if (def.kind === 'free_point' || def.kind === 'point_on_object') {
@@ -1053,7 +1074,11 @@ export class JSXGraphAdapter implements GeometryEngine {
           },
           () => {
             const d = this.currentDoc?.objects[def.id];
-            return d && d.kind === 'text_annotation' ? escapeHtml(d.text) : '';
+            const e = this.latestEvals.get(def.id);
+            if (!d || d.kind !== 'text_annotation') return '';
+            const raw = e && e.kind === 'text_annotation' ? e.text : d.text;
+            const rendered = renderAnnotationToSafeHtml(raw, d.contentType ?? 'plain', d.displayMode ?? false);
+            return rendered.html;
           },
         ],
         {
@@ -1307,7 +1332,8 @@ export class JSXGraphAdapter implements GeometryEngine {
     if (
       def.kind === 'function_plot' ||
       def.kind === 'parametric_curve' ||
-      isConicKind(def.kind)
+      isConicKind(def.kind) ||
+      isMarkerKind(def.kind)
     ) {
       const segs = ev && 'segments' in ev ? ev.segments : undefined;
       const { xs, ys } = flattenSegmentsToXY(segs);
@@ -1339,7 +1365,7 @@ export class JSXGraphAdapter implements GeometryEngine {
     isSelected: boolean,
     palette: (typeof THEME_PALETTE)['light'] | (typeof THEME_PALETTE)['dark']
   ): void {
-    const visible = def.visible && ev?.status === 'defined';
+    const visible = this.isEffectiveVisible(def, ev);
 
     if (def.kind === 'free_point' || def.kind === 'point_on_object') {
       const pt = entry.primary as JXG.Point;
@@ -1526,7 +1552,8 @@ export class JSXGraphAdapter implements GeometryEngine {
     if (
       def.kind === 'function_plot' ||
       def.kind === 'parametric_curve' ||
-      isConicKind(def.kind)
+      isConicKind(def.kind) ||
+      isMarkerKind(def.kind)
     ) {
       const segs = ev && 'segments' in ev ? ev.segments : undefined;
       const { xs, ys } = flattenSegmentsToXY(segs);
