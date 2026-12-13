@@ -3,6 +3,7 @@ import {
   type EvaluatedObject,
   type Vec2,
 } from '../geometry/evaluation/evaluator';
+import { clipLineToBBox } from '../geometry/constructions/generalConic';
 import type { PolylineSegment } from '../geometry/constructions/functionsAndConics';
 import {
   DEFAULT_BOUNDING_BOX,
@@ -105,7 +106,13 @@ export interface ScenePolygon {
 export interface SceneCurve {
   id: ObjectId;
   name: string;
-  kind: 'function_plot' | 'parametric_curve' | 'conic_parabola' | 'conic_ellipse' | 'conic_hyperbola';
+  kind:
+    | 'function_plot'
+    | 'parametric_curve'
+    | 'conic_parabola'
+    | 'conic_ellipse'
+    | 'conic_hyperbola'
+    | 'general_conic';
   segments: PolylineSegment[];
   strokeColor: string;
   strokeWidth: number;
@@ -463,28 +470,182 @@ export function buildExportScene(
         def.kind === 'parametric_curve' ||
         def.kind === 'conic_parabola' ||
         def.kind === 'conic_ellipse' ||
-        def.kind === 'conic_hyperbola') &&
+        def.kind === 'conic_hyperbola' ||
+        def.kind === 'general_conic') &&
       'segments' in ev &&
       ev.segments
     ) {
-      curves.push({
-        id,
-        name: def.name,
-        kind: def.kind,
-        segments: ev.segments,
-        strokeColor: resolveStroke(def.style.strokeColor, def.auxiliary),
-        strokeWidth,
-        dash,
-        expression: def.kind === 'function_plot' ? def.expression : undefined,
-        paramName: def.kind === 'function_plot' || def.kind === 'parametric_curve' ? def.paramName : undefined,
-        xExpr: def.kind === 'parametric_curve' ? def.xExpr : undefined,
-        yExpr: def.kind === 'parametric_curve' ? def.yExpr : undefined,
-        tMin: def.kind === 'parametric_curve' ? def.tMin : undefined,
-        tMax: def.kind === 'parametric_curve' ? def.tMax : undefined,
-        conicCenter: 'conicCenter' in ev ? ev.conicCenter : undefined,
-        semiMajorA: 'semiMajorA' in ev ? ev.semiMajorA : undefined,
-        semiMinorB: 'semiMinorB' in ev ? ev.semiMinorB : undefined,
-      });
+      if (ev.segments.length > 0) {
+        curves.push({
+          id,
+          name: def.name,
+          kind: def.kind,
+          segments: ev.segments,
+          strokeColor: resolveStroke(def.style.strokeColor, def.auxiliary),
+          strokeWidth,
+          dash,
+          expression: def.kind === 'function_plot' ? def.expression : undefined,
+          paramName: def.kind === 'function_plot' || def.kind === 'parametric_curve' ? def.paramName : undefined,
+          xExpr: def.kind === 'parametric_curve' ? def.xExpr : undefined,
+          yExpr: def.kind === 'parametric_curve' ? def.yExpr : undefined,
+          tMin: def.kind === 'parametric_curve' ? def.tMin : undefined,
+          tMax: def.kind === 'parametric_curve' ? def.tMax : undefined,
+          conicCenter:
+            'conicCenter' in ev
+              ? ev.conicCenter
+              : ev.kind === 'general_conic' && ev.analysis?.center
+                ? ev.analysis.center
+                : undefined,
+          semiMajorA:
+            'semiMajorA' in ev
+              ? ev.semiMajorA
+              : ev.kind === 'general_conic' && ev.analysis?.semiMajor !== null
+                ? ev.analysis?.semiMajor
+                : undefined,
+          semiMinorB:
+            'semiMinorB' in ev
+              ? ev.semiMinorB
+              : ev.kind === 'general_conic' && ev.analysis?.semiMinor !== null
+                ? ev.analysis?.semiMinor
+                : undefined,
+        });
+      }
+
+      // Export enabled analytic overlays & single_point for general_conic
+      if (def.kind === 'general_conic' && ev.kind === 'general_conic' && ev.analysis) {
+        const a = ev.analysis;
+        if (a.classification === 'single_point' && a.center) {
+          points.push({
+            id: `${id}_pt`,
+            name: def.name,
+            x: a.center[0],
+            y: a.center[1],
+            radiusPt: Math.max(3.5, def.style.pointSize),
+            fillColor: resolveStroke(def.style.strokeColor, def.auxiliary),
+            strokeColor: '#ffffff',
+            labelVisible: options.includeLabels && def.style.labelVisible,
+            labelOffsetX: 6,
+            labelOffsetY: 6,
+            auxiliary: def.auxiliary,
+          });
+        }
+        const pushOverlayLine = (
+          suffix: string,
+          line: { p1: Vec2; p2: Vec2; stdform: [number, number, number] },
+          color: string,
+          lineDash: 0 | 1 | 2 | 3
+        ) => {
+          const clipped = clipLineToBBox(line, bounds);
+          if (!clipped) return;
+          linears.push({
+            id: `${id}_${suffix}`,
+            name: suffix,
+            kind: 'line',
+            p1: clipped[0],
+            p2: clipped[1],
+            strokeColor: resolveStroke(color, true),
+            strokeWidth: Math.max(1, strokeWidth * 0.65),
+            dash: lineDash,
+            auxiliary: true,
+          });
+        };
+        if (def.showPrincipalAxes) {
+          a.principalAxes.forEach((ax, i) => pushOverlayLine(`axis${i}`, ax, '#64748b', 2));
+        }
+        if (def.showDirectrices) {
+          a.directrices.forEach((dr, i) => pushOverlayLine(`dir${i}`, dr, '#d97706', 1));
+        }
+        if (def.showAsymptotes) {
+          a.asymptotes.forEach((as, i) => pushOverlayLine(`asym${i}`, as, '#e11d48', 2));
+        }
+        if (def.showCenter && (a.center || a.vertex)) {
+          const cPt = a.center ?? a.vertex!;
+          points.push({
+            id: `${id}_center`,
+            name: a.vertex ? 'V' : 'C',
+            x: cPt[0],
+            y: cPt[1],
+            radiusPt: 3.2,
+            fillColor: '#0f172a',
+            strokeColor: '#ffffff',
+            labelVisible: options.includeLabels,
+            labelOffsetX: 6,
+            labelOffsetY: 6,
+            auxiliary: true,
+          });
+        }
+        if (def.showVertices) {
+          a.vertices.forEach((v, i) =>
+            points.push({
+              id: `${id}_v${i}`,
+              name: `V${i + 1}`,
+              x: v[0],
+              y: v[1],
+              radiusPt: 3,
+              fillColor: '#059669',
+              strokeColor: '#ffffff',
+              labelVisible: options.includeLabels,
+              labelOffsetX: 6,
+              labelOffsetY: 6,
+              auxiliary: true,
+            })
+          );
+        }
+        if (def.showFoci) {
+          a.foci.forEach((f, i) =>
+            points.push({
+              id: `${id}_f${i}`,
+              name: `F${i + 1}`,
+              x: f[0],
+              y: f[1],
+              radiusPt: 3.2,
+              fillColor: '#e11d48',
+              strokeColor: '#ffffff',
+              labelVisible: options.includeLabels,
+              labelOffsetX: 6,
+              labelOffsetY: 6,
+              auxiliary: true,
+            })
+          );
+        }
+      }
+      continue;
+    }
+
+    if (def.kind === 'conic_feature' && ev.kind === 'conic_feature') {
+      if (ev.shapeKind === 'point' && ev.x !== undefined && ev.y !== undefined) {
+        points.push({
+          id,
+          name: def.name,
+          x: ev.x,
+          y: ev.y,
+          radiusPt: def.style.pointSize,
+          fillColor: resolveStroke(def.style.fillColor, def.auxiliary),
+          strokeColor: '#ffffff',
+          labelVisible: options.includeLabels && def.style.labelVisible,
+          labelOffsetX: def.style.labelOffsetX,
+          labelOffsetY: def.style.labelOffsetY,
+          auxiliary: def.auxiliary,
+        });
+      } else if (ev.shapeKind === 'line' && ev.p1 && ev.p2 && ev.stdform) {
+        const clipped = clipLineToBBox(
+          { p1: ev.p1, p2: ev.p2, stdform: [ev.stdform[0], ev.stdform[1], ev.stdform[2]] },
+          bounds
+        );
+        if (clipped) {
+          linears.push({
+            id,
+            name: def.name,
+            kind: 'line',
+            p1: clipped[0],
+            p2: clipped[1],
+            strokeColor: resolveStroke(def.style.strokeColor, def.auxiliary),
+            strokeWidth,
+            dash,
+            auxiliary: def.auxiliary,
+          });
+        }
+      }
       continue;
     }
 

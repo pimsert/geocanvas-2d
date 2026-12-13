@@ -8,6 +8,15 @@ import {
 } from '../constructions/derived';
 import { resolveDynamicLabelText } from '../../mathematics/latexSafety';
 import {
+  extractQuadraticFromEquation,
+  type QuadraticCoefficients,
+} from '../../mathematics/quadraticPolynomial';
+import {
+  analyzeGeneralConic,
+  sampleGeneralConic,
+  type GeneralConicAnalysis,
+} from '../constructions/generalConic';
+import {
   sampleEllipse,
   sampleFunctionSegments,
   sampleHyperbola,
@@ -177,6 +186,22 @@ export interface EvaluatedMarker extends EvaluatedBase {
   anchor?: Vec2;
 }
 
+export interface EvaluatedGeneralConic extends EvaluatedBase {
+  kind: 'general_conic';
+  analysis?: GeneralConicAnalysis;
+  segments?: PolylineSegment[];
+}
+
+export interface EvaluatedConicFeature extends EvaluatedBase {
+  kind: 'conic_feature';
+  shapeKind?: 'point' | 'line';
+  x?: number;
+  y?: number;
+  p1?: Vec2;
+  p2?: Vec2;
+  stdform?: readonly [number, number, number];
+}
+
 export type EvaluatedObject =
   | EvaluatedPoint
   | EvaluatedLinear
@@ -185,6 +210,8 @@ export type EvaluatedObject =
   | EvaluatedNumeric
   | EvaluatedTransformed
   | EvaluatedCurve
+  | EvaluatedGeneralConic
+  | EvaluatedConicFeature
   | EvaluatedText
   | EvaluatedMarker;
 
@@ -202,7 +229,9 @@ function getDefinedPoint(evalMap: EvaluationMap, id: ObjectId): Vec2 | null {
   const ev = evalMap.get(id);
   if (!ev || ev.status !== 'defined') return null;
   if (
-    (isPointKind(ev.kind) || (ev.kind === 'transformed_object' && ev.shapeKind === 'point')) &&
+    (isPointKind(ev.kind) ||
+      (ev.kind === 'transformed_object' && ev.shapeKind === 'point') ||
+      (ev.kind === 'conic_feature' && ev.shapeKind === 'point')) &&
     'x' in ev &&
     ev.x !== undefined &&
     ev.y !== undefined
@@ -230,6 +259,9 @@ function getDefinedLinear(evalMap: EvaluationMap, id: ObjectId): LinearGeometry 
     ev.p2
   ) {
     return { p1: ev.p1, p2: ev.p2, domain: ev.shapeKind };
+  }
+  if (ev.kind === 'conic_feature' && ev.shapeKind === 'line' && ev.p1 && ev.p2) {
+    return { p1: ev.p1, p2: ev.p2, domain: 'line' };
   }
   return null;
 }
@@ -1586,6 +1618,128 @@ export function evaluateDocument(
           focalC: res.c,
           segments: res.segments,
         });
+        break;
+      }
+
+      case 'general_conic': {
+        const evalEnv = { variables: numericVars, functions: userFunctions };
+        let coeffs: QuadraticCoefficients | null = null;
+        let failReason: string | undefined;
+
+        if (def.inputMode === 'equation' && def.equation) {
+          const ex = extractQuadraticFromEquation(def.equation, evalEnv);
+          if (!ex.ok) {
+            failReason = `${ex.code}: ${ex.message}`;
+          } else {
+            coeffs = ex.coeffs;
+          }
+        } else if (def.inputMode === 'coefficients' && def.coeffExprs) {
+          const out: Partial<QuadraticCoefficients> = {};
+          for (const key of ['A', 'B', 'C', 'D', 'E', 'F'] as const) {
+            const evRes = evaluateExpressionString(def.coeffExprs[key], evalEnv);
+            if (!evRes.ok || !Number.isFinite(evRes.value)) {
+              failReason = `Invalid coefficient ${key}`;
+              break;
+            }
+            out[key] = evRes.value;
+          }
+          if (!failReason) {
+            coeffs = out as QuadraticCoefficients;
+          }
+        } else {
+          failReason = 'missing_definition';
+        }
+
+        if (!coeffs || failReason) {
+          result.set(id, {
+            id,
+            kind: def.kind,
+            status: 'undefined',
+            reason: failReason ?? 'invalid_conic',
+          });
+          break;
+        }
+
+        const analysis = analyzeGeneralConic(coeffs);
+        const segments = sampleGeneralConic(analysis, bbox, 180);
+        result.set(id, {
+          id,
+          kind: def.kind,
+          status: 'defined',
+          analysis,
+          segments,
+        });
+        break;
+      }
+
+      case 'conic_feature': {
+        const parentEv = result.get(def.conicId);
+        if (!parentEv || parentEv.status !== 'defined' || parentEv.kind !== 'general_conic' || !parentEv.analysis) {
+          result.set(id, { id, kind: def.kind, status: 'undefined', reason: 'parent_undefined' });
+          break;
+        }
+        const a = parentEv.analysis;
+        let pt: Vec2 | null = null;
+        let lin: { p1: Vec2; p2: Vec2; stdform: readonly [number, number, number] } | null = null;
+
+        switch (def.role) {
+          case 'center':
+            pt = a.center ?? a.vertex;
+            break;
+          case 'vertex_0':
+            pt = a.vertices[0] ?? null;
+            break;
+          case 'vertex_1':
+            pt = a.vertices[1] ?? null;
+            break;
+          case 'focus_0':
+            pt = a.foci[0] ?? null;
+            break;
+          case 'focus_1':
+            pt = a.foci[1] ?? null;
+            break;
+          case 'major_axis':
+            lin = a.principalAxes[0] ?? null;
+            break;
+          case 'minor_axis':
+            lin = a.principalAxes[1] ?? null;
+            break;
+          case 'directrix_0':
+            lin = a.directrices[0] ?? null;
+            break;
+          case 'directrix_1':
+            lin = a.directrices[1] ?? null;
+            break;
+          case 'asymptote_0':
+            lin = a.asymptotes[0] ?? null;
+            break;
+          case 'asymptote_1':
+            lin = a.asymptotes[1] ?? null;
+            break;
+        }
+
+        if (pt) {
+          result.set(id, {
+            id,
+            kind: def.kind,
+            status: 'defined',
+            shapeKind: 'point',
+            x: pt[0],
+            y: pt[1],
+          });
+        } else if (lin) {
+          result.set(id, {
+            id,
+            kind: def.kind,
+            status: 'defined',
+            shapeKind: 'line',
+            p1: lin.p1,
+            p2: lin.p2,
+            stdform: lin.stdform,
+          });
+        } else {
+          result.set(id, { id, kind: def.kind, status: 'undefined', reason: 'feature_unavailable' });
+        }
         break;
       }
 

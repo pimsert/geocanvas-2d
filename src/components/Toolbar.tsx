@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import {
   ArrowUpRight,
   Circle,
@@ -35,6 +36,8 @@ import {
   MIN_REGULAR_SIDES,
 } from '../geometry/model/document';
 import { MESSAGES } from '../i18n/messages';
+import { parseAndCompileCommand } from '../mathematics/commandRegistry';
+import { useDocumentStore } from '../stores/documentStore';
 import { useUIStore, type ActiveTool } from '../stores/uiStore';
 
 interface ToolDescriptor {
@@ -136,6 +139,7 @@ const TOOL_GROUPS: ToolGroup[] = [
       { id: 'parabola', activeTool: 'parabola', available: true, labelKey: 'parabola', icon: Spline },
       { id: 'ellipse', activeTool: 'ellipse', available: true, labelKey: 'ellipse', icon: Circle },
       { id: 'hyperbola', activeTool: 'hyperbola', available: true, labelKey: 'hyperbola', icon: Spline },
+      { id: 'general_conic', activeTool: 'general_conic', available: true, labelKey: 'general_conic', icon: Spline },
       { id: 'right_angle_marker', activeTool: 'right_angle_marker', available: true, labelKey: 'right_angle_marker', icon: Square },
       { id: 'equal_length_marker', activeTool: 'equal_length_marker', available: true, labelKey: 'equal_length_marker', icon: Equal },
       { id: 'equal_angle_marker', activeTool: 'equal_angle_marker', available: true, labelKey: 'equal_angle_marker', icon: Compass },
@@ -166,6 +170,29 @@ export function Toolbar() {
   const setRotateAngleInput = useUIStore((s) => s.setRotateAngleInput);
   const dilateFactorInput = useUIStore((s) => s.dilateFactorInput);
   const setDilateFactorInput = useUIStore((s) => s.setDilateFactorInput);
+  const setSelectedId = useUIStore((s) => s.setSelectedId);
+  const setInspectorOpen = useUIStore((s) => s.setInspectorOpen);
+
+  const [conicEqInput, setConicEqInput] = useState('5*x^2 + 6*x*y + 5*y^2 = 8');
+  const [conicError, setConicError] = useState<string | null>(null);
+
+  const handleCreateGeneralConic = () => {
+    const doc = useDocumentStore.getState().document;
+    const res = parseAndCompileCommand(`Conic("${conicEqInput.trim()}")`, doc);
+    if (!res.ok) {
+      setConicError(res.error);
+      return;
+    }
+    setConicError(null);
+    if (res.created && res.created.length > 0) {
+      useDocumentStore.getState().commitBatchCreate(res.created, 'Create general conic');
+      if (res.selectId) {
+        setSelectedId(res.selectId);
+        setInspectorOpen(true);
+      }
+      setActiveTool('select');
+    }
+  };
 
   const t = MESSAGES[locale];
 
@@ -394,6 +421,45 @@ export function Toolbar() {
             onChange={(e) => setDilateFactorInput(e.target.value)}
             className="w-36 px-2 py-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 font-mono-math text-xs"
           />
+        </div>
+      )}
+
+      {activeTool === 'general_conic' && (
+        <div
+          data-testid="tool-params-general-conic"
+          className="px-3 py-1.5 border-t border-slate-200/70 dark:border-slate-800 flex flex-wrap items-center gap-2 text-xs bg-white/80 dark:bg-slate-900"
+        >
+          <label htmlFor="param-conic-eq-input" className="font-medium text-slate-600 dark:text-slate-300">
+            {locale === 'th' ? 'สมการภาคตัดกรวย:' : 'Conic Equation:'}
+          </label>
+          <input
+            id="param-conic-eq-input"
+            data-testid="param-conic-eq-input"
+            type="text"
+            maxLength={240}
+            value={conicEqInput}
+            onChange={(e) => {
+              setConicEqInput(e.target.value);
+              if (conicError) setConicError(null);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') handleCreateGeneralConic();
+            }}
+            className="w-64 px-2 py-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 font-mono-math text-xs"
+          />
+          <button
+            type="button"
+            data-testid="param-conic-create-btn"
+            onClick={handleCreateGeneralConic}
+            className="px-2.5 py-1 rounded bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs cursor-pointer"
+          >
+            {locale === 'th' ? 'สร้างภาคตัดกรวย' : 'Create Conic'}
+          </button>
+          {conicError && (
+            <span data-testid="param-conic-error" className="text-rose-600 dark:text-rose-400 text-[11px] font-medium">
+              {conicError}
+            </span>
+          )}
         </div>
       )}
     </div>

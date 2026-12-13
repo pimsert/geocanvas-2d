@@ -172,6 +172,33 @@ export function formatEvaluatedSummary(
       ? `a = ${fmt(ev.semiMajorA)} • b = ${fmt(ev.semiMinorB)}`
       : 'Hyperbola';
   }
+  if (def.kind === 'general_conic') {
+    if (ev && ev.kind === 'general_conic' && ev.analysis) {
+      const a = ev.analysis;
+      if (a.classification === 'circle' && a.radius !== null) {
+        return `circle • r = ${fmt(a.radius)}`;
+      }
+      if ((a.classification === 'ellipse' || a.classification === 'hyperbola') && a.semiMajor !== null && a.semiMinor !== null) {
+        return `${a.classification} • a=${fmt(a.semiMajor)}, b=${fmt(a.semiMinor)}`;
+      }
+      if (a.classification === 'parabola' && a.focalParameter !== null) {
+        return `parabola • p = ${fmt(a.focalParameter)}`;
+      }
+      return a.classification.replace(/_/g, ' ');
+    }
+    return def.inputMode === 'equation' ? (def.equation ?? 'Conic') : 'General Conic';
+  }
+  if (def.kind === 'conic_feature') {
+    if (ev && ev.kind === 'conic_feature') {
+      if (ev.shapeKind === 'point' && ev.x !== undefined && ev.y !== undefined) {
+        return `${def.role}: (${fmt(ev.x)}, ${fmt(ev.y)})`;
+      }
+      if (ev.shapeKind === 'line') {
+        return def.role.replace(/_/g, ' ');
+      }
+    }
+    return def.role.replace(/_/g, ' ');
+  }
   return '—';
 }
 

@@ -333,6 +333,27 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => ({
             ...(nf !== undefined ? { factorExpr: nf } : {}),
           };
         }
+      } else if (candidate.kind === 'general_conic') {
+        if (candidate.inputMode === 'coefficients' && candidate.coeffExprs) {
+          const nextCoeffs = { ...candidate.coeffExprs };
+          let changed = false;
+          for (const k of ['A', 'B', 'C', 'D', 'E', 'F'] as const) {
+            const remapped = renameSymbolInExpression(candidate.coeffExprs[k], oldName, trimmed);
+            if (remapped !== candidate.coeffExprs[k]) {
+              nextCoeffs[k] = remapped;
+              changed = true;
+            }
+          }
+          if (changed) updated = { ...candidate, coeffExprs: nextCoeffs };
+        } else if (candidate.inputMode === 'equation' && candidate.equation) {
+          const parts = candidate.equation.split('=');
+          const remapped = parts
+            .map((p) => renameSymbolInExpression(p.trim(), oldName, trimmed, new Set(['x', 'y'])))
+            .join(' = ');
+          if (remapped !== candidate.equation) {
+            updated = { ...candidate, equation: remapped };
+          }
+        }
       }
 
       if (updated) {

@@ -825,6 +825,19 @@ export class JSXGraphAdapter implements GeometryEngine {
       return `${def.kind}:${shape}:${vLen}`;
     }
     if (def.kind === 'measurement') return `${def.kind}:${def.metric}`;
+    if (def.kind === 'general_conic') {
+      const cls = ev && ev.kind === 'general_conic' && ev.analysis ? ev.analysis.classification : 'none';
+      const flags = `${def.showPrincipalAxes ? 1 : 0}${def.showCenter ? 1 : 0}${def.showVertices ? 1 : 0}${def.showFoci ? 1 : 0}${def.showDirectrices ? 1 : 0}${def.showAsymptotes ? 1 : 0}`;
+      const a = ev && ev.kind === 'general_conic' ? ev.analysis : undefined;
+      const hash = a
+        ? `${a.center?.[0].toFixed(2) ?? ''},${a.center?.[1].toFixed(2) ?? ''},${a.vertex?.[0].toFixed(2) ?? ''},${a.rotationAngleRad.toFixed(2)},${a.semiMajor?.toFixed(2) ?? ''},${a.semiMinor?.toFixed(2) ?? ''},${a.focalParameter?.toFixed(2) ?? ''}`
+        : '';
+      return `${def.kind}:${cls}:${flags}:${hash}`;
+    }
+    if (def.kind === 'conic_feature') {
+      const shape = ev && ev.kind === 'conic_feature' ? ev.shapeKind ?? 'none' : 'none';
+      return `${def.kind}:${shape}`;
+    }
     return def.kind;
   }
 
@@ -1367,7 +1380,97 @@ export class JSXGraphAdapter implements GeometryEngine {
       }
     }
 
-    // Phase 4: Function plots, parametric curves, and conics (discontinuity-aware NaN-separated polyline curve)
+    // Phase A1: Derived conic_feature (point or infinite line linked to parent general_conic)
+    if (def.kind === 'conic_feature') {
+      if (ev && ev.kind === 'conic_feature' && ev.shapeKind === 'line') {
+        const p1 = this.board.create(
+          'point',
+          [
+            () => {
+              const cur = this.latestEvals.get(def.id);
+              return cur && cur.kind === 'conic_feature' && cur.p1 ? cur.p1[0] : 0;
+            },
+            () => {
+              const cur = this.latestEvals.get(def.id);
+              return cur && cur.kind === 'conic_feature' && cur.p1 ? cur.p1[1] : 0;
+            },
+          ],
+          { visible: false, fixed: true, withLabel: false }
+        );
+        const p2 = this.board.create(
+          'point',
+          [
+            () => {
+              const cur = this.latestEvals.get(def.id);
+              return cur && cur.kind === 'conic_feature' && cur.p2 ? cur.p2[0] : 1;
+            },
+            () => {
+              const cur = this.latestEvals.get(def.id);
+              return cur && cur.kind === 'conic_feature' && cur.p2 ? cur.p2[1] : 0;
+            },
+          ],
+          { visible: false, fixed: true, withLabel: false }
+        );
+        auxiliaries.push(p1, p2);
+        const lin = this.board.create('line', [p1, p2], {
+          name: def.name,
+          visible,
+          fixed: true,
+          strokeColor: isSelected ? palette.selectedStroke : def.style.strokeColor,
+          strokeWidth: isSelected ? def.style.strokeWidth + 1.2 : def.style.strokeWidth,
+          dash: def.style.dash,
+          withLabel: def.style.labelVisible,
+          label: { color: palette.pointLabel, fontSize: def.style.fontSize },
+        });
+        this.registry.set(def.id, {
+          kind: def.kind,
+          primary: lin,
+          auxiliaries,
+          signature: this.objectSignature(def, ev),
+        });
+        this.runtimeToDoc.set(lin.id, def.id);
+        return;
+      }
+
+      const pt = this.board.create(
+        'point',
+        [
+          () => {
+            const cur = this.latestEvals.get(def.id);
+            return cur && cur.kind === 'conic_feature' && cur.x !== undefined ? cur.x : NaN;
+          },
+          () => {
+            const cur = this.latestEvals.get(def.id);
+            return cur && cur.kind === 'conic_feature' && cur.y !== undefined ? cur.y : NaN;
+          },
+        ],
+        {
+          name: def.name,
+          visible,
+          fixed: true,
+          size: isSelected ? def.style.pointSize + 1.5 : def.style.pointSize,
+          fillColor: def.style.fillColor,
+          strokeColor: isSelected ? palette.selectedStroke : def.style.strokeColor,
+          strokeWidth: isSelected ? def.style.strokeWidth + 1.2 : def.style.strokeWidth,
+          withLabel: def.style.labelVisible,
+          label: {
+            color: palette.pointLabel,
+            offset: [def.style.labelOffsetX, def.style.labelOffsetY],
+            fontSize: def.style.fontSize,
+          },
+        }
+      );
+      this.registry.set(def.id, {
+        kind: def.kind,
+        primary: pt,
+        auxiliaries,
+        signature: this.objectSignature(def, ev),
+      });
+      this.runtimeToDoc.set(pt.id, def.id);
+      return;
+    }
+
+    // Phase 4 & A1: Function plots, parametric curves, and conics (discontinuity-aware NaN-separated polyline curve)
     if (
       def.kind === 'function_plot' ||
       def.kind === 'parametric_curve' ||
@@ -1386,6 +1489,66 @@ export class JSXGraphAdapter implements GeometryEngine {
         withLabel: def.style.labelVisible,
         label: { color: palette.pointLabel, fontSize: def.style.fontSize },
       }) as unknown as JXG.GeometryElement;
+
+      // Phase A1: Optional analytic overlays & single-point rendering for general_conic
+      if (def.kind === 'general_conic' && visible && ev && ev.kind === 'general_conic' && ev.analysis) {
+        const a = ev.analysis;
+        const addOverlayPoint = (pt: Vec2, fill: string, labelText?: string, size = 3.5) => {
+          const el = this.board!.create('point', [pt[0], pt[1]], {
+            name: labelText ?? '',
+            visible: true,
+            fixed: true,
+            size,
+            fillColor: fill,
+            strokeColor: '#ffffff',
+            strokeWidth: 1.2,
+            withLabel: Boolean(labelText),
+            highlight: false,
+            label: { color: palette.pointLabel, fontSize: 11, offset: [6, 6] },
+          });
+          auxiliaries.push(el);
+        };
+        const addOverlayLine = (p1: Vec2, p2: Vec2, stroke: string, dash: number, width = 1.2) => {
+          const el = this.board!.create('line', [p1, p2], {
+            visible: true,
+            fixed: true,
+            strokeColor: stroke,
+            strokeWidth: width,
+            dash,
+            withLabel: false,
+            highlight: false,
+          });
+          auxiliaries.push(el);
+        };
+
+        if (a.classification === 'single_point' && a.center) {
+          addOverlayPoint(a.center, def.style.strokeColor, def.style.labelVisible ? def.name : undefined, 4.5);
+        }
+        if (def.showPrincipalAxes) {
+          for (const ax of a.principalAxes) {
+            addOverlayLine(ax.p1, ax.p2, '#64748b', 2, 1.1);
+          }
+        }
+        if (def.showDirectrices) {
+          for (const dir of a.directrices) {
+            addOverlayLine(dir.p1, dir.p2, '#d97706', 1, 1.2);
+          }
+        }
+        if (def.showAsymptotes) {
+          for (const asym of a.asymptotes) {
+            addOverlayLine(asym.p1, asym.p2, '#e11d48', 2, 1.3);
+          }
+        }
+        if (def.showCenter && (a.center || a.vertex)) {
+          addOverlayPoint(a.center ?? a.vertex!, '#0f172a', a.vertex ? 'V' : 'C', 3.5);
+        }
+        if (def.showVertices) {
+          a.vertices.forEach((v, idx) => addOverlayPoint(v, '#059669', `V${idx + 1}`, 3.2));
+        }
+        if (def.showFoci) {
+          a.foci.forEach((f, idx) => addOverlayPoint(f, '#e11d48', `F${idx + 1}`, 3.5));
+        }
+      }
 
       this.registry.set(def.id, {
         kind: def.kind,
@@ -1924,7 +2087,8 @@ export class JSXGraphAdapter implements GeometryEngine {
         (o) =>
           o.kind === 'function_plot' ||
           o.kind === 'conic_parabola' ||
-          o.kind === 'conic_hyperbola'
+          o.kind === 'conic_hyperbola' ||
+          o.kind === 'general_conic'
       );
       if (hasViewportCurves) {
         this.isUpdatingViewportCurves = true;
@@ -1941,7 +2105,8 @@ export class JSXGraphAdapter implements GeometryEngine {
             if (
               def.kind === 'function_plot' ||
               def.kind === 'conic_parabola' ||
-              def.kind === 'conic_hyperbola'
+              def.kind === 'conic_hyperbola' ||
+              def.kind === 'general_conic'
             ) {
               this.updateRuntimeEntry(
                 def,

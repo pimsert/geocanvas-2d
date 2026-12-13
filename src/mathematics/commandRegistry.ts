@@ -1,6 +1,7 @@
 import { getDependencyGraph, validateDocumentGraph } from '../geometry/dependencies/dependencyGraph';
 import { evaluateDocument } from '../geometry/evaluation/evaluator';
 import {
+  ConicFeatureRoleSchema,
   DEFAULT_CENTER_POINT_STYLE,
   DEFAULT_CIRCLE_STYLE,
   DEFAULT_CONIC_STYLE,
@@ -29,6 +30,11 @@ import {
 } from '../geometry/model/document';
 import { ALLOWED_MATH_FUNCTIONS, EXPR_LIMITS, MATH_CONSTANTS } from './ast';
 import { evaluateExpressionString, extractReferencedSymbols, parseExpression } from './expressionEngine';
+import {
+  collectConicEquationSymbols,
+  extractQuadraticFromEquation,
+  splitConicEquation,
+} from './quadraticPolynomial';
 
 export interface CommandSignatureInfo {
   name: string;
@@ -74,6 +80,8 @@ export const COMMAND_CATALOG: CommandSignatureInfo[] = [
   { name: 'Parabola', signatures: ['Parabola(F, l)'], descriptionTh: 'พาราโบลาจากโฟกัสและเส้นไดเรกตริกซ์', descriptionEn: 'Parabola from focus and directrix' },
   { name: 'Ellipse', signatures: ['Ellipse(F1, F2, a)', 'Ellipse(F1, F2, P)'], descriptionTh: 'วงรีจากโฟกัส 2 จุดและค่า a หรือจุดผ่าน', descriptionEn: 'Ellipse from two foci and semi-major a or point' },
   { name: 'Hyperbola', signatures: ['Hyperbola(F1, F2, a)', 'Hyperbola(F1, F2, P)'], descriptionTh: 'ไฮเพอร์โบลาจากโฟกัส 2 จุดและค่า a หรือจุดผ่าน', descriptionEn: 'Hyperbola from two foci and semi-major a or point' },
+  { name: 'Conic', signatures: ['Conic(A, B, C, D, E, F)', 'Conic(equation)'], descriptionTh: 'ภาคตัดกรวยทั่วไป Ax²+Bxy+Cy²+Dx+Ey+F=0', descriptionEn: 'General conic from coefficients A..F or quadratic equation' },
+  { name: 'ConicFeature', signatures: ['ConicFeature(conic, role)'], descriptionTh: 'สร้างจุด/เส้นคุณสมบัติจากภาคตัดกรวยทั่วไป (center, focus_0, asymptote_0, ...)', descriptionEn: 'Create linked point/line feature from a general conic' },
 ];
 
 export type CommandExecResult =
@@ -204,10 +212,31 @@ export function parseAndCompileCommand(
     return { ok: true, created: [fnObj], selectId: fnObj.id, message: `Created ${fnName}(${paramName})` };
   }
 
-  // 2. Check optional assignment: lhs = rhs
+  // 2. Check optional assignment: lhs = rhs (only at top-level outside parentheses and quotes)
   let assignedName: string | null = null;
   let rhs = input;
-  const eqIdx = input.indexOf('=');
+  let eqIdx = -1;
+  {
+    let depth = 0;
+    let inQuote: '"' | "'" | null = null;
+    for (let i = 0; i < input.length; i++) {
+      const ch = input[i]!;
+      if (inQuote) {
+        if (ch === inQuote) inQuote = null;
+        continue;
+      }
+      if (ch === '"' || ch === "'") {
+        inQuote = ch;
+      } else if (ch === '(') {
+        depth++;
+      } else if (ch === ')') {
+        depth = Math.max(0, depth - 1);
+      } else if (ch === '=' && depth === 0) {
+        eqIdx = i;
+        break;
+      }
+    }
+  }
   if (eqIdx !== -1) {
     const lhs = input.slice(0, eqIdx).trim();
     rhs = input.slice(eqIdx + 1).trim();
@@ -956,6 +985,143 @@ function compileNamedCommand(
         auxiliary: false,
         locked: true,
         style: { ...DEFAULT_CONIC_STYLE },
+      };
+      return { ok: true, created: [obj], selectId: obj.id, message: `Created ${name}` };
+    }
+
+    case 'Conic': {
+      const name = assignedName ?? generateNextNamedSeries('con', existingNames);
+      if (args.length === 6) {
+        const coeffExprs: string[] = [];
+        const parentSet = new Set<ObjectId>();
+        for (let i = 0; i < 6; i++) {
+          const expr = args[i]!.trim();
+          const deps = resolveExpressionDeps(expr, doc);
+          if (!deps.ok) return { ok: false, error: `Invalid coefficient ${'ABCDEF'[i]}: ${deps.error}` };
+          coeffExprs.push(expr);
+          for (const pid of deps.parentIds) parentSet.add(pid);
+        }
+        const obj: GeoObjectDefinition = {
+          id: generateObjectId('gcon'),
+          name,
+          kind: 'general_conic',
+          parents: Array.from(parentSet),
+          inputMode: 'coefficients',
+          coeffExprs: {
+            A: coeffExprs[0]!,
+            B: coeffExprs[1]!,
+            C: coeffExprs[2]!,
+            D: coeffExprs[3]!,
+            E: coeffExprs[4]!,
+            F: coeffExprs[5]!,
+          },
+          showPrincipalAxes: true,
+          showCenter: true,
+          showVertices: false,
+          showFoci: true,
+          showDirectrices: false,
+          showAsymptotes: true,
+          visible: true,
+          auxiliary: false,
+          locked: false,
+          style: { ...DEFAULT_CONIC_STYLE },
+        };
+        return { ok: true, created: [obj], selectId: obj.id, message: `Created ${name}` };
+      }
+      if (args.length === 1) {
+        let eq = args[0]!.trim();
+        if ((eq.startsWith('"') && eq.endsWith('"')) || (eq.startsWith("'") && eq.endsWith("'"))) {
+          eq = eq.slice(1, -1).trim();
+        }
+        const split = splitConicEquation(eq);
+        if (!split.ok) return { ok: false, error: split.message };
+        const syms = collectConicEquationSymbols(eq);
+
+        const parentIds: ObjectId[] = [];
+        const vars: Record<string, number> = {};
+        const evals = evaluateDocument(doc);
+        for (const sym of syms) {
+          const ref = findObjectByName(doc, sym);
+          if (!ref) return { ok: false, error: `Unknown symbol "${sym}" in conic equation` };
+          if (!isNumericKind(ref.kind)) {
+            return { ok: false, error: `Symbol "${sym}" is not a numeric variable` };
+          }
+          if (!parentIds.includes(ref.id)) parentIds.push(ref.id);
+          const ev = evals.get(ref.id);
+          if (ev && ev.status === 'defined' && 'value' in ev && ev.value !== undefined) {
+            vars[sym] = ev.value;
+          }
+        }
+        const dryRun = extractQuadraticFromEquation(eq, { variables: vars });
+        if (!dryRun.ok) {
+          return { ok: false, error: dryRun.message };
+        }
+        const obj: GeoObjectDefinition = {
+          id: generateObjectId('gcon'),
+          name,
+          kind: 'general_conic',
+          parents: parentIds,
+          inputMode: 'equation',
+          equation: eq,
+          showPrincipalAxes: true,
+          showCenter: true,
+          showVertices: false,
+          showFoci: true,
+          showDirectrices: false,
+          showAsymptotes: true,
+          visible: true,
+          auxiliary: false,
+          locked: false,
+          style: { ...DEFAULT_CONIC_STYLE },
+        };
+        return { ok: true, created: [obj], selectId: obj.id, message: `Created ${name}` };
+      }
+      return { ok: false, error: 'Conic expects 1 equation or 6 coefficients (A, B, C, D, E, F)' };
+    }
+
+    case 'ConicFeature': {
+      if (args.length !== 2) {
+        return { ok: false, error: 'ConicFeature(conic, role) expects 2 arguments' };
+      }
+      const conic = reqObj(args[0]!);
+      if (!conic || conic.kind !== 'general_conic') {
+        return { ok: false, error: 'First argument of ConicFeature must be a general_conic object' };
+      }
+      let rawRole = args[1]!.trim();
+      if ((rawRole.startsWith('"') && rawRole.endsWith('"')) || (rawRole.startsWith("'") && rawRole.endsWith("'"))) {
+        rawRole = rawRole.slice(1, -1).trim();
+      }
+      const parsedRole = ConicFeatureRoleSchema.safeParse(rawRole);
+      if (!parsedRole.success) {
+        return {
+          ok: false,
+          error: `Unsupported conic feature role "${rawRole}". Allowed: center, vertex_0, vertex_1, focus_0, focus_1, major_axis, minor_axis, directrix_0, directrix_1, asymptote_0, asymptote_1`,
+        };
+      }
+      const role = parsedRole.data;
+      const isLineRole =
+        role === 'major_axis' ||
+        role === 'minor_axis' ||
+        role === 'directrix_0' ||
+        role === 'directrix_1' ||
+        role === 'asymptote_0' ||
+        role === 'asymptote_1';
+      const name =
+        assignedName ??
+        (isLineRole
+          ? generateNextNamedSeries('cf', existingNames)
+          : generateNextPointName(existingNames));
+      const obj: GeoObjectDefinition = {
+        id: generateObjectId('cfeat'),
+        name,
+        kind: 'conic_feature',
+        parents: [conic.id],
+        conicId: conic.id,
+        role,
+        visible: true,
+        auxiliary: false,
+        locked: true,
+        style: isLineRole ? { ...DEFAULT_CONSTRUCTED_LINE_STYLE } : { ...DEFAULT_DERIVED_POINT_STYLE },
       };
       return { ok: true, created: [obj], selectId: obj.id, message: `Created ${name}` };
     }

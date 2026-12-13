@@ -11,6 +11,7 @@ import {
 } from '../geometry/model/document';
 import { parseExpression } from '../mathematics/expressionEngine';
 import { validateAnnotationContent } from '../mathematics/latexSafety';
+import { splitConicEquation } from '../mathematics/quadraticPolynomial';
 import { APP_VERSION } from '../version';
 
 export const THAIGEO_FORMAT_ID = 'thaigeo.project' as const;
@@ -110,6 +111,24 @@ export function validateDocumentExpressions(
       obj.semiMajorExpr
     ) {
       exprs.push({ field: 'semiMajorExpr', value: obj.semiMajorExpr });
+    } else if (obj.kind === 'general_conic') {
+      if (obj.inputMode === 'coefficients' && obj.coeffExprs) {
+        for (const key of ['A', 'B', 'C', 'D', 'E', 'F'] as const) {
+          exprs.push({ field: `coeffExprs.${key}`, value: obj.coeffExprs[key] });
+        }
+      } else if (obj.inputMode === 'equation' && obj.equation) {
+        const split = splitConicEquation(obj.equation);
+        if (!split.ok) {
+          return { ok: false, message: `Invalid conic equation in "${obj.name}": ${split.message}` };
+        }
+        exprs.push({ field: 'equation.lhs', value: split.lhs });
+        if (split.rhs) exprs.push({ field: 'equation.rhs', value: split.rhs });
+      } else {
+        return {
+          ok: false,
+          message: `General conic "${obj.name}" is missing its authoritative ${obj.inputMode} definition.`,
+        };
+      }
     } else if (obj.kind === 'text_annotation') {
       // Subphase 7A hardening: validate LaTeX allowlist & dynamic {{expr}} placeholders on untrusted import
       const latexCheck = validateAnnotationContent(obj.text, obj.contentType ?? 'plain');
@@ -261,11 +280,11 @@ export function parseAndValidateProjectFile(rawJson: string): ProjectImportResul
       };
     }
     const rawSchemaVer = typeof rawDoc.schemaVersion === 'number' ? rawDoc.schemaVersion : 0;
-    if (rawSchemaVer > 4) {
+    if (rawSchemaVer > 5) {
       return {
         ok: false,
         code: 'future_version',
-        message: `GeometryDocument schemaVersion ${rawSchemaVer} is newer than supported v4.`,
+        message: `GeometryDocument schemaVersion ${rawSchemaVer} is newer than supported v5.`,
       };
     }
 
@@ -328,18 +347,18 @@ export function parseAndValidateProjectFile(rawJson: string): ProjectImportResul
     return {
       ok: true,
       project: validated.data,
-      migratedFromSchema: rawSchemaVer !== 4 ? rawSchemaVer : undefined,
+      migratedFromSchema: rawSchemaVer !== 5 ? rawSchemaVer : undefined,
       wasRawDocument: false,
     };
   }
 
-  // Case 2: Historical raw GeometryDocument fixture (v1, v2, v3, or v4)
+  // Case 2: Historical raw GeometryDocument fixture (v1–v5)
   if ('schemaVersion' in rec && typeof rec.schemaVersion === 'number') {
-    if (rec.schemaVersion > 4) {
+    if (rec.schemaVersion > 5) {
       return {
         ok: false,
         code: 'future_version',
-        message: `GeometryDocument schemaVersion ${rec.schemaVersion} is newer than supported v4.`,
+        message: `GeometryDocument schemaVersion ${rec.schemaVersion} is newer than supported v5.`,
       };
     }
     let migratedDoc: GeometryDocument;
@@ -395,7 +414,7 @@ export function parseAndValidateProjectFile(rawJson: string): ProjectImportResul
     return {
       ok: true,
       project,
-      migratedFromSchema: rec.schemaVersion !== 4 ? rec.schemaVersion : undefined,
+      migratedFromSchema: rec.schemaVersion !== 5 ? rec.schemaVersion : undefined,
       wasRawDocument: true,
     };
   }

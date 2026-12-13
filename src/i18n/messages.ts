@@ -61,6 +61,7 @@ export interface Messages {
     parabola: string;
     ellipse: string;
     hyperbola: string;
+    general_conic: string;
     right_angle_marker: string;
     equal_length_marker: string;
     equal_angle_marker: string;
@@ -119,6 +120,7 @@ export interface Messages {
     parabola: string;
     ellipse: string;
     hyperbola: string;
+    general_conic: string;
     right_angle_marker: string;
     equal_length_marker: string;
     equal_angle_marker: string;
@@ -164,6 +166,8 @@ export interface Messages {
     conic_parabola: string;
     conic_ellipse: string;
     conic_hyperbola: string;
+    general_conic: string;
+    conic_feature: string;
     right_angle_marker: string;
     equal_length_marker: string;
     equal_angle_marker: string;
@@ -296,6 +300,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       parabola: 'พาราโบลา',
       ellipse: 'วงรี',
       hyperbola: 'ไฮเพอร์โบลา',
+      general_conic: 'ภาคตัดกรวยทั่วไป',
       right_angle_marker: 'สัญลักษณ์มุมฉาก',
       equal_length_marker: 'ขีดยาวเท่ากัน',
       equal_angle_marker: 'โค้งมุมเท่ากัน',
@@ -354,6 +359,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       parabola: 'เลือกจุดโฟกัสและเส้นไดเรกตริกซ์เพื่อสร้างพาราโบลา',
       ellipse: 'เลือกจุดโฟกัส 2 จุด แล้วเลือกจุดบนวงรี (หรือจุดที่ 3)',
       hyperbola: 'เลือกจุดโฟกัส 2 จุด แล้วเลือกจุดบนไฮเพอร์โบลา (หรือจุดที่ 3)',
+      general_conic: 'ป้อนสมการ Ax²+Bxy+Cy²+Dx+Ey+F=0 ด้านบนแล้วกด "สร้างภาคตัดกรวย"',
       right_angle_marker: 'เลือก 3 จุด (แขน 1 → จุดยอดมุมฉาก → แขน 2) เพื่อวางสัญลักษณ์มุมฉาก',
       equal_length_marker: 'คลิกส่วนของเส้นตรงหรือเส้นเพื่อวางขีดแสดงความยาวเท่ากัน',
       equal_angle_marker: 'เลือก 3 จุด (แขน 1 → จุดยอดมุม → แขน 2) เพื่อวางโค้งแสดงมุมเท่ากัน',
@@ -399,6 +405,8 @@ export const MESSAGES: Record<Locale, Messages> = {
       conic_parabola: 'พาราโบลา',
       conic_ellipse: 'วงรี',
       conic_hyperbola: 'ไฮเพอร์โบลา',
+      general_conic: 'ภาคตัดกรวยทั่วไป',
+      conic_feature: 'คุณสมบัติภาคตัดกรวย',
       right_angle_marker: 'สัญลักษณ์มุมฉาก',
       equal_length_marker: 'ขีดความยาวเท่ากัน',
       equal_angle_marker: 'โค้งมุมเท่ากัน',
@@ -529,6 +537,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       parabola: 'Parabola',
       ellipse: 'Ellipse',
       hyperbola: 'Hyperbola',
+      general_conic: 'General Conic',
       right_angle_marker: 'Right Angle',
       equal_length_marker: 'Tick Marks',
       equal_angle_marker: 'Angle Arcs',
@@ -587,6 +596,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       parabola: 'Select a focus point and a directrix line for the parabola',
       ellipse: 'Select 2 focus points and a point on the ellipse',
       hyperbola: 'Select 2 focus points and a point on the hyperbola',
+      general_conic: 'Enter Ax²+Bxy+Cy²+Dx+Ey+F=0 above and click Create Conic',
       right_angle_marker: 'Select 3 points (Arm 1 → Right-Angle Vertex → Arm 2) for a right-angle marker',
       equal_length_marker: 'Click a segment or line to attach equal-length tick marks',
       equal_angle_marker: 'Select 3 points (Arm 1 → Vertex → Arm 2) to attach equal-angle arcs',
@@ -632,6 +642,8 @@ export const MESSAGES: Record<Locale, Messages> = {
       conic_parabola: 'Parabola',
       conic_ellipse: 'Ellipse',
       conic_hyperbola: 'Hyperbola',
+      general_conic: 'General Conic',
+      conic_feature: 'Conic Feature',
       right_angle_marker: 'Right-Angle Marker',
       equal_length_marker: 'Equal-Length Marker',
       equal_angle_marker: 'Equal-Angle Marker',

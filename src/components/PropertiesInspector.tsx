@@ -13,6 +13,7 @@ import { MESSAGES } from '../i18n/messages';
 import { useDocumentStore } from '../stores/documentStore';
 import { useRuntimeStore } from '../stores/runtimeStore';
 import { useUIStore } from '../stores/uiStore';
+import { ConicAnalysisSection } from './ConicAnalysisSection';
 import { formatEvaluatedSummary } from './ObjectExplorer';
 
 export function PropertiesInspector() {
@@ -238,6 +239,15 @@ export function PropertiesInspector() {
                 : formatEvaluatedSummary(selectedObj, evaluation, liveCoords)}
             </div>
           </div>
+
+          {/* Type-specific parameters: General Conic Analysis (Phase A1) */}
+          {selectedObj.kind === 'general_conic' && (
+            <ConicAnalysisSection
+              key={`${selectedObj.id}:${selectedObj.inputMode}:${selectedObj.equation ?? ''}:${selectedObj.coeffExprs ? Object.values(selectedObj.coeffExprs).join(',') : ''}`}
+              conic={selectedObj}
+              evaluation={evaluation?.kind === 'general_conic' ? evaluation : undefined}
+            />
+          )}
 
           {/* Type-specific parameters: Fixed Radius */}
           {selectedObj.kind === 'circle_center_radius' && (
