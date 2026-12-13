@@ -84,4 +84,52 @@ test.describe('Phase 7 QA: Hybrid PDF Modes, Accessibility, Quick Help & Multi-V
       expect(boardBox!.height).toBeGreaterThan(200);
     }
   });
+
+  test('expands SVG canvas full-width and keeps origin centered when left and right sidebars are collapsed', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/');
+    await page.waitForTimeout(200);
+
+    // Collapse both left Object Explorer and right Properties Inspector
+    await page.getByTestId('btn-toggle-explorer').click();
+    await page.getByTestId('btn-toggle-inspector').click();
+    await page.waitForTimeout(250);
+
+    const dimsCollapsed = await page.evaluate(() => {
+      const main = document.querySelector('main');
+      const svg = document.querySelector('#thaigeo-board-canvas svg');
+      const mainRect = main?.getBoundingClientRect();
+      const svgRect = svg?.getBoundingClientRect();
+      return {
+        mainW: mainRect?.width ?? 0,
+        mainH: mainRect?.height ?? 0,
+        svgW: svgRect?.width ?? 0,
+        svgH: svgRect?.height ?? 0,
+      };
+    });
+
+    // Main should expand to full 1440px width and SVG must fill it completely (no white gap on right)
+    expect(dimsCollapsed.mainW).toBeGreaterThan(1400);
+    expect(Math.abs(dimsCollapsed.svgW - dimsCollapsed.mainW)).toBeLessThanOrEqual(4);
+    expect(Math.abs(dimsCollapsed.svgH - dimsCollapsed.mainH)).toBeLessThanOrEqual(4);
+    await expect(page.getByTestId('status-scale')).toContainText('1:1');
+
+    // Re-open both sidebars and verify SVG shrinks cleanly back to match <main>
+    await page.getByTestId('btn-toggle-explorer').click();
+    await page.getByTestId('btn-toggle-inspector').click();
+    await page.waitForTimeout(250);
+
+    const dimsRestored = await page.evaluate(() => {
+      const main = document.querySelector('main');
+      const svg = document.querySelector('#thaigeo-board-canvas svg');
+      return {
+        mainW: main?.getBoundingClientRect().width ?? 0,
+        svgW: svg?.getBoundingClientRect().width ?? 0,
+      };
+    });
+    expect(dimsRestored.mainW).toBeLessThan(1100);
+    expect(Math.abs(dimsRestored.svgW - dimsRestored.mainW)).toBeLessThanOrEqual(4);
+  });
 });

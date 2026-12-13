@@ -309,6 +309,12 @@ export class JSXGraphAdapter implements GeometryEngine {
     this.bindLifecycleListeners(container);
     this.syncDocument(initialDoc, null);
     this.emitViewportMetrics();
+    if (typeof requestAnimationFrame !== 'undefined') {
+      this.resizeRafId = requestAnimationFrame(() => {
+        this.resizeRafId = null;
+        this.resize();
+      });
+    }
   }
 
   dispose(): void {
@@ -596,12 +602,39 @@ export class JSXGraphAdapter implements GeometryEngine {
 
   resize(): void {
     if (!this.board || !this.container) return;
-    const w = this.container.clientWidth;
-    const h = this.container.clientHeight;
-    if (w > 0 && h > 0) {
-      this.board.resizeContainer(w, h, false, true);
-      this.emitViewportMetrics();
+    const host = this.container.parentElement ?? this.container;
+    const w = host.clientWidth;
+    const h = host.clientHeight;
+    if (w <= 0 || h <= 0) return;
+
+    // Prevent JSXGraph from locking stale inline pixel dimensions on the board div
+    this.container.style.width = '100%';
+    this.container.style.height = '100%';
+
+    // Preserve current world center (cx, cy) and uniform pixels-per-unit scale (X:Y = 1:1)
+    const prevBBox = this.board.getBoundingBox();
+    const prevXMin = prevBBox[0] ?? DEFAULT_BOUNDING_BOX[0];
+    const prevYMax = prevBBox[1] ?? DEFAULT_BOUNDING_BOX[1];
+    const prevXMax = prevBBox[2] ?? DEFAULT_BOUNDING_BOX[2];
+    const prevYMin = prevBBox[3] ?? DEFAULT_BOUNDING_BOX[3];
+    const cx = (prevXMin + prevXMax) / 2;
+    const cy = (prevYMin + prevYMax) / 2;
+    const prevScale =
+      Number.isFinite(this.board.unitY) && this.board.unitY > 1e-6
+        ? this.board.unitY
+        : h / Math.max(1e-6, prevYMax - prevYMin);
+
+    // dontset = true keeps container 100% fluid; dontSetBoundingBox = true lets us apply centered 1:1 bbox
+    this.board.resizeContainer(w, h, true, true);
+
+    if (Number.isFinite(prevScale) && prevScale > 1e-6) {
+      const halfW = w / (2 * prevScale);
+      const halfH = h / (2 * prevScale);
+      this.board.setBoundingBox([cx - halfW, cy + halfH, cx + halfW, cy - halfH], true);
     }
+
+    this.board.fullUpdate();
+    this.emitViewportMetrics();
   }
 
   screenToWorld(clientX: number, clientY: number): Vec2 | null {
@@ -1862,7 +1895,8 @@ export class JSXGraphAdapter implements GeometryEngine {
           this.resize();
         });
       });
-      this.resizeObserver.observe(container);
+      // Observe parent (<main>) so collapsing/expanding sidebars always triggers resize
+      this.resizeObserver.observe(container.parentElement ?? container);
     }
   }
 
