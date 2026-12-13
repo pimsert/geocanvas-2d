@@ -1,0 +1,212 @@
+import { create } from 'zustand';
+import type { Locale } from '../i18n/messages';
+import type { ObjectId, RegularPolygonOrientation } from '../geometry/model/document';
+
+export type ActiveTool =
+  | 'select'
+  | 'point'
+  | 'point_on_object'
+  | 'intersect'
+  | 'midpoint'
+  | 'projection'
+  | 'line'
+  | 'segment'
+  | 'ray'
+  | 'vector'
+  | 'perpendicular'
+  | 'parallel'
+  | 'perpendicular_bisector'
+  | 'angle_bisector_internal'
+  | 'angle_bisector_external'
+  | 'circle_center_point'
+  | 'circle_center_radius'
+  | 'circle_three_points'
+  | 'tangent'
+  | 'triangle'
+  | 'polygon'
+  | 'regular_polygon'
+  | 'centroid'
+  | 'circumcenter'
+  | 'incenter'
+  | 'orthocenter'
+  | 'circumcircle'
+  | 'incircle'
+  | 'distance'
+  | 'angle'
+  | 'area'
+  | 'slope'
+  | 'translate'
+  | 'reflect_line'
+  | 'reflect_point'
+  | 'rotate'
+  | 'dilate'
+  | 'slider'
+  | 'parabola'
+  | 'ellipse'
+  | 'hyperbola'
+  | 'right_angle_marker'
+  | 'equal_length_marker'
+  | 'equal_angle_marker'
+  | 'parallel_marker'
+  | 'text';
+
+export type ThemeMode = 'light' | 'dark';
+
+export interface UIStoreState {
+  activeTool: ActiveTool;
+  selectedId: ObjectId | null;
+  selectedIds: ObjectId[];
+  theme: ThemeMode;
+  locale: Locale;
+  explorerOpen: boolean;
+  inspectorOpen: boolean;
+
+  circleRadiusInput: number;
+  regularSidesInput: number;
+  regularOrientationInput: RegularPolygonOrientation;
+  textInput: string;
+  textContentTypeInput: 'plain' | 'latex' | 'mixed';
+  markerCountInput: 1 | 2 | 3;
+  rotateAngleInput: string;
+  dilateFactorInput: string;
+
+  protocolOpen: boolean;
+  exportDialogOpen: boolean;
+  helpOpen: boolean;
+  presentationMode: boolean;
+  hideAuxiliaryInPresentation: boolean;
+  playbackVisibleIds: ReadonlySet<ObjectId> | null;
+
+  toolStepHintOverride: string | null;
+  canFinishPolygon: boolean;
+  hasInProgressStep: boolean;
+  invalidFeedback: string | null;
+  pendingDeleteId: ObjectId | null;
+
+  setActiveTool: (tool: ActiveTool) => void;
+  setSelectedId: (id: ObjectId | null) => void;
+  toggleSelectedId: (id: ObjectId) => void;
+  setSelectedIds: (ids: ObjectId[]) => void;
+  clearSelection: () => void;
+  setTheme: (theme: ThemeMode) => void;
+  toggleTheme: () => void;
+  setLocale: (locale: Locale) => void;
+  toggleLocale: () => void;
+  setExplorerOpen: (open: boolean) => void;
+  toggleExplorer: () => void;
+  setInspectorOpen: (open: boolean) => void;
+  toggleInspector: () => void;
+
+  setCircleRadiusInput: (r: number) => void;
+  setRegularSidesInput: (n: number) => void;
+  setRegularOrientationInput: (o: RegularPolygonOrientation) => void;
+  setTextInput: (text: string) => void;
+  setTextContentTypeInput: (ct: 'plain' | 'latex' | 'mixed') => void;
+  setMarkerCountInput: (count: 1 | 2 | 3) => void;
+  setRotateAngleInput: (expr: string) => void;
+  setDilateFactorInput: (expr: string) => void;
+  setProtocolOpen: (open: boolean) => void;
+  setExportDialogOpen: (open: boolean) => void;
+  setHelpOpen: (open: boolean) => void;
+  setPresentationMode: (on: boolean) => void;
+  setHideAuxiliaryInPresentation: (hide: boolean) => void;
+  setPlaybackVisibleIds: (ids: ReadonlySet<ObjectId> | null) => void;
+
+  setToolStepState: (state: {
+    hint: string | null;
+    canFinishPolygon: boolean;
+    hasInProgressStep: boolean;
+  }) => void;
+  setInvalidFeedback: (msg: string | null) => void;
+  setPendingDeleteId: (id: ObjectId | null) => void;
+}
+
+const isNarrowInitial = () =>
+  typeof window !== 'undefined' && window.innerWidth < 1024;
+
+export const useUIStore = create<UIStoreState>((set) => ({
+  activeTool: 'select',
+  selectedId: null,
+  selectedIds: [],
+  theme: 'light',
+  locale: 'th',
+  explorerOpen: !isNarrowInitial(),
+  inspectorOpen: !isNarrowInitial(),
+
+  circleRadiusInput: 3,
+  regularSidesInput: 5,
+  regularOrientationInput: 'ccw',
+  textInput: 'ข้อความ',
+  textContentTypeInput: 'mixed',
+  markerCountInput: 1,
+  rotateAngleInput: '45°',
+  dilateFactorInput: '2',
+  protocolOpen: false,
+  exportDialogOpen: false,
+  helpOpen: false,
+  presentationMode: false,
+  hideAuxiliaryInPresentation: false,
+  playbackVisibleIds: null,
+
+  toolStepHintOverride: null,
+  canFinishPolygon: false,
+  hasInProgressStep: false,
+  invalidFeedback: null,
+  pendingDeleteId: null,
+
+  setActiveTool: (activeTool) =>
+    set({
+      activeTool,
+      toolStepHintOverride: null,
+      canFinishPolygon: false,
+      hasInProgressStep: false,
+      invalidFeedback: null,
+    }),
+  setSelectedId: (selectedId) =>
+    set({ selectedId, selectedIds: selectedId ? [selectedId] : [] }),
+  toggleSelectedId: (id) =>
+    set((s) => {
+      const exists = s.selectedIds.includes(id);
+      const next = exists ? s.selectedIds.filter((x) => x !== id) : [...s.selectedIds, id];
+      return {
+        selectedIds: next,
+        selectedId: next.length > 0 ? next[next.length - 1]! : null,
+      };
+    }),
+  setSelectedIds: (ids) => {
+    const unique = Array.from(new Set(ids));
+    set({
+      selectedIds: unique,
+      selectedId: unique.length > 0 ? unique[unique.length - 1]! : null,
+    });
+  },
+  clearSelection: () => set({ selectedId: null, selectedIds: [] }),
+  setTheme: (theme) => set({ theme }),
+  toggleTheme: () => set((s) => ({ theme: s.theme === 'light' ? 'dark' : 'light' })),
+  setLocale: (locale) => set({ locale }),
+  toggleLocale: () => set((s) => ({ locale: s.locale === 'th' ? 'en' : 'th' })),
+  setExplorerOpen: (explorerOpen) => set({ explorerOpen }),
+  toggleExplorer: () => set((s) => ({ explorerOpen: !s.explorerOpen })),
+  setInspectorOpen: (inspectorOpen) => set({ inspectorOpen }),
+  toggleInspector: () => set((s) => ({ inspectorOpen: !s.inspectorOpen })),
+
+  setCircleRadiusInput: (circleRadiusInput) => set({ circleRadiusInput }),
+  setRegularSidesInput: (regularSidesInput) => set({ regularSidesInput }),
+  setRegularOrientationInput: (regularOrientationInput) => set({ regularOrientationInput }),
+  setTextInput: (textInput) => set({ textInput }),
+  setTextContentTypeInput: (textContentTypeInput) => set({ textContentTypeInput }),
+  setMarkerCountInput: (markerCountInput) => set({ markerCountInput }),
+  setRotateAngleInput: (rotateAngleInput) => set({ rotateAngleInput }),
+  setDilateFactorInput: (dilateFactorInput) => set({ dilateFactorInput }),
+  setProtocolOpen: (protocolOpen) => set({ protocolOpen }),
+  setExportDialogOpen: (exportDialogOpen) => set({ exportDialogOpen }),
+  setHelpOpen: (helpOpen) => set({ helpOpen }),
+  setPresentationMode: (presentationMode) => set({ presentationMode }),
+  setHideAuxiliaryInPresentation: (hideAuxiliaryInPresentation) => set({ hideAuxiliaryInPresentation }),
+  setPlaybackVisibleIds: (playbackVisibleIds) => set({ playbackVisibleIds }),
+
+  setToolStepState: ({ hint, canFinishPolygon, hasInProgressStep }) =>
+    set({ toolStepHintOverride: hint, canFinishPolygon, hasInProgressStep }),
+  setInvalidFeedback: (invalidFeedback) => set({ invalidFeedback }),
+  setPendingDeleteId: (pendingDeleteId) => set({ pendingDeleteId }),
+}));

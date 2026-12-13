@@ -1,0 +1,62 @@
+# ROADMAP.md — ThaiGeo Studio Development Roadmap (Phases 0–8)
+
+This roadmap defines the 9-phase delivery plan for **ThaiGeo Studio v1.0**. Each phase is developed on its own branch, verified against explicit acceptance criteria, and requires approval before merging into `main`.
+
+---
+
+## Phase 0 — Research & Architecture (`phase-0-architecture`)
+- **Goal**: Establish engineering governance, architecture, geometry data model, dependency graph design, numerical tolerance strategy, license audit, and an isolated JSXGraph Proof of Concept.
+- **Deliverables**:
+  - `AGENTS.md`, `README.md`, `ROADMAP.md`
+  - `docs/ARCHITECTURE.md`, `docs/GEOMETRY_MODEL.md`, `docs/ENGINE_DECISIONS.md`, `docs/TEST_STRATEGY.md`, `docs/DEPLOYMENT.md`, `docs/LICENSE_AUDIT.md`, `docs/PHASE_STATUS.md`
+  - Isolated JSXGraph PoC (`poc/index.html`) with draggable triangle, dynamic circumcircle, and perpendicular line + live invariant readout.
+- **Acceptance Criteria**: All documents authored and consistent; PoC verified in real browser showing live dynamic updates when dragging vertices.
+
+## Phase 1 — Foundation & Deployment (`phase-1-foundation`)
+- **Goal**: Production-ready React + strict TypeScript + Vite + JSXGraph + Zustand + Tailwind CSS application shell, CI pipeline, and Vercel deployment compatibility.
+- **Key Features**: Responsive layout (top toolbar, left object explorer, center JSXGraph board, collapsible right properties inspector, bottom command bar), axes/grid toggle, pan/zoom/reset, light/dark themes, Thai/English i18n infrastructure, basic point creation & dragging integration test, proper JSXGraph mount/unmount lifecycle.
+- **Acceptance Criteria**: `build`, `typecheck`, `lint`, Vitest, and Playwright pass; zero uncaught browser errors; board survives resize & theme switch without duplicated instances; GitHub Actions CI green; Vercel preview ready.
+
+## Phase 2 — Core Geometry Tools (`phase-2-core-geometry`)
+- **Goal**: Complete Euclidean primitives and unified multi-step tool controller.
+- **Key Features**: Select/Move, Free Point, Point-on-Object, Line, Segment, Ray, Vector, Circle (center+point, center+radius, 3-point), Triangle, Polygon, Regular Polygon, Text/Labels, Delete/Hide/Show, selection highlighting, snapping, previews, Escape cancel, touch support, basic styling properties (color, stroke, fill opacity, name).
+- **Acceptance Criteria**: Stable IDs & serializable definitions; numerical assertions for core constructions; Playwright tests for interactive construction & dragging; degenerate cases handled safely.
+
+## Phase 3 — Dynamic Construction Engine (`phase-3-dynamic-construction`)
+- **Goal**: Full DAG dependency engine and classical Euclidean dynamic constructions.
+- **Key Features**: Intersections (line-line, line-circle, circle-circle with stable branch identity), Midpoint, Perpendicular Line, Parallel Line, Perpendicular Bisector, Angle Bisector, Circle Tangents, Point Projection, Centroid, Circumcenter, Incenter, Orthocenter, Circumcircle, Incircle.
+- **Acceptance Criteria**: Cycle prevention, topological update order, cascade deletion, automatic undefined/recovery on degeneracies; deterministic randomized mathematical tests (perpendicularity dot product, parallelism cross product, circumradius equality, inradius equality, Euler line collinearity & `GH = 2·OG`, Nine-Point Circle); Playwright dragging demos.
+
+## Phase 4 — Advanced Mathematical Tools (`phase-4-advanced-mathematics`)
+- **Goal**: Measurements, geometric transformations, parametric sliders, safe expression parser, and command bar.
+- **Key Features**: Distance, Angle (deg/rad), Perimeter/Area, Slope, Coordinates; Translation, Line/Point Reflection, Rotation, Dilation; Numeric Sliders; Safe allowlisted AST math parser (no `eval`); Function plotting `f(x)`, Parametric curves, Basic conics; Command input with autocomplete (`Point`, `Line`, `Midpoint`, `Circle`, `Intersect`, `PerpendicularLine`, `Rotate`, `f(x) = ...`).
+- **Acceptance Criteria**: Transformation invariant tests, discontinuity/singularity safety, slider propagation tests, security tests ensuring arbitrary JS cannot execute.
+
+## Phase 5 — Editor & Project Management (`phase-5-project-management`)
+- **Goal**: Full document lifecycle, transactional Undo/Redo, and local persistence.
+- **Key Features**: New/Open/Save/Save As, versioned `.thaigeo` JSON format with Zod validation & schema migration, IndexedDB autosave (Dexie), recent projects, crash recovery, transactional Undo/Redo (1 drag = 1 transaction), rename, group, lock, multi-select, duplicate with remapped dependencies, keyboard shortcuts, teaching templates.
+- **Acceptance Criteria**: Save/open round-trip preserves dynamic behavior; corrupted files safely rejected; reload recovery verified in Playwright.
+
+## Phase 6 — Academic Tools & Professional Export (`phase-6-academic-export`)
+- **Goal**: Publication-grade academic annotation, presentation tools, and multi-format export.
+- **Key Features**: KaTeX math labels, Thai/English annotations, right-angle/tick/angle/parallel markers, dashed construction lines, arrowheads, Construction Protocol & step-by-step playback, Presentation Mode, hide auxiliary objects, textbook presets.
+- **Exports**: SVG vector, High-res PNG, PDF (A4 presets), Clipboard copy, **TikZ/PGF** (with XeLaTeX Thai support).
+- **Acceptance Criteria**: Real exported files validated (SVG DOM, PNG dimensions, PDF dimensions, TikZ syntax/compilation check where TeX is available) across 6 canonical academic figures.
+
+## Phase 7 — Quality, Accessibility & Performance (`phase-7-quality-performance`)
+- **Goal**: Production hardening, stress testing, accessibility, and cross-browser QA.
+- **Key Features**: Benchmarks at 100 / 500 / 1,000 objects, memory leak & lifecycle audit, mobile/touch polish, WCAG keyboard accessibility, Thai localization audit, Dark mode audit, XSS & import security hardening, Chromium/Firefox/WebKit testing, property-based mathematical stress tests.
+- **Acceptance Criteria**: Critical & High defects resolved; real measured benchmarks documented; zero crashes on malformed inputs or deep dependency chains.
+
+## Phase 8 — Production Release v1.0 (`phase-8-production-release`)
+- **Goal**: Final audit, complete Thai & English documentation, release packaging, and production deployment.
+- **Deliverables**: Final README, Thai & English user manuals, command reference, math engine docs, license notices, `CHANGELOG.md`, release notes, example projects, PR to `main`, v1.0.0 tag & GitHub Release, verified Vercel production deployment.
+
+---
+
+## Post-v1.0 Future Vision
+- **v1.1**: Geometric locus & animation
+- **v1.2**: Geometry worksheet generator
+- **v1.3**: Student construction auto-grader
+- **v1.4**: Embeddable interactive widget
+- **v2.0+**: 3D Geometry, CAS, Automatic Geometry Theorem Proving, AI-assisted construction

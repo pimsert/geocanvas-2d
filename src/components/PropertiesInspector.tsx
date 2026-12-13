@@ -1,0 +1,677 @@
+import { Eye, EyeOff, Lock, Trash2, Unlock } from 'lucide-react';
+import {
+  COLOR_PALETTE,
+  MAX_REGULAR_SIDES,
+  MIN_REGULAR_SIDES,
+  isCircleKind,
+  isConicKind,
+  isLinearKind,
+  isPointKind,
+  isPolygonKind,
+} from '../geometry/model/document';
+import { MESSAGES } from '../i18n/messages';
+import { useDocumentStore } from '../stores/documentStore';
+import { useRuntimeStore } from '../stores/runtimeStore';
+import { useUIStore } from '../stores/uiStore';
+import { formatEvaluatedSummary } from './ObjectExplorer';
+
+export function PropertiesInspector() {
+  const locale = useUIStore((s) => s.locale);
+  const selectedId = useUIStore((s) => s.selectedId);
+  const selectedIds = useUIStore((s) => s.selectedIds);
+  const setSelectedId = useUIStore((s) => s.setSelectedId);
+  const clearSelection = useUIStore((s) => s.clearSelection);
+  const setPendingDeleteId = useUIStore((s) => s.setPendingDeleteId);
+
+  const allObjects = useDocumentStore((s) => s.document.objects);
+  const selectedObj = selectedId ? allObjects[selectedId] ?? null : null;
+  const renameObject = useDocumentStore((s) => s.renameObject);
+  const setObjectVisibility = useDocumentStore((s) => s.setObjectVisibility);
+  const setObjectLocked = useDocumentStore((s) => s.setObjectLocked);
+  const updatePointStyle = useDocumentStore((s) => s.updatePointStyle);
+  const batchUpdateStyle = useDocumentStore((s) => s.batchUpdateStyle);
+  const batchSetVisibility = useDocumentStore((s) => s.batchSetVisibility);
+  const cloneSubgraph = useDocumentStore((s) => s.cloneSubgraph);
+  const deleteMultipleObjects = useDocumentStore((s) => s.deleteMultipleObjects);
+  const updateObject = useDocumentStore((s) => s.updateObject);
+  const getCascadeDeleteIds = useDocumentStore((s) => s.getCascadeDeleteIds);
+  const deleteObject = useDocumentStore((s) => s.deleteObject);
+
+  const liveCoords = useRuntimeStore((s) =>
+    selectedId ? s.transientCoords[selectedId] : undefined
+  );
+  const evaluation = useRuntimeStore((s) =>
+    selectedId ? s.evaluations[selectedId] : undefined
+  );
+
+  const t = MESSAGES[locale];
+
+  const commitRename = (rawValue: string, inputEl?: HTMLInputElement) => {
+    if (!selectedObj) return;
+    const trimmed = rawValue.trim();
+    if (trimmed && trimmed !== selectedObj.name) {
+      renameObject(selectedObj.id, trimmed);
+    } else if (inputEl) {
+      inputEl.value = selectedObj.name;
+    }
+  };
+
+  const handleRequestDelete = () => {
+    if (!selectedObj) return;
+    const affected = getCascadeDeleteIds(selectedObj.id);
+    if (affected.length > 1) {
+      setPendingDeleteId(selectedObj.id);
+    } else {
+      const id = selectedObj.id;
+      setSelectedId(null);
+      deleteObject(id);
+    }
+  };
+
+  const isPt = selectedObj ? isPointKind(selectedObj.kind) : false;
+  const isLin = selectedObj
+    ? isLinearKind(selectedObj.kind) ||
+      selectedObj.kind === 'function_plot' ||
+      selectedObj.kind === 'parametric_curve' ||
+      isConicKind(selectedObj.kind)
+    : false;
+  const isCir = selectedObj ? isCircleKind(selectedObj.kind) : false;
+  const isPoly = selectedObj ? isPolygonKind(selectedObj.kind) : false;
+  const isTxt = selectedObj?.kind === 'text_annotation';
+
+  return (
+    <aside
+      aria-label={t.inspector.title}
+      data-testid="properties-inspector"
+      className="w-64 lg:w-72 h-full bg-white dark:bg-slate-900 border-l border-slate-200 dark:border-slate-800 flex flex-col shrink-0"
+    >
+      <div className="px-3.5 py-2.5 border-b border-slate-200 dark:border-slate-800">
+        <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+          {t.inspector.title}
+        </h2>
+      </div>
+
+      {selectedIds.length > 1 ? (
+        <div data-testid="inspector-multi-selection" className="flex-1 overflow-y-auto p-3.5 space-y-4">
+          <div className="text-xs font-bold text-indigo-600 dark:text-indigo-400">
+            {selectedIds.length} {locale === 'th' ? 'วัตถุที่เลือกพร้อมกัน' : 'objects selected'}
+          </div>
+          <div>
+            <span className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1.5">
+              {t.inspector.color}
+            </span>
+            <div className="flex items-center gap-2 flex-wrap">
+              {COLOR_PALETTE.map((hex) => (
+                <button
+                  key={hex}
+                  type="button"
+                  data-testid={`multi-color-${hex}`}
+                  onClick={() => batchUpdateStyle(selectedIds, { strokeColor: hex, fillColor: hex })}
+                  className="w-6 h-6 rounded-full border-2 border-white dark:border-slate-800 hover:scale-110 transition cursor-pointer"
+                  style={{ backgroundColor: hex }}
+                />
+              ))}
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              data-testid="multi-show-all"
+              onClick={() => batchSetVisibility(selectedIds, true)}
+              className="flex-1 py-1.5 rounded-lg text-xs font-medium border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 cursor-pointer"
+            >
+              {t.inspector.visible}
+            </button>
+            <button
+              type="button"
+              data-testid="multi-hide-all"
+              onClick={() => batchSetVisibility(selectedIds, false)}
+              className="flex-1 py-1.5 rounded-lg text-xs font-medium border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 cursor-pointer"
+            >
+              {t.inspector.hidden}
+            </button>
+          </div>
+          <div className="flex items-center gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
+            <button
+              type="button"
+              data-testid="multi-clone-btn"
+              onClick={() => {
+                const cloned = cloneSubgraph(selectedIds);
+                if (cloned.length > 0) useUIStore.getState().setSelectedIds(cloned);
+              }}
+              className="flex-1 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 text-white cursor-pointer"
+            >
+              {locale === 'th' ? 'โคลนทั้งหมด' : 'Clone All'}
+            </button>
+            <button
+              type="button"
+              data-testid="multi-delete-btn"
+              onClick={() => {
+                deleteMultipleObjects(selectedIds);
+                clearSelection();
+              }}
+              className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-rose-600 text-white cursor-pointer"
+            >
+              {t.inspector.delete}
+            </button>
+          </div>
+        </div>
+      ) : !selectedObj ? (
+        <div className="flex-1 flex items-center justify-center p-5 text-center text-xs text-slate-400 dark:text-slate-500 leading-relaxed">
+          {t.inspector.empty}
+        </div>
+      ) : (
+        <div className="flex-1 overflow-y-auto p-3.5 space-y-3.5">
+          {/* Stable ID */}
+          <div>
+            <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
+              {t.inspector.objectId}
+            </label>
+            <div
+              data-testid="inspector-stable-id"
+              className="text-[11px] font-mono-math text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-800/70 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 truncate"
+            >
+              {selectedObj.id}
+            </div>
+          </div>
+
+          {/* Label Name */}
+          <div>
+            <label
+              htmlFor="inspector-name-input"
+              className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1"
+            >
+              {t.inspector.name}
+            </label>
+            <input
+              key={`${selectedObj.id}:${selectedObj.name}`}
+              id="inspector-name-input"
+              data-testid="inspector-name-input"
+              type="text"
+              defaultValue={selectedObj.name}
+              maxLength={48}
+              onBlur={(e) => commitRename(e.currentTarget.value, e.currentTarget)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  commitRename(e.currentTarget.value, e.currentTarget);
+                }
+              }}
+              className="w-full px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            />
+          </div>
+
+          {/* Parent Objects (Clickable Dependency Navigation) */}
+          {selectedObj.parents.length > 0 && (
+            <div>
+              <span className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
+                {t.inspector.parents}
+              </span>
+              <div className="flex flex-wrap gap-1" data-testid="inspector-parents">
+                {selectedObj.parents.map((pid) => {
+                  const parentObj = allObjects[pid];
+                  return (
+                    <button
+                      key={pid}
+                      type="button"
+                      onClick={() => setSelectedId(pid)}
+                      className="px-2 py-0.5 rounded-md text-[11px] font-medium bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 hover:bg-indigo-100 cursor-pointer"
+                    >
+                      {parentObj?.name ?? pid}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Live Coordinates / Mathematical Value */}
+          <div>
+            <span className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
+              {isPt ? t.inspector.coordinates : t.inspector.measurement}
+            </span>
+            <div
+              data-testid="inspector-coords"
+              className="text-xs font-mono-math px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200"
+            >
+              {isPt && (liveCoords || (evaluation && 'x' in evaluation && evaluation.x !== undefined))
+                ? `(${(liveCoords ? liveCoords[0] : (evaluation as { x: number }).x).toFixed(3)}, ${(liveCoords ? liveCoords[1] : (evaluation as { y: number }).y).toFixed(3)})`
+                : formatEvaluatedSummary(selectedObj, evaluation, liveCoords)}
+            </div>
+          </div>
+
+          {/* Type-specific parameters: Fixed Radius */}
+          {selectedObj.kind === 'circle_center_radius' && (
+            <div>
+              <label
+                htmlFor="inspector-radius-input"
+                className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1"
+              >
+                {t.inspector.radius}
+              </label>
+              <input
+                id="inspector-radius-input"
+                data-testid="inspector-radius-input"
+                type="number"
+                min={0.1}
+                max={10000}
+                step={0.5}
+                value={selectedObj.radius}
+                onChange={(e) => {
+                  const val = Number(e.target.value);
+                  if (Number.isFinite(val) && val > 0) {
+                    updateObject(selectedObj.id, (obj) =>
+                      obj.kind === 'circle_center_radius' ? { ...obj, radius: val } : obj
+                    );
+                  }
+                }}
+                className="w-full px-2.5 py-1.5 text-xs font-mono-math rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+              />
+            </div>
+          )}
+
+          {/* Type-specific parameters: Regular Polygon sides & orientation */}
+          {selectedObj.kind === 'regular_polygon' && (
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label
+                  htmlFor="inspector-sides-input"
+                  className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1"
+                >
+                  {t.inspector.sides}
+                </label>
+                <input
+                  id="inspector-sides-input"
+                  data-testid="inspector-sides-input"
+                  type="number"
+                  min={MIN_REGULAR_SIDES}
+                  max={MAX_REGULAR_SIDES}
+                  value={selectedObj.sides}
+                  onChange={(e) => {
+                    const n = Math.round(Number(e.target.value));
+                    if (n >= MIN_REGULAR_SIDES && n <= MAX_REGULAR_SIDES) {
+                      updateObject(selectedObj.id, (obj) =>
+                        obj.kind === 'regular_polygon' ? { ...obj, sides: n } : obj
+                      );
+                    }
+                  }}
+                  className="w-full px-2 py-1 text-xs font-mono-math rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+                />
+              </div>
+              <div>
+                <span className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
+                  {t.inspector.orientation}
+                </span>
+                <button
+                  type="button"
+                  data-testid="inspector-orient-toggle"
+                  onClick={() =>
+                    updateObject(selectedObj.id, (obj) =>
+                      obj.kind === 'regular_polygon'
+                        ? { ...obj, orientation: obj.orientation === 'ccw' ? 'cw' : 'ccw' }
+                        : obj
+                    )
+                  }
+                  className="w-full px-2 py-1 text-xs font-medium rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 cursor-pointer"
+                >
+                  {selectedObj.orientation.toUpperCase()}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Type-specific parameters: Numeric Slider */}
+          {selectedObj.kind === 'numeric_slider' && (
+            <div className="space-y-2">
+              <div className="grid grid-cols-3 gap-1.5">
+                <div>
+                  <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">Min</label>
+                  <input
+                    type="number"
+                    data-testid="inspector-slider-min"
+                    value={selectedObj.min}
+                    onChange={(e) => {
+                      const v = Number(e.target.value);
+                      if (Number.isFinite(v) && v < selectedObj.max) {
+                        updateObject(selectedObj.id, (o) =>
+                          o.kind === 'numeric_slider'
+                            ? { ...o, min: v, value: Math.max(v, o.value) }
+                            : o
+                        );
+                      }
+                    }}
+                    className="w-full px-1.5 py-1 text-xs font-mono-math rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">Max</label>
+                  <input
+                    type="number"
+                    data-testid="inspector-slider-max"
+                    value={selectedObj.max}
+                    onChange={(e) => {
+                      const v = Number(e.target.value);
+                      if (Number.isFinite(v) && v > selectedObj.min) {
+                        updateObject(selectedObj.id, (o) =>
+                          o.kind === 'numeric_slider'
+                            ? { ...o, max: v, value: Math.min(v, o.value) }
+                            : o
+                        );
+                      }
+                    }}
+                    className="w-full px-1.5 py-1 text-xs font-mono-math rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">Step</label>
+                  <input
+                    type="number"
+                    step={0.1}
+                    min={0.001}
+                    data-testid="inspector-slider-step"
+                    value={selectedObj.step}
+                    onChange={(e) => {
+                      const v = Number(e.target.value);
+                      if (Number.isFinite(v) && v > 0) {
+                        updateObject(selectedObj.id, (o) =>
+                          o.kind === 'numeric_slider' ? { ...o, step: v } : o
+                        );
+                      }
+                    }}
+                    className="w-full px-1.5 py-1 text-xs font-mono-math rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">
+                  Animation Mode
+                </label>
+                <select
+                  data-testid="inspector-slider-mode"
+                  value={selectedObj.animationMode}
+                  onChange={(e) => {
+                    const mode = e.target.value as 'oscillate' | 'repeat';
+                    updateObject(selectedObj.id, (o) =>
+                      o.kind === 'numeric_slider' ? { ...o, animationMode: mode } : o
+                    );
+                  }}
+                  className="w-full px-2 py-1 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+                >
+                  <option value="oscillate">Oscillate</option>
+                  <option value="repeat">Repeat</option>
+                </select>
+              </div>
+            </div>
+          )}
+
+          {/* Type-specific parameters: Expression or Function */}
+          {(selectedObj.kind === 'numeric_expression' || selectedObj.kind === 'function_plot') && (
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
+                Expression
+              </label>
+              <input
+                key={`${selectedObj.id}:${selectedObj.expression}`}
+                type="text"
+                data-testid="inspector-expr-input"
+                defaultValue={selectedObj.expression}
+                onBlur={(e) => {
+                  const next = e.currentTarget.value.trim();
+                  if (next && next !== selectedObj.expression) {
+                    updateObject(selectedObj.id, (o) =>
+                      o.kind === 'numeric_expression' || o.kind === 'function_plot'
+                        ? { ...o, expression: next }
+                        : o
+                    );
+                  }
+                }}
+                className="w-full px-2.5 py-1.5 text-xs font-mono-math rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+              />
+            </div>
+          )}
+
+          {/* Type-specific parameters: Text Annotation */}
+          {isTxt && (
+            <div>
+              <label
+                htmlFor="inspector-text-input"
+                className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1"
+              >
+                {t.inspector.textContent}
+              </label>
+              <textarea
+                key={`${selectedObj.id}:${selectedObj.text}`}
+                id="inspector-text-input"
+                data-testid="inspector-text-input"
+                rows={2}
+                maxLength={500}
+                defaultValue={selectedObj.text}
+                onBlur={(e) => {
+                  const next = e.currentTarget.value.trim();
+                  if (next && next !== selectedObj.text) {
+                    updateObject(selectedObj.id, (obj) =>
+                      obj.kind === 'text_annotation' ? { ...obj, text: next } : obj
+                    );
+                  }
+                }}
+                className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+              />
+            </div>
+          )}
+
+          {/* Primary Color Swatches */}
+          <div>
+            <span className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1.5">
+              {t.inspector.color}
+            </span>
+            <div className="flex items-center gap-2 flex-wrap">
+              {COLOR_PALETTE.map((hex) => {
+                const currentHex = isPt ? selectedObj.style.fillColor : selectedObj.style.strokeColor;
+                const active = currentHex === hex;
+                return (
+                  <button
+                    key={hex}
+                    type="button"
+                    aria-label={`Color ${hex}`}
+                    data-testid={`inspector-color-${hex}`}
+                    onClick={() =>
+                      updatePointStyle(
+                        selectedObj.id,
+                        isPt
+                          ? { fillColor: hex }
+                          : isCir || isPoly
+                            ? { strokeColor: hex, fillColor: hex }
+                            : { strokeColor: hex }
+                      )
+                    }
+                    className={`w-6 h-6 rounded-full border-2 transition cursor-pointer ${
+                      active
+                        ? 'border-slate-900 dark:border-white scale-110'
+                        : 'border-white dark:border-slate-800'
+                    }`}
+                    style={{ backgroundColor: hex }}
+                  />
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Point Size (Points only) */}
+          {isPt && (
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <label
+                  htmlFor="inspector-size-range"
+                  className="text-[11px] font-semibold text-slate-500 dark:text-slate-400"
+                >
+                  {t.inspector.size}
+                </label>
+                <span className="text-[11px] font-mono-math text-slate-500 dark:text-slate-400">
+                  {selectedObj.style.pointSize.toFixed(1)}
+                </span>
+              </div>
+              <input
+                id="inspector-size-range"
+                data-testid="inspector-size-range"
+                type="range"
+                min={2.5}
+                max={9}
+                step={0.5}
+                value={selectedObj.style.pointSize}
+                onChange={(e) =>
+                  updatePointStyle(selectedObj.id, { pointSize: Number(e.target.value) })
+                }
+                className="w-full accent-indigo-600 cursor-pointer"
+              />
+            </div>
+          )}
+
+          {/* Stroke Width & Line Style (Linear, Circle, Polygon) */}
+          {(isLin || isCir || isPoly) && (
+            <>
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label
+                    htmlFor="inspector-stroke-range"
+                    className="text-[11px] font-semibold text-slate-500 dark:text-slate-400"
+                  >
+                    {t.inspector.strokeWidth}
+                  </label>
+                  <span className="text-[11px] font-mono-math text-slate-500 dark:text-slate-400">
+                    {selectedObj.style.strokeWidth.toFixed(1)}
+                  </span>
+                </div>
+                <input
+                  id="inspector-stroke-range"
+                  data-testid="inspector-stroke-range"
+                  type="range"
+                  min={1}
+                  max={6}
+                  step={0.5}
+                  value={selectedObj.style.strokeWidth}
+                  onChange={(e) =>
+                    updatePointStyle(selectedObj.id, { strokeWidth: Number(e.target.value) })
+                  }
+                  className="w-full accent-indigo-600 cursor-pointer"
+                />
+              </div>
+
+              <div>
+                <span className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
+                  {t.inspector.lineStyle}
+                </span>
+                <div className="grid grid-cols-2 gap-1">
+                  {([0, 1, 2, 3] as const).map((d) => {
+                    const labels = [
+                      t.inspector.solid,
+                      t.inspector.dotted,
+                      t.inspector.dashed,
+                      t.inspector.dashDot,
+                    ];
+                    return (
+                      <button
+                        key={d}
+                        type="button"
+                        data-testid={`inspector-dash-${d}`}
+                        onClick={() => updatePointStyle(selectedObj.id, { dash: d })}
+                        className={`px-2 py-1 text-[11px] rounded border cursor-pointer ${
+                          selectedObj.style.dash === d
+                            ? 'bg-indigo-600 text-white border-indigo-600'
+                            : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700'
+                        }`}
+                      >
+                        {labels[d]}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </>
+          )}
+
+          {/* Fill Opacity (Circle, Polygon) */}
+          {(isCir || isPoly) && (
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <label
+                  htmlFor="inspector-opacity-range"
+                  className="text-[11px] font-semibold text-slate-500 dark:text-slate-400"
+                >
+                  {t.inspector.fillOpacity}
+                </label>
+                <span className="text-[11px] font-mono-math text-slate-500 dark:text-slate-400">
+                  {Math.round(selectedObj.style.fillOpacity * 100)}%
+                </span>
+              </div>
+              <input
+                id="inspector-opacity-range"
+                data-testid="inspector-opacity-range"
+                type="range"
+                min={0}
+                max={0.8}
+                step={0.05}
+                value={selectedObj.style.fillOpacity}
+                onChange={(e) =>
+                  updatePointStyle(selectedObj.id, { fillOpacity: Number(e.target.value) })
+                }
+                className="w-full accent-indigo-600 cursor-pointer"
+              />
+            </div>
+          )}
+
+          {/* Label visibility & Lock toggles */}
+          <div className="flex items-center justify-between gap-2 pt-1">
+            {!isTxt && (
+              <label className="inline-flex items-center gap-1.5 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  data-testid="inspector-label-visible"
+                  checked={selectedObj.style.labelVisible}
+                  onChange={(e) =>
+                    updatePointStyle(selectedObj.id, { labelVisible: e.target.checked })
+                  }
+                  className="accent-indigo-600"
+                />
+                <span>{t.inspector.labelVisible}</span>
+              </label>
+            )}
+
+            {isPt && (
+              <button
+                type="button"
+                data-testid="inspector-lock-toggle"
+                onClick={() => setObjectLocked(selectedObj.id, !selectedObj.locked)}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 cursor-pointer"
+              >
+                {selectedObj.locked ? <Lock className="w-3 h-3" /> : <Unlock className="w-3 h-3" />}
+                <span>{t.inspector.locked}</span>
+              </button>
+            )}
+          </div>
+
+          {/* Visibility & Delete */}
+          <div className="pt-2 border-t border-slate-200 dark:border-slate-800 flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setObjectVisibility(selectedObj.id, !selectedObj.visible)}
+              data-testid="inspector-toggle-vis"
+              className="flex-1 inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer"
+            >
+              {selectedObj.visible ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+              <span>{selectedObj.visible ? t.inspector.visible : t.inspector.hidden}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleRequestDelete}
+              data-testid="inspector-delete"
+              className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium border border-rose-200 dark:border-rose-900 bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400 hover:bg-rose-100 dark:hover:bg-rose-950 cursor-pointer"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>{t.inspector.delete}</span>
+            </button>
+          </div>
+        </div>
+      )}
+    </aside>
+  );
+}

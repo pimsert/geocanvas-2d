@@ -1,0 +1,966 @@
+import { getDependencyGraph, validateDocumentGraph } from '../geometry/dependencies/dependencyGraph';
+import { evaluateDocument } from '../geometry/evaluation/evaluator';
+import {
+  DEFAULT_CENTER_POINT_STYLE,
+  DEFAULT_CIRCLE_STYLE,
+  DEFAULT_CONIC_STYLE,
+  DEFAULT_CONSTRUCTED_LINE_STYLE,
+  DEFAULT_DERIVED_POINT_STYLE,
+  DEFAULT_FUNCTION_STYLE,
+  DEFAULT_LINE_STYLE,
+  DEFAULT_POINT_STYLE,
+  DEFAULT_POLYGON_STYLE,
+  DEFAULT_RAY_STYLE,
+  DEFAULT_SEGMENT_STYLE,
+  DEFAULT_VECTOR_STYLE,
+  MAX_REGULAR_SIDES,
+  MIN_REGULAR_SIDES,
+  generateNextNamedSeries,
+  generateNextPointName,
+  generateObjectId,
+  isCircleKind,
+  isLinearKind,
+  isNumericKind,
+  isPointKind,
+  isPolygonKind,
+  type GeoObjectDefinition,
+  type GeometryDocument,
+  type ObjectId,
+} from '../geometry/model/document';
+import { ALLOWED_MATH_FUNCTIONS, EXPR_LIMITS, MATH_CONSTANTS } from './ast';
+import { evaluateExpressionString, extractReferencedSymbols, parseExpression } from './expressionEngine';
+
+export interface CommandSignatureInfo {
+  name: string;
+  signatures: string[];
+  descriptionTh: string;
+  descriptionEn: string;
+}
+
+export const COMMAND_CATALOG: CommandSignatureInfo[] = [
+  { name: 'Point', signatures: ['Point(x, y)'], descriptionTh: 'สร้างจุดจากพิกัดหรือนิพจน์', descriptionEn: 'Create point from coordinates or expressions' },
+  { name: 'Line', signatures: ['Line(A, B)'], descriptionTh: 'สร้างเส้นตรงผ่าน 2 จุด', descriptionEn: 'Line through two points' },
+  { name: 'Segment', signatures: ['Segment(A, B)'], descriptionTh: 'สร้างส่วนของเส้นตรง', descriptionEn: 'Segment between two points' },
+  { name: 'Ray', signatures: ['Ray(A, B)'], descriptionTh: 'สร้างรังสีจาก A ผ่าน B', descriptionEn: 'Ray from A through B' },
+  { name: 'Vector', signatures: ['Vector(A, B)'], descriptionTh: 'สร้างเวกเตอร์จาก A ไป B', descriptionEn: 'Vector from A to B' },
+  { name: 'Circle', signatures: ['Circle(O, P)', 'Circle(O, r)', 'Circle(A, B, C)'], descriptionTh: 'สร้างวงกลม', descriptionEn: 'Create circle' },
+  { name: 'Polygon', signatures: ['Polygon(A, B, C, ...)'], descriptionTh: 'สร้างรูปหลายเหลี่ยม', descriptionEn: 'Create polygon' },
+  { name: 'RegularPolygon', signatures: ['RegularPolygon(A, B, n)'], descriptionTh: 'สร้างรูปหลายเหลี่ยมด้านเท่า', descriptionEn: 'Create regular n-gon' },
+  { name: 'Intersect', signatures: ['Intersect(obj1, obj2)'], descriptionTh: 'สร้างจุดตัด', descriptionEn: 'Intersect two objects' },
+  { name: 'Midpoint', signatures: ['Midpoint(A, B)', 'Midpoint(seg)'], descriptionTh: 'สร้างจุดกึ่งกลาง', descriptionEn: 'Midpoint of 2 points or segment' },
+  { name: 'PerpendicularLine', signatures: ['PerpendicularLine(P, l)'], descriptionTh: 'สร้างเส้นตั้งฉากผ่าน P', descriptionEn: 'Perpendicular line through P' },
+  { name: 'ParallelLine', signatures: ['ParallelLine(P, l)'], descriptionTh: 'สร้างเส้นขนานผ่าน P', descriptionEn: 'Parallel line through P' },
+  { name: 'PerpendicularBisector', signatures: ['PerpendicularBisector(A, B)', 'PerpendicularBisector(seg)'], descriptionTh: 'สร้างเส้นแบ่งครึ่งตั้งฉาก', descriptionEn: 'Perpendicular bisector' },
+  { name: 'AngleBisector', signatures: ['AngleBisector(A, B, C)'], descriptionTh: 'สร้างเส้นแบ่งครึ่งมุม', descriptionEn: 'Angle bisector' },
+  { name: 'Tangent', signatures: ['Tangent(P, c)'], descriptionTh: 'สร้างเส้นสัมผัสวงกลม', descriptionEn: 'Tangents from P to circle c' },
+  { name: 'Centroid', signatures: ['Centroid(A, B, C)', 'Centroid(tri)'], descriptionTh: 'จุดเซนทรอยด์ (G)', descriptionEn: 'Triangle centroid' },
+  { name: 'Circumcenter', signatures: ['Circumcenter(A, B, C)', 'Circumcenter(tri)'], descriptionTh: 'จุดศูนย์กลางวงกลมล้อมรอบ (O)', descriptionEn: 'Triangle circumcenter' },
+  { name: 'Incenter', signatures: ['Incenter(A, B, C)', 'Incenter(tri)'], descriptionTh: 'จุดศูนย์กลางวงกลมแนบใน (I)', descriptionEn: 'Triangle incenter' },
+  { name: 'Orthocenter', signatures: ['Orthocenter(A, B, C)', 'Orthocenter(tri)'], descriptionTh: 'จุดตัดส่วนสูง (H)', descriptionEn: 'Triangle orthocenter' },
+  { name: 'Incircle', signatures: ['Incircle(A, B, C)', 'Incircle(tri)'], descriptionTh: 'วงกลมแนบในสามเหลี่ยม', descriptionEn: 'Triangle incircle' },
+  { name: 'Circumcircle', signatures: ['Circumcircle(A, B, C)', 'Circumcircle(tri)'], descriptionTh: 'วงกลมล้อมรอบสามเหลี่ยม', descriptionEn: 'Triangle circumcircle' },
+  { name: 'Distance', signatures: ['Distance(A, B)', 'Distance(P, l)'], descriptionTh: 'วัดระยะทาง', descriptionEn: 'Distance between points or point-to-line' },
+  { name: 'Length', signatures: ['Length(seg)', 'Length(v)'], descriptionTh: 'วัดความยาวส่วนของเส้นตรงหรือเวกเตอร์', descriptionEn: 'Length of segment or vector' },
+  { name: 'Angle', signatures: ['Angle(A, B, C)', 'Angle(l1, l2)'], descriptionTh: 'วัดขนาดมุม', descriptionEn: 'Angle of 3 points or 2 lines' },
+  { name: 'Area', signatures: ['Area(poly)', 'Area(circle)'], descriptionTh: 'วัดพื้นที่รูปหลายเหลี่ยมหรือวงกลม', descriptionEn: 'Area of polygon or circle' },
+  { name: 'Perimeter', signatures: ['Perimeter(poly)', 'Perimeter(circle)'], descriptionTh: 'วัดเส้นรอบรูปหรือเส้นรอบวง', descriptionEn: 'Perimeter or circumference' },
+  { name: 'Slope', signatures: ['Slope(l)'], descriptionTh: 'วัดความชันของเส้นตรง', descriptionEn: 'Slope of line' },
+  { name: 'Translate', signatures: ['Translate(obj, v)'], descriptionTh: 'เลื่อนขนานด้วยเวกเตอร์', descriptionEn: 'Translate object by vector' },
+  { name: 'Reflect', signatures: ['Reflect(obj, line)', 'Reflect(obj, P)'], descriptionTh: 'สะท้อนข้ามเส้นตรงหรือผ่านจุด', descriptionEn: 'Reflect across line or through point' },
+  { name: 'Rotate', signatures: ['Rotate(obj, angle, O)'], descriptionTh: 'หมุนรอบจุด O ด้วยมุม', descriptionEn: 'Rotate object about center O' },
+  { name: 'Dilate', signatures: ['Dilate(obj, k, O)'], descriptionTh: 'ย่อขยายรอบจุด O ด้วยอัตราส่วน k', descriptionEn: 'Dilate object about center O by factor k' },
+  { name: 'Slider', signatures: ['Slider(min, max, step)', 'Slider(min, max, step, val)'], descriptionTh: 'สร้างตัวแปร Slider', descriptionEn: 'Create numeric slider' },
+  { name: 'Curve', signatures: ['Curve(x(t), y(t), t, tMin, tMax)'], descriptionTh: 'สร้างเส้นโค้งพาราเมตริก', descriptionEn: 'Parametric curve' },
+  { name: 'Parabola', signatures: ['Parabola(F, l)'], descriptionTh: 'พาราโบลาจากโฟกัสและเส้นไดเรกตริกซ์', descriptionEn: 'Parabola from focus and directrix' },
+  { name: 'Ellipse', signatures: ['Ellipse(F1, F2, a)', 'Ellipse(F1, F2, P)'], descriptionTh: 'วงรีจากโฟกัส 2 จุดและค่า a หรือจุดผ่าน', descriptionEn: 'Ellipse from two foci and semi-major a or point' },
+  { name: 'Hyperbola', signatures: ['Hyperbola(F1, F2, a)', 'Hyperbola(F1, F2, P)'], descriptionTh: 'ไฮเพอร์โบลาจากโฟกัส 2 จุดและค่า a หรือจุดผ่าน', descriptionEn: 'Hyperbola from two foci and semi-major a or point' },
+];
+
+export type CommandExecResult =
+  | { ok: true; created?: GeoObjectDefinition[]; updated?: GeoObjectDefinition; selectId?: ObjectId; message: string }
+  | { ok: false; error: string };
+
+const VALID_IDENT_REGEX = /^[A-Za-z_\u0E00-\u0E7F\u0370-\u03FF][A-Za-z0-9_\u0E00-\u0E7F\u0370-\u03FF]*$/;
+
+function splitTopLevelArgs(argStr: string): string[] | null {
+  const args: string[] = [];
+  let depth = 0;
+  let current = '';
+  for (let i = 0; i < argStr.length; i++) {
+    const ch = argStr[i]!;
+    if (ch === '(') depth++;
+    else if (ch === ')') {
+      depth--;
+      if (depth < 0) return null;
+    } else if (ch === ',' && depth === 0) {
+      args.push(current.trim());
+      current = '';
+      continue;
+    }
+    current += ch;
+  }
+  if (depth !== 0) return null;
+  if (current.trim().length > 0) args.push(current.trim());
+  return args;
+}
+
+function findObjectByName(doc: GeometryDocument, name: string): GeoObjectDefinition | undefined {
+  return Object.values(doc.objects).find((o) => o.name === name);
+}
+
+function resolveExpressionDeps(
+  expr: string,
+  doc: GeometryDocument,
+  localParams: ReadonlySet<string> = new Set()
+): { ok: true; parentIds: ObjectId[] } | { ok: false; error: string } {
+  const parsed = parseExpression(expr);
+  if (!parsed.ok) return { ok: false, error: parsed.message };
+  const symbols = extractReferencedSymbols(parsed.ast, localParams);
+  const parentIds: ObjectId[] = [];
+  for (const sym of symbols) {
+    const obj = findObjectByName(doc, sym);
+    if (!obj) return { ok: false, error: `Unknown symbol "${sym}"` };
+    if (!isNumericKind(obj.kind) && obj.kind !== 'function_plot') {
+      return { ok: false, error: `Symbol "${sym}" is not a numeric variable or function` };
+    }
+    if (!parentIds.includes(obj.id)) parentIds.push(obj.id);
+  }
+  return { ok: true, parentIds };
+}
+
+function evaluateStaticNumber(expr: string, doc: GeometryDocument): number | null {
+  const evals = evaluateDocument(doc);
+  const vars: Record<string, number> = {};
+  for (const [id, ev] of evals.entries()) {
+    const def = doc.objects[id];
+    if (def && ev.status === 'defined' && 'value' in ev && ev.value !== undefined) {
+      vars[def.name] = ev.value;
+    }
+  }
+  const r = evaluateExpressionString(expr, { variables: vars });
+  return r.ok ? r.value : null;
+}
+
+/**
+ * Compiles and validates a mathematical command string against the current GeometryDocument.
+ * Does NOT mutate `doc`; returns validated `created` or `updated` definitions ready for atomic commit.
+ */
+export function parseAndCompileCommand(
+  rawInput: string,
+  doc: GeometryDocument
+): CommandExecResult {
+  const input = rawInput.trim();
+  if (!input) return { ok: false, error: 'Empty command' };
+  if (input.length > EXPR_LIMITS.MAX_INPUT_LENGTH) {
+    return { ok: false, error: `Command exceeds max length (${EXPR_LIMITS.MAX_INPUT_LENGTH})` };
+  }
+
+  const existingNames = Object.values(doc.objects).map((o) => o.name);
+
+  // 1. Function definition: f(x) = expr
+  const fnMatch = /^([A-Za-z_\u0E00-\u0E7F\u0370-\u03FF][A-Za-z0-9_\u0E00-\u0E7F\u0370-\u03FF]*)\(\s*([A-Za-z])\s*\)\s*=\s*(.+)$/.exec(
+    input
+  );
+  if (fnMatch) {
+    const fnName = fnMatch[1]!;
+    const paramName = fnMatch[2]!;
+    const rhs = fnMatch[3]!.trim();
+
+    if (ALLOWED_MATH_FUNCTIONS.has(fnName) || fnName in MATH_CONSTANTS) {
+      return { ok: false, error: `Cannot redefine reserved math symbol "${fnName}"` };
+    }
+    const deps = resolveExpressionDeps(rhs, doc, new Set([paramName]));
+    if (!deps.ok) return deps;
+
+    const existing = findObjectByName(doc, fnName);
+    if (existing) {
+      if (existing.kind !== 'function_plot') {
+        return { ok: false, error: `Name "${fnName}" is already used by a ${existing.kind}` };
+      }
+      if (getDependencyGraph(doc).wouldCreateCycle(existing.id, deps.parentIds)) {
+        return { ok: false, error: `Circular dependency detected redefining "${fnName}"` };
+      }
+      const updated: GeoObjectDefinition = {
+        ...existing,
+        parents: deps.parentIds,
+        paramName,
+        expression: rhs,
+      };
+      return { ok: true, updated, selectId: existing.id, message: `Updated ${fnName}(${paramName})` };
+    }
+
+    const fnObj: GeoObjectDefinition = {
+      id: generateObjectId('fn'),
+      name: fnName,
+      kind: 'function_plot',
+      parents: deps.parentIds,
+      paramName,
+      expression: rhs,
+      visible: true,
+      auxiliary: false,
+      locked: false,
+      style: { ...DEFAULT_FUNCTION_STYLE },
+    };
+    return { ok: true, created: [fnObj], selectId: fnObj.id, message: `Created ${fnName}(${paramName})` };
+  }
+
+  // 2. Check optional assignment: lhs = rhs
+  let assignedName: string | null = null;
+  let rhs = input;
+  const eqIdx = input.indexOf('=');
+  if (eqIdx !== -1) {
+    const lhs = input.slice(0, eqIdx).trim();
+    rhs = input.slice(eqIdx + 1).trim();
+    if (!VALID_IDENT_REGEX.test(lhs)) {
+      return { ok: false, error: `Invalid identifier "${lhs}"` };
+    }
+    if (ALLOWED_MATH_FUNCTIONS.has(lhs) || lhs in MATH_CONSTANTS) {
+      return { ok: false, error: `Cannot assign to reserved symbol "${lhs}"` };
+    }
+    assignedName = lhs;
+  }
+
+  // 3. Check Command Call: CommandName(arg1, arg2, ...)
+  const cmdMatch = /^([A-Za-z][A-Za-z0-9]*)\(([\s\S]*)\)$/.exec(rhs);
+  const matchedCmdName = cmdMatch
+    ? COMMAND_CATALOG.find((c) => c.name.toLowerCase() === cmdMatch[1]!.toLowerCase())?.name
+    : undefined;
+
+  if (cmdMatch && matchedCmdName) {
+    const args = splitTopLevelArgs(cmdMatch[2]!);
+    if (!args) return { ok: false, error: `Mismatched parentheses in ${matchedCmdName}` };
+    const result = compileNamedCommand(matchedCmdName, args, assignedName, doc, existingNames);
+    if (result.ok && result.created) {
+      // Verify no name collision on new creation & graph validity
+      if (assignedName && findObjectByName(doc, assignedName)) {
+        return {
+          ok: false,
+          error: `Object "${assignedName}" already exists; choose a different name or edit it in Inspector`,
+        };
+      }
+      const candidate: GeometryDocument = {
+        ...doc,
+        objects: { ...doc.objects },
+        constructionOrder: [...doc.constructionOrder],
+      };
+      for (const item of result.created) {
+        candidate.objects[item.id] = item;
+        candidate.constructionOrder.push(item.id);
+      }
+      const graphCheck = validateDocumentGraph(candidate);
+      if (!graphCheck.valid) {
+        return { ok: false, error: graphCheck.errors[0]?.detail ?? 'Invalid dependency graph' };
+      }
+    }
+    return result;
+  }
+
+  // 4. Otherwise treat as numeric expression: `r = d / 2` or `2 + 3`
+  const deps = resolveExpressionDeps(rhs, doc);
+  if (!deps.ok) return deps;
+
+  if (assignedName) {
+    const existing = findObjectByName(doc, assignedName);
+    if (existing) {
+      if (existing.kind === 'numeric_expression') {
+        if (getDependencyGraph(doc).wouldCreateCycle(existing.id, deps.parentIds)) {
+          return { ok: false, error: `Circular dependency detected redefining "${assignedName}"` };
+        }
+        const updated: GeoObjectDefinition = {
+          ...existing,
+          parents: deps.parentIds,
+          expression: rhs,
+        };
+        return { ok: true, updated, selectId: existing.id, message: `Updated ${assignedName}` };
+      }
+      if (existing.kind === 'numeric_slider' && deps.parentIds.length === 0) {
+        const val = evaluateStaticNumber(rhs, doc);
+        if (val === null) return { ok: false, error: `Cannot evaluate "${rhs}"` };
+        const clamped = Math.max(existing.min, Math.min(existing.max, val));
+        return {
+          ok: true,
+          updated: { ...existing, value: clamped },
+          selectId: existing.id,
+          message: `Updated slider ${assignedName} = ${clamped}`,
+        };
+      }
+      return {
+        ok: false,
+        error: `Cannot redefine "${assignedName}" (${existing.kind}) as numeric expression`,
+      };
+    }
+
+    // Check self-reference before creation (`a = a + 1` fails in resolveExpressionDeps above as unknown symbol)
+    const numObj: GeoObjectDefinition = {
+      id: generateObjectId('num'),
+      name: assignedName,
+      kind: 'numeric_expression',
+      parents: deps.parentIds,
+      expression: rhs,
+      visible: true,
+      auxiliary: false,
+      locked: false,
+      style: { ...DEFAULT_POINT_STYLE },
+    };
+    return { ok: true, created: [numObj], selectId: numObj.id, message: `Created ${assignedName} = ${rhs}` };
+  }
+
+  const autoName = generateNextNamedSeries('n', existingNames);
+  const numObj: GeoObjectDefinition = {
+    id: generateObjectId('num'),
+    name: autoName,
+    kind: 'numeric_expression',
+    parents: deps.parentIds,
+    expression: rhs,
+    visible: true,
+    auxiliary: false,
+    locked: false,
+    style: { ...DEFAULT_POINT_STYLE },
+  };
+  return { ok: true, created: [numObj], selectId: numObj.id, message: `Created ${autoName} = ${rhs}` };
+}
+
+function compileNamedCommand(
+  cmd: string,
+  args: string[],
+  assignedName: string | null,
+  doc: GeometryDocument,
+  existingNames: string[]
+): CommandExecResult {
+  const reqObj = (arg: string) => findObjectByName(doc, arg);
+  const reqPoint = (arg: string) => {
+    const o = reqObj(arg);
+    return o && (isPointKind(o.kind) || o.kind === 'transformed_object') ? o : null;
+  };
+  const reqLinear = (arg: string) => {
+    const o = reqObj(arg);
+    return o && (isLinearKind(o.kind) || o.kind === 'transformed_object') ? o : null;
+  };
+  const reqCircle = (arg: string) => {
+    const o = reqObj(arg);
+    return o && (isCircleKind(o.kind) || o.kind === 'transformed_object') ? o : null;
+  };
+
+  switch (cmd) {
+    case 'Point': {
+      if (args.length !== 2) return { ok: false, error: 'Point expects 2 arguments: Point(x, y)' };
+      const dx = resolveExpressionDeps(args[0]!, doc);
+      const dy = resolveExpressionDeps(args[1]!, doc);
+      if (!dx.ok) return dx;
+      if (!dy.ok) return dy;
+      const parents = Array.from(new Set([...dx.parentIds, ...dy.parentIds]));
+      const name = assignedName ?? generateNextPointName(existingNames);
+
+      if (parents.length === 0) {
+        const xv = evaluateStaticNumber(args[0]!, doc);
+        const yv = evaluateStaticNumber(args[1]!, doc);
+        if (xv === null || yv === null) return { ok: false, error: 'Invalid point coordinates' };
+        const obj: GeoObjectDefinition = {
+          id: generateObjectId('pt'),
+          name,
+          kind: 'free_point',
+          parents: [],
+          x: xv,
+          y: yv,
+          visible: true,
+          auxiliary: false,
+          locked: false,
+          style: { ...DEFAULT_POINT_STYLE },
+        };
+        return { ok: true, created: [obj], selectId: obj.id, message: `Created ${name}` };
+      }
+
+      const obj: GeoObjectDefinition = {
+        id: generateObjectId('pt'),
+        name,
+        kind: 'point_expression',
+        parents,
+        xExpr: args[0]!,
+        yExpr: args[1]!,
+        visible: true,
+        auxiliary: false,
+        locked: true,
+        style: { ...DEFAULT_DERIVED_POINT_STYLE },
+      };
+      return { ok: true, created: [obj], selectId: obj.id, message: `Created dynamic point ${name}` };
+    }
+
+    case 'Slider': {
+      if (args.length < 3 || args.length > 4) {
+        return { ok: false, error: 'Slider expects 3–4 arguments: Slider(min, max, step [, value])' };
+      }
+      const min = evaluateStaticNumber(args[0]!, doc);
+      const max = evaluateStaticNumber(args[1]!, doc);
+      const step = evaluateStaticNumber(args[2]!, doc);
+      const initVal = args[3] !== undefined ? evaluateStaticNumber(args[3]!, doc) : null;
+      if (min === null || max === null || step === null || max <= min || step <= 0) {
+        return { ok: false, error: 'Invalid slider range or step (require min < max and step > 0)' };
+      }
+      const value = initVal !== null ? Math.max(min, Math.min(max, initVal)) : (min + max) / 2;
+      const name = assignedName ?? generateNextNamedSeries('a', existingNames);
+      const obj: GeoObjectDefinition = {
+        id: generateObjectId('sld'),
+        name,
+        kind: 'numeric_slider',
+        parents: [],
+        value,
+        min,
+        max,
+        step,
+        animate: false,
+        speed: 1,
+        animationMode: 'oscillate',
+        visible: true,
+        auxiliary: false,
+        locked: false,
+        style: { ...DEFAULT_POINT_STYLE },
+      };
+      return { ok: true, created: [obj], selectId: obj.id, message: `Created slider ${name}` };
+    }
+
+    case 'Line':
+    case 'Segment':
+    case 'Ray':
+    case 'Vector': {
+      if (args.length !== 2) return { ok: false, error: `${cmd} expects 2 point arguments` };
+      const p1 = reqPoint(args[0]!);
+      const p2 = reqPoint(args[1]!);
+      if (!p1 || !p2 || p1.id === p2.id) return { ok: false, error: `${cmd} requires two distinct points` };
+      const name = assignedName ?? generateNextNamedSeries(cmd[0]!.toLowerCase(), existingNames);
+      const obj: GeoObjectDefinition =
+        cmd === 'Line'
+          ? { id: generateObjectId('ln'), name, kind: 'line_two_points', parents: [p1.id, p2.id], p1: p1.id, p2: p2.id, visible: true, auxiliary: false, locked: false, style: { ...DEFAULT_LINE_STYLE } }
+          : cmd === 'Segment'
+            ? { id: generateObjectId('seg'), name, kind: 'segment_two_points', parents: [p1.id, p2.id], p1: p1.id, p2: p2.id, visible: true, auxiliary: false, locked: false, style: { ...DEFAULT_SEGMENT_STYLE } }
+            : cmd === 'Ray'
+              ? { id: generateObjectId('ray'), name, kind: 'ray_two_points', parents: [p1.id, p2.id], origin: p1.id, through: p2.id, visible: true, auxiliary: false, locked: false, style: { ...DEFAULT_RAY_STYLE } }
+              : { id: generateObjectId('vec'), name, kind: 'vector_two_points', parents: [p1.id, p2.id], from: p1.id, to: p2.id, visible: true, auxiliary: false, locked: false, style: { ...DEFAULT_VECTOR_STYLE } };
+      return { ok: true, created: [obj], selectId: obj.id, message: `Created ${name}` };
+    }
+
+    case 'Circle': {
+      const name = assignedName ?? generateNextNamedSeries('c', existingNames);
+      if (args.length === 3) {
+        const p1 = reqPoint(args[0]!);
+        const p2 = reqPoint(args[1]!);
+        const p3 = reqPoint(args[2]!);
+        if (!p1 || !p2 || !p3) return { ok: false, error: 'Circle(A, B, C) requires 3 points' };
+        const obj: GeoObjectDefinition = {
+          id: generateObjectId('cir'),
+          name,
+          kind: 'circle_three_points',
+          parents: [p1.id, p2.id, p3.id],
+          p1: p1.id,
+          p2: p2.id,
+          p3: p3.id,
+          visible: true,
+          auxiliary: false,
+          locked: false,
+          style: { ...DEFAULT_CIRCLE_STYLE },
+        };
+        return { ok: true, created: [obj], selectId: obj.id, message: `Created ${name}` };
+      }
+      if (args.length !== 2) return { ok: false, error: 'Circle expects 2 or 3 arguments' };
+      const center = reqPoint(args[0]!);
+      if (!center) return { ok: false, error: 'First argument of Circle must be a point' };
+      const through = reqPoint(args[1]!);
+      if (through) {
+        const obj: GeoObjectDefinition = {
+          id: generateObjectId('cir'),
+          name,
+          kind: 'circle_center_point',
+          parents: [center.id, through.id],
+          center: center.id,
+          through: through.id,
+          visible: true,
+          auxiliary: false,
+          locked: false,
+          style: { ...DEFAULT_CIRCLE_STYLE },
+        };
+        return { ok: true, created: [obj], selectId: obj.id, message: `Created ${name}` };
+      }
+      const rDeps = resolveExpressionDeps(args[1]!, doc);
+      if (!rDeps.ok) return rDeps;
+      const staticR = evaluateStaticNumber(args[1]!, doc);
+      if (rDeps.parentIds.length === 0 && (staticR === null || staticR <= 0)) {
+        return { ok: false, error: 'Circle radius must be positive' };
+      }
+      const obj: GeoObjectDefinition = {
+        id: generateObjectId('cir'),
+        name,
+        kind: 'circle_center_radius',
+        parents: Array.from(new Set([center.id, ...rDeps.parentIds])),
+        center: center.id,
+        radius: staticR !== null && staticR > 0 ? staticR : 1,
+        ...(rDeps.parentIds.length > 0 ? { radiusExpr: args[1]! } : {}),
+        visible: true,
+        auxiliary: false,
+        locked: false,
+        style: { ...DEFAULT_CIRCLE_STYLE },
+      };
+      return { ok: true, created: [obj], selectId: obj.id, message: `Created ${name}` };
+    }
+
+    case 'Polygon': {
+      if (args.length < 3) return { ok: false, error: 'Polygon requires at least 3 points' };
+      const pts = args.map((a) => reqPoint(a));
+      if (pts.some((p) => !p)) return { ok: false, error: 'All Polygon arguments must be existing points' };
+      const ids = pts.map((p) => p!.id);
+      const name = assignedName ?? generateNextNamedSeries('poly', existingNames);
+      const obj: GeoObjectDefinition =
+        ids.length === 3
+          ? { id: generateObjectId('tri'), name, kind: 'triangle', parents: ids as [string, string, string], vertices: ids as [string, string, string], visible: true, auxiliary: false, locked: false, style: { ...DEFAULT_POLYGON_STYLE } }
+          : { id: generateObjectId('poly'), name, kind: 'polygon', parents: ids, vertices: ids, visible: true, auxiliary: false, locked: false, style: { ...DEFAULT_POLYGON_STYLE } };
+      return { ok: true, created: [obj], selectId: obj.id, message: `Created ${name}` };
+    }
+
+    case 'RegularPolygon': {
+      if (args.length !== 3) return { ok: false, error: 'RegularPolygon(A, B, n) expects 3 arguments' };
+      const p1 = reqPoint(args[0]!);
+      const p2 = reqPoint(args[1]!);
+      const n = evaluateStaticNumber(args[2]!, doc);
+      if (!p1 || !p2 || n === null || !Number.isInteger(n) || n < MIN_REGULAR_SIDES || n > MAX_REGULAR_SIDES) {
+        return { ok: false, error: `RegularPolygon requires 2 points and integer sides (${MIN_REGULAR_SIDES}–${MAX_REGULAR_SIDES})` };
+      }
+      const name = assignedName ?? generateNextNamedSeries(`reg${n}_`, existingNames);
+      const obj: GeoObjectDefinition = {
+        id: generateObjectId('rpoly'),
+        name,
+        kind: 'regular_polygon',
+        parents: [p1.id, p2.id],
+        p1: p1.id,
+        p2: p2.id,
+        sides: n,
+        orientation: 'ccw',
+        visible: true,
+        auxiliary: false,
+        locked: false,
+        style: { ...DEFAULT_POLYGON_STYLE },
+      };
+      return { ok: true, created: [obj], selectId: obj.id, message: `Created ${name}` };
+    }
+
+    case 'Intersect': {
+      if (args.length !== 2) return { ok: false, error: 'Intersect(obj1, obj2) expects 2 arguments' };
+      const o1 = reqObj(args[0]!);
+      const o2 = reqObj(args[1]!);
+      if (!o1 || !o2 || (!isLinearKind(o1.kind) && !isCircleKind(o1.kind)) || (!isLinearKind(o2.kind) && !isCircleKind(o2.kind))) {
+        return { ok: false, error: 'Intersect requires two lines or circles' };
+      }
+      const bothLin = isLinearKind(o1.kind) && isLinearKind(o2.kind);
+      const created: GeoObjectDefinition[] = [];
+      const extra: string[] = [];
+      for (let b = 0; b < (bothLin ? 1 : 2); b++) {
+        const name =
+          b === 0 && assignedName
+            ? assignedName
+            : generateNextPointName([...existingNames, ...extra]);
+        extra.push(name);
+        created.push({
+          id: generateObjectId('ix'),
+          name,
+          kind: 'intersection_point',
+          parents: [o1.id, o2.id],
+          obj1: o1.id,
+          obj2: o2.id,
+          branchIndex: b as 0 | 1,
+          visible: true,
+          auxiliary: false,
+          locked: true,
+          style: { ...DEFAULT_DERIVED_POINT_STYLE },
+        });
+      }
+      return { ok: true, created, selectId: created[0]!.id, message: `Created intersection` };
+    }
+
+    case 'Midpoint': {
+      const name = assignedName ?? generateNextPointName(existingNames);
+      if (args.length === 1) {
+        const seg = reqObj(args[0]!);
+        if (!seg || seg.kind !== 'segment_two_points') return { ok: false, error: 'Midpoint(seg) requires a segment' };
+        const obj: GeoObjectDefinition = { id: generateObjectId('mid'), name, kind: 'midpoint_segment', parents: [seg.id], segmentId: seg.id, visible: true, auxiliary: false, locked: true, style: { ...DEFAULT_DERIVED_POINT_STYLE } };
+        return { ok: true, created: [obj], selectId: obj.id, message: `Created ${name}` };
+      }
+      if (args.length !== 2) return { ok: false, error: 'Midpoint expects 1 segment or 2 points' };
+      const p1 = reqPoint(args[0]!);
+      const p2 = reqPoint(args[1]!);
+      if (!p1 || !p2) return { ok: false, error: 'Midpoint(A, B) requires two points' };
+      const obj: GeoObjectDefinition = { id: generateObjectId('mid'), name, kind: 'midpoint_two_points', parents: [p1.id, p2.id], p1: p1.id, p2: p2.id, visible: true, auxiliary: false, locked: true, style: { ...DEFAULT_DERIVED_POINT_STYLE } };
+      return { ok: true, created: [obj], selectId: obj.id, message: `Created ${name}` };
+    }
+
+    case 'PerpendicularLine':
+    case 'ParallelLine': {
+      if (args.length !== 2) return { ok: false, error: `${cmd}(P, l) expects a point and a line` };
+      const p = reqPoint(args[0]!) ?? reqPoint(args[1]!);
+      const l = reqLinear(args[1]!) ?? reqLinear(args[0]!);
+      if (!p || !l) return { ok: false, error: `${cmd} requires one point and one line/segment` };
+      const name = assignedName ?? generateNextNamedSeries(cmd === 'PerpendicularLine' ? 'p' : 'par', existingNames);
+      const obj: GeoObjectDefinition = {
+        id: generateObjectId(cmd === 'PerpendicularLine' ? 'perp' : 'par'),
+        name,
+        kind: cmd === 'PerpendicularLine' ? 'perpendicular_line' : 'parallel_line',
+        parents: [p.id, l.id],
+        pointId: p.id,
+        lineId: l.id,
+        visible: true,
+        auxiliary: false,
+        locked: true,
+        style: { ...DEFAULT_CONSTRUCTED_LINE_STYLE },
+      };
+      return { ok: true, created: [obj], selectId: obj.id, message: `Created ${name}` };
+    }
+
+    case 'PerpendicularBisector': {
+      const name = assignedName ?? generateNextNamedSeries('pb', existingNames);
+      if (args.length === 1) {
+        const seg = reqObj(args[0]!);
+        if (!seg || seg.kind !== 'segment_two_points') return { ok: false, error: 'PerpendicularBisector(seg) requires a segment' };
+        const obj: GeoObjectDefinition = { id: generateObjectId('pb'), name, kind: 'perpendicular_bisector', parents: [seg.id], segmentId: seg.id, visible: true, auxiliary: false, locked: true, style: { ...DEFAULT_CONSTRUCTED_LINE_STYLE } };
+        return { ok: true, created: [obj], selectId: obj.id, message: `Created ${name}` };
+      }
+      if (args.length !== 2) return { ok: false, error: 'PerpendicularBisector expects 1 segment or 2 points' };
+      const p1 = reqPoint(args[0]!);
+      const p2 = reqPoint(args[1]!);
+      if (!p1 || !p2) return { ok: false, error: 'PerpendicularBisector(A, B) requires two points' };
+      const obj: GeoObjectDefinition = { id: generateObjectId('pb'), name, kind: 'perpendicular_bisector', parents: [p1.id, p2.id], p1: p1.id, p2: p2.id, visible: true, auxiliary: false, locked: true, style: { ...DEFAULT_CONSTRUCTED_LINE_STYLE } };
+      return { ok: true, created: [obj], selectId: obj.id, message: `Created ${name}` };
+    }
+
+    case 'AngleBisector': {
+      if (args.length !== 3) return { ok: false, error: 'AngleBisector(A, B, C) expects 3 points' };
+      const p1 = reqPoint(args[0]!);
+      const v = reqPoint(args[1]!);
+      const p2 = reqPoint(args[2]!);
+      if (!p1 || !v || !p2) return { ok: false, error: 'AngleBisector requires 3 points' };
+      const name = assignedName ?? generateNextNamedSeries('bi', existingNames);
+      const obj: GeoObjectDefinition = { id: generateObjectId('ab'), name, kind: 'angle_bisector', parents: [p1.id, v.id, p2.id], p1: p1.id, vertex: v.id, p2: p2.id, variant: 'internal', visible: true, auxiliary: false, locked: true, style: { ...DEFAULT_CONSTRUCTED_LINE_STYLE } };
+      return { ok: true, created: [obj], selectId: obj.id, message: `Created ${name}` };
+    }
+
+    case 'Tangent': {
+      if (args.length !== 2) return { ok: false, error: 'Tangent(P, c) expects a point and a circle' };
+      const p = reqPoint(args[0]!) ?? reqPoint(args[1]!);
+      const c = reqCircle(args[1]!) ?? reqCircle(args[0]!);
+      if (!p || !c) return { ok: false, error: 'Tangent requires a point and a circle' };
+      const created: GeoObjectDefinition[] = [0, 1].map((b) => ({
+        id: generateObjectId('tl'),
+        name: b === 0 && assignedName ? assignedName : generateNextNamedSeries('tan', [...existingNames, `tan${b}`]),
+        kind: 'tangent_line' as const,
+        parents: [p.id, c.id] as [string, string],
+        pointId: p.id,
+        circleId: c.id,
+        branchIndex: b as 0 | 1,
+        visible: true,
+        auxiliary: false,
+        locked: true,
+        style: { ...DEFAULT_CONSTRUCTED_LINE_STYLE, strokeColor: '#d97706' },
+      }));
+      return { ok: true, created, selectId: created[0]!.id, message: 'Created tangents' };
+    }
+
+    case 'Centroid':
+    case 'Circumcenter':
+    case 'Incenter':
+    case 'Orthocenter':
+    case 'Incircle':
+    case 'Circumcircle': {
+      const lower = cmd.toLowerCase();
+      let triId: string | undefined;
+      let verts: [string, string, string] | undefined;
+      if (args.length === 1) {
+        const tri = reqObj(args[0]!);
+        if (!tri || tri.kind !== 'triangle') return { ok: false, error: `${cmd}(tri) requires a triangle` };
+        triId = tri.id;
+      } else if (args.length === 3) {
+        const p1 = reqPoint(args[0]!);
+        const p2 = reqPoint(args[1]!);
+        const p3 = reqPoint(args[2]!);
+        if (!p1 || !p2 || !p3) return { ok: false, error: `${cmd}(A, B, C) requires 3 points` };
+        verts = [p1.id, p2.id, p3.id];
+      } else {
+        return { ok: false, error: `${cmd} expects 1 triangle or 3 points` };
+      }
+
+      const name = assignedName ?? generateNextNamedSeries(cmd[0]!, existingNames);
+      if (lower === 'circumcircle') {
+        const obj: GeoObjectDefinition = triId
+          ? { id: generateObjectId('ccir'), name, kind: 'circumcircle', parents: [triId], triangleId: triId, visible: true, auxiliary: false, locked: true, style: { ...DEFAULT_CIRCLE_STYLE } }
+          : { id: generateObjectId('cir'), name, kind: 'circle_three_points', parents: verts!, p1: verts![0], p2: verts![1], p3: verts![2], visible: true, auxiliary: false, locked: true, style: { ...DEFAULT_CIRCLE_STYLE } };
+        return { ok: true, created: [obj], selectId: obj.id, message: `Created ${name}` };
+      }
+      if (lower === 'incircle') {
+        const obj: GeoObjectDefinition = {
+          id: generateObjectId('icir'),
+          name,
+          kind: 'incircle',
+          parents: triId ? [triId] : verts!,
+          ...(triId ? { triangleId: triId } : { vertices: verts }),
+          visible: true,
+          auxiliary: false,
+          locked: true,
+          style: { ...DEFAULT_CIRCLE_STYLE, strokeColor: '#0284c7' },
+        };
+        return { ok: true, created: [obj], selectId: obj.id, message: `Created ${name}` };
+      }
+      const obj: GeoObjectDefinition = {
+        id: generateObjectId('ctr'),
+        name,
+        kind: 'triangle_center',
+        parents: triId ? [triId] : verts!,
+        centerType: lower as 'centroid' | 'circumcenter' | 'incenter' | 'orthocenter',
+        ...(triId ? { triangleId: triId } : { vertices: verts }),
+        visible: true,
+        auxiliary: false,
+        locked: true,
+        style: { ...DEFAULT_CENTER_POINT_STYLE },
+      };
+      return { ok: true, created: [obj], selectId: obj.id, message: `Created ${name}` };
+    }
+
+    case 'Distance': {
+      if (args.length !== 2) return { ok: false, error: 'Distance expects 2 arguments: Distance(A, B) or Distance(P, l)' };
+      const p1 = reqPoint(args[0]!);
+      const p2 = reqPoint(args[1]!);
+      const l = reqLinear(args[1]!);
+      const name = assignedName ?? generateNextNamedSeries('d', existingNames);
+      if (p1 && p2) {
+        const obj: GeoObjectDefinition = { id: generateObjectId('msr'), name, kind: 'measurement', parents: [p1.id, p2.id], metric: 'distance_points', visible: true, auxiliary: false, locked: true, style: { ...DEFAULT_POINT_STYLE } };
+        return { ok: true, created: [obj], selectId: obj.id, message: `Created ${name}` };
+      }
+      if (p1 && l) {
+        const obj: GeoObjectDefinition = { id: generateObjectId('msr'), name, kind: 'measurement', parents: [p1.id, l.id], metric: 'distance_point_line', visible: true, auxiliary: false, locked: true, style: { ...DEFAULT_POINT_STYLE } };
+        return { ok: true, created: [obj], selectId: obj.id, message: `Created ${name}` };
+      }
+      return { ok: false, error: 'Distance requires (Point, Point) or (Point, Line)' };
+    }
+
+    case 'Length': {
+      if (args.length !== 1) return { ok: false, error: 'Length expects 1 segment or vector' };
+      const lin = reqLinear(args[0]!);
+      if (!lin) return { ok: false, error: 'Length requires a segment or vector' };
+      const name = assignedName ?? generateNextNamedSeries('len', existingNames);
+      const obj: GeoObjectDefinition = {
+        id: generateObjectId('msr'),
+        name,
+        kind: 'measurement',
+        parents: [lin.id],
+        metric: lin.kind === 'vector_two_points' ? 'vector_magnitude' : 'segment_length',
+        visible: true,
+        auxiliary: false,
+        locked: true,
+        style: { ...DEFAULT_POINT_STYLE },
+      };
+      return { ok: true, created: [obj], selectId: obj.id, message: `Created ${name}` };
+    }
+
+    case 'Angle': {
+      const name = assignedName ?? generateNextNamedSeries('ang', existingNames);
+      if (args.length === 3) {
+        const a = reqPoint(args[0]!);
+        const b = reqPoint(args[1]!);
+        const c = reqPoint(args[2]!);
+        if (!a || !b || !c) return { ok: false, error: 'Angle(A, B, C) requires 3 points' };
+        const obj: GeoObjectDefinition = { id: generateObjectId('msr'), name, kind: 'measurement', parents: [a.id, b.id, c.id], metric: 'angle_three_points', displayUnit: 'deg', visible: true, auxiliary: false, locked: true, style: { ...DEFAULT_POINT_STYLE, strokeColor: '#d97706', fillColor: '#d97706', fillOpacity: 0.16 } };
+        return { ok: true, created: [obj], selectId: obj.id, message: `Created ${name}` };
+      }
+      if (args.length === 2) {
+        const l1 = reqLinear(args[0]!);
+        const l2 = reqLinear(args[1]!);
+        if (!l1 || !l2) return { ok: false, error: 'Angle(l1, l2) requires 2 lines' };
+        const obj: GeoObjectDefinition = { id: generateObjectId('msr'), name, kind: 'measurement', parents: [l1.id, l2.id], metric: 'angle_lines', displayUnit: 'deg', visible: true, auxiliary: false, locked: true, style: { ...DEFAULT_POINT_STYLE } };
+        return { ok: true, created: [obj], selectId: obj.id, message: `Created ${name}` };
+      }
+      return { ok: false, error: 'Angle expects 3 points or 2 lines' };
+    }
+
+    case 'Area':
+    case 'Perimeter': {
+      if (args.length !== 1) return { ok: false, error: `${cmd} expects 1 polygon or circle` };
+      const target = reqObj(args[0]!);
+      if (!target) return { ok: false, error: `Unknown object "${args[0]}"` };
+      const isPoly = isPolygonKind(target.kind) || target.kind === 'transformed_object';
+      const isCir = isCircleKind(target.kind);
+      if (!isPoly && !isCir) return { ok: false, error: `${cmd} requires a polygon or circle` };
+      const metric = isCir
+        ? cmd === 'Area'
+          ? 'circle_area'
+          : 'circle_circumference'
+        : cmd === 'Area'
+          ? 'polygon_area'
+          : 'polygon_perimeter';
+      const name = assignedName ?? generateNextNamedSeries(cmd === 'Area' ? 'area' : 'perim', existingNames);
+      const obj: GeoObjectDefinition = { id: generateObjectId('msr'), name, kind: 'measurement', parents: [target.id], metric, visible: true, auxiliary: false, locked: true, style: { ...DEFAULT_POINT_STYLE } };
+      return { ok: true, created: [obj], selectId: obj.id, message: `Created ${name}` };
+    }
+
+    case 'Slope': {
+      if (args.length !== 1) return { ok: false, error: 'Slope expects 1 line/segment' };
+      const l = reqLinear(args[0]!);
+      if (!l) return { ok: false, error: 'Slope requires a line or segment' };
+      const name = assignedName ?? generateNextNamedSeries('m', existingNames);
+      const obj: GeoObjectDefinition = { id: generateObjectId('msr'), name, kind: 'measurement', parents: [l.id], metric: 'line_slope', visible: true, auxiliary: false, locked: true, style: { ...DEFAULT_POINT_STYLE } };
+      return { ok: true, created: [obj], selectId: obj.id, message: `Created ${name}` };
+    }
+
+    case 'Translate': {
+      if (args.length !== 2) return { ok: false, error: 'Translate(obj, v) expects an object and a vector' };
+      const src = reqObj(args[0]!);
+      const vec = reqLinear(args[1]!);
+      if (!src || !vec) return { ok: false, error: 'Translate requires a geometry object and a vector' };
+      const name = assignedName ?? `${src.name}_t`;
+      const obj: GeoObjectDefinition = { id: generateObjectId('tr'), name, kind: 'transformed_object', parents: [src.id, vec.id], sourceId: src.id, op: 'translate', vectorId: vec.id, visible: true, auxiliary: false, locked: true, style: { ...src.style, strokeColor: '#059669', fillColor: '#059669' } };
+      return { ok: true, created: [obj], selectId: obj.id, message: `Created ${name}` };
+    }
+
+    case 'Reflect': {
+      if (args.length !== 2) return { ok: false, error: 'Reflect(obj, line|point) expects 2 arguments' };
+      const src = reqObj(args[0]!);
+      const axis = reqLinear(args[1]!);
+      const center = reqPoint(args[1]!);
+      if (!src || (!axis && !center)) return { ok: false, error: 'Reflect requires an object and a line or point' };
+      const name = assignedName ?? `${src.name}_r`;
+      const obj: GeoObjectDefinition = axis
+        ? { id: generateObjectId('tr'), name, kind: 'transformed_object', parents: [src.id, axis.id], sourceId: src.id, op: 'reflect_line', axisId: axis.id, visible: true, auxiliary: false, locked: true, style: { ...src.style, strokeColor: '#db2777', fillColor: '#db2777' } }
+        : { id: generateObjectId('tr'), name, kind: 'transformed_object', parents: [src.id, center!.id], sourceId: src.id, op: 'reflect_point', centerId: center!.id, visible: true, auxiliary: false, locked: true, style: { ...src.style, strokeColor: '#db2777', fillColor: '#db2777' } };
+      return { ok: true, created: [obj], selectId: obj.id, message: `Created ${name}` };
+    }
+
+    case 'Rotate': {
+      if (args.length !== 3) return { ok: false, error: 'Rotate(obj, angle, center) expects 3 arguments' };
+      const src = reqObj(args[0]!);
+      const angDeps = resolveExpressionDeps(args[1]!, doc);
+      const center = reqPoint(args[2]!);
+      if (!src || !center) return { ok: false, error: 'Rotate requires a valid source object and center point' };
+      if (!angDeps.ok) return angDeps;
+      const name = assignedName ?? `${src.name}_rot`;
+      const obj: GeoObjectDefinition = {
+        id: generateObjectId('tr'),
+        name,
+        kind: 'transformed_object',
+        parents: Array.from(new Set([src.id, center.id, ...angDeps.parentIds])),
+        sourceId: src.id,
+        op: 'rotate',
+        centerId: center.id,
+        angleExpr: args[1]!,
+        visible: true,
+        auxiliary: false,
+        locked: true,
+        style: { ...src.style, strokeColor: '#d97706', fillColor: '#d97706' },
+      };
+      return { ok: true, created: [obj], selectId: obj.id, message: `Created ${name}` };
+    }
+
+    case 'Dilate': {
+      if (args.length !== 3) return { ok: false, error: 'Dilate(obj, factor, center) expects 3 arguments' };
+      const src = reqObj(args[0]!);
+      const facDeps = resolveExpressionDeps(args[1]!, doc);
+      const center = reqPoint(args[2]!);
+      if (!src || !center) return { ok: false, error: 'Dilate requires a valid source object and center point' };
+      if (!facDeps.ok) return facDeps;
+      const name = assignedName ?? `${src.name}_dil`;
+      const obj: GeoObjectDefinition = {
+        id: generateObjectId('tr'),
+        name,
+        kind: 'transformed_object',
+        parents: Array.from(new Set([src.id, center.id, ...facDeps.parentIds])),
+        sourceId: src.id,
+        op: 'dilate',
+        centerId: center.id,
+        factorExpr: args[1]!,
+        visible: true,
+        auxiliary: false,
+        locked: true,
+        style: { ...src.style, strokeColor: '#0284c7', fillColor: '#0284c7' },
+      };
+      return { ok: true, created: [obj], selectId: obj.id, message: `Created ${name}` };
+    }
+
+    case 'Curve': {
+      if (args.length !== 5) return { ok: false, error: 'Curve(x(t), y(t), t, tMin, tMax) expects 5 arguments' };
+      const paramName = args[2]!.trim();
+      if (!/^[A-Za-z]$/.test(paramName)) return { ok: false, error: 'Curve parameter must be a single letter (e.g. t)' };
+      const dx = resolveExpressionDeps(args[0]!, doc, new Set([paramName]));
+      const dy = resolveExpressionDeps(args[1]!, doc, new Set([paramName]));
+      if (!dx.ok) return dx;
+      if (!dy.ok) return dy;
+      const tMin = evaluateStaticNumber(args[3]!, doc);
+      const tMax = evaluateStaticNumber(args[4]!, doc);
+      if (tMin === null || tMax === null || tMax <= tMin) {
+        return { ok: false, error: 'Curve requires finite tMin < tMax' };
+      }
+      const name = assignedName ?? generateNextNamedSeries('crv', existingNames);
+      const obj: GeoObjectDefinition = {
+        id: generateObjectId('crv'),
+        name,
+        kind: 'parametric_curve',
+        parents: Array.from(new Set([...dx.parentIds, ...dy.parentIds])),
+        paramName,
+        xExpr: args[0]!,
+        yExpr: args[1]!,
+        tMin,
+        tMax,
+        visible: true,
+        auxiliary: false,
+        locked: false,
+        style: { ...DEFAULT_FUNCTION_STYLE, strokeColor: '#0891b2' },
+      };
+      return { ok: true, created: [obj], selectId: obj.id, message: `Created ${name}` };
+    }
+
+    case 'Parabola': {
+      if (args.length !== 2) return { ok: false, error: 'Parabola(F, l) expects a focus point and directrix line' };
+      const f = reqPoint(args[0]!);
+      const l = reqLinear(args[1]!);
+      if (!f || !l) return { ok: false, error: 'Parabola requires (Point, Line)' };
+      const name = assignedName ?? generateNextNamedSeries('parab', existingNames);
+      const obj: GeoObjectDefinition = { id: generateObjectId('con'), name, kind: 'conic_parabola', parents: [f.id, l.id], focusId: f.id, directrixId: l.id, visible: true, auxiliary: false, locked: true, style: { ...DEFAULT_CONIC_STYLE } };
+      return { ok: true, created: [obj], selectId: obj.id, message: `Created ${name}` };
+    }
+
+    case 'Ellipse':
+    case 'Hyperbola': {
+      if (args.length !== 3) return { ok: false, error: `${cmd}(F1, F2, a|P) expects 3 arguments` };
+      const f1 = reqPoint(args[0]!);
+      const f2 = reqPoint(args[1]!);
+      if (!f1 || !f2) return { ok: false, error: `${cmd} requires two focus points` };
+      const through = reqPoint(args[2]!);
+      const name = assignedName ?? generateNextNamedSeries(cmd === 'Ellipse' ? 'ell' : 'hyp', existingNames);
+      if (through) {
+        const obj: GeoObjectDefinition = {
+          id: generateObjectId('con'),
+          name,
+          kind: cmd === 'Ellipse' ? 'conic_ellipse' : 'conic_hyperbola',
+          parents: [f1.id, f2.id, through.id],
+          focus1Id: f1.id,
+          focus2Id: f2.id,
+          throughPointId: through.id,
+          visible: true,
+          auxiliary: false,
+          locked: true,
+          style: { ...DEFAULT_CONIC_STYLE },
+        };
+        return { ok: true, created: [obj], selectId: obj.id, message: `Created ${name}` };
+      }
+      const aDeps = resolveExpressionDeps(args[2]!, doc);
+      if (!aDeps.ok) return aDeps;
+      const obj: GeoObjectDefinition = {
+        id: generateObjectId('con'),
+        name,
+        kind: cmd === 'Ellipse' ? 'conic_ellipse' : 'conic_hyperbola',
+        parents: Array.from(new Set([f1.id, f2.id, ...aDeps.parentIds])),
+        focus1Id: f1.id,
+        focus2Id: f2.id,
+        semiMajorExpr: args[2]!,
+        visible: true,
+        auxiliary: false,
+        locked: true,
+        style: { ...DEFAULT_CONIC_STYLE },
+      };
+      return { ok: true, created: [obj], selectId: obj.id, message: `Created ${name}` };
+    }
+
+    default:
+      return { ok: false, error: `Unsupported command "${cmd}"` };
+  }
+}
