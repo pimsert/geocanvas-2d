@@ -1,11 +1,24 @@
 import { jsPDF } from 'jspdf';
-import type { ExportScene } from './exportScene';
+import { containsThaiCharacters } from '../mathematics/latexSafety';
+import type { ExportScene, SceneText } from './exportScene';
+import { formatReadableMathText } from './svgExporter';
 
 export type PdfPageMode = 'figure' | 'a4_portrait' | 'a4_landscape';
+export type PdfTypographyMode = 'vector_ascii' | 'hybrid_labels';
 
 export interface PdfExportOptions {
   pageMode: PdfPageMode;
   marginMm: number;
+  typographyMode?: PdfTypographyMode;
+  hybridLabelDpi?: number;
+}
+
+export interface SceneTypographyAudit {
+  totalTextLabels: number;
+  asciiOnlyLabels: number;
+  thaiLabels: number;
+  mathOrUnicodeLabels: number;
+  requiresHybridOrTikz: boolean;
 }
 
 export interface PdfExportResult {
@@ -13,7 +26,47 @@ export interface PdfExportResult {
   blob: Blob;
   pageWidthMm: number;
   pageHeightMm: number;
+  mode: PdfTypographyMode;
   vectorPrimitiveCount: number;
+  embeddedAsciiTextCount: number;
+  rasterizedLabelCount: number;
+  omittedNonAsciiLabelCount: number;
+  warnings: string[];
+}
+
+const ASCII_PRINTABLE_RE = /^[ -~]+$/;
+
+/**
+ * Inspect an ExportScene before PDF export to identify Thai, Unicode math, and LaTeX labels
+ * that standard PDF built-in Helvetica cannot render natively.
+ */
+export function analyzeSceneTypography(scene: ExportScene): SceneTypographyAudit {
+  let asciiOnlyLabels = 0;
+  let thaiLabels = 0;
+  let mathOrUnicodeLabels = 0;
+
+  for (const txt of scene.texts) {
+    const isThai = containsThaiCharacters(txt.text);
+    const isLatex = txt.contentType !== 'plain';
+    const isAscii = ASCII_PRINTABLE_RE.test(txt.text);
+    if (isThai) thaiLabels++;
+    if (isLatex || !isAscii) mathOrUnicodeLabels++;
+    if (!isThai && !isLatex && isAscii) asciiOnlyLabels++;
+  }
+
+  for (const pt of scene.points) {
+    if (!pt.labelVisible) continue;
+    if (containsThaiCharacters(pt.name)) thaiLabels++;
+    else if (!ASCII_PRINTABLE_RE.test(pt.name)) mathOrUnicodeLabels++;
+  }
+
+  return {
+    totalTextLabels: scene.texts.length,
+    asciiOnlyLabels,
+    thaiLabels,
+    mathOrUnicodeLabels,
+    requiresHybridOrTikz: thaiLabels > 0 || mathOrUnicodeLabels > 0,
+  };
 }
 
 function hexToRgb(hex: string): [number, number, number] {
@@ -43,14 +96,72 @@ function applyDash(pdf: jsPDF, dash: 0 | 1 | 2 | 3): void {
 }
 
 /**
- * Generate a true VECTOR PDF directly from ExportScene primitives via jsPDF.
- * Emits native PDF vector drawing operators (lines, circles, polygons, curves, markers).
- * Zero window.print, zero html2canvas screenshot fallback.
+ * Rasterize a single Thai/Unicode/Math label onto a tight transparent PNG patch using the
+ * browser's native text shaper (HarfBuzz/DirectWrite/CoreText) for Hybrid Publication PDF.
+ * Geometry paths remain 100% vector; only the individual label patch is rasterized.
+ */
+function rasterizeLabelPatch(
+  txt: SceneText,
+  fontScale: number,
+  dpi = 300
+): { dataUrl: string; widthMm: number; heightMm: number } | null {
+  if (typeof document === 'undefined') return null;
+  try {
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+
+    const displayText = formatReadableMathText(txt.text, txt.contentType);
+    const pxPerMm = dpi / 25.4;
+    const fontSizePt = Math.max(8, txt.fontSize * 0.72 * fontScale);
+    const fontSizePx = Math.round((fontSizePt / 72) * dpi);
+    const fontFamily =
+      '"Sarabun", "TH Sarabun New", "Noto Sans Thai", "Segoe UI", "DejaVu Sans", sans-serif';
+    ctx.font = `${fontSizePx}px ${fontFamily}`;
+
+    const metrics = ctx.measureText(displayText);
+    const padPx = Math.ceil(fontSizePx * 0.35);
+    const widthPx = Math.max(8, Math.ceil(metrics.width) + padPx * 2);
+    // Extra vertical headroom for Thai above-line vowels & tone marks (Sara I, Mai Ek, etc.)
+    const heightPx = Math.max(12, Math.ceil(fontSizePx * 1.9) + padPx);
+
+    canvas.width = widthPx;
+    canvas.height = heightPx;
+
+    const ctx2 = canvas.getContext('2d');
+    if (!ctx2) return null;
+    ctx2.clearRect(0, 0, widthPx, heightPx);
+    ctx2.font = `${fontSizePx}px ${fontFamily}`;
+    ctx2.fillStyle = txt.color || '#0f172a';
+    ctx2.textBaseline = 'alphabetic';
+    ctx2.fillText(displayText, padPx, Math.round(heightPx * 0.68));
+
+    const dataUrl = canvas.toDataURL('image/png');
+    if (!dataUrl.startsWith('data:image/png')) return null;
+
+    return {
+      dataUrl,
+      widthMm: widthPx / pxPerMm,
+      heightMm: heightPx / pxPerMm,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Generate a Vector PDF (or explicit Hybrid Publication PDF) directly from ExportScene primitives.
+ * - `vector_ascii`: 100% vector geometry + native Helvetica ASCII labels (zero /Subtype /Image).
+ *   Non-ASCII/Thai/LaTeX labels are explicitly counted in `omittedNonAsciiLabelCount` and reported in `warnings`.
+ * - `hybrid_labels`: 100% vector geometry + native Helvetica ASCII labels + high-DPI transparent
+ *   label-only PNG patches for Thai/LaTeX labels (never rasterizes the whole figure).
  */
 export function exportSceneToVectorPdf(
   scene: ExportScene,
-  opts: PdfExportOptions = { pageMode: 'figure', marginMm: 10 }
+  opts: PdfExportOptions = { pageMode: 'figure', marginMm: 10, typographyMode: 'vector_ascii' }
 ): PdfExportResult {
+  const typographyMode: PdfTypographyMode = opts.typographyMode ?? 'vector_ascii';
+  const hybridDpi = opts.hybridLabelDpi ?? 300;
   const margin = opts.pageMode === 'figure' ? 0 : Math.max(0, Math.min(40, opts.marginMm));
   const pageWidthMm =
     opts.pageMode === 'a4_portrait'
@@ -91,6 +202,10 @@ export function exportSceneToVectorPdf(
   const pLen = (r: number) => (r / spanX) * drawW;
 
   let vectorPrimitiveCount = 0;
+  let embeddedAsciiTextCount = 0;
+  let rasterizedLabelCount = 0;
+  let omittedNonAsciiLabelCount = 0;
+  const warnings: string[] = [];
 
   // Solid background
   if (!scene.options.transparentBackground) {
@@ -149,7 +264,7 @@ export function exportSceneToVectorPdf(
     vectorPrimitiveCount++;
   }
 
-  // Circles (native vector circle!)
+  // Circles (native vector circle)
   for (const c of scene.circles) {
     const [sr, sg, sb] = hexToRgb(c.strokeColor);
     pdf.setDrawColor(sr, sg, sb);
@@ -217,21 +332,61 @@ export function exportSceneToVectorPdf(
     pdf.setFillColor(fr, fg, fb);
     pdf.circle(px(pt.x), py(pt.y), Math.max(0.7, pt.radiusPt * 0.24), 'F');
     vectorPrimitiveCount++;
-    if (pt.labelVisible && /^[ -~]+$/.test(pt.name)) {
-      pdf.setTextColor(lr, lg, lb);
-      pdf.setFontSize(9 * scene.preset.fontSizeScale);
-      pdf.text(pt.name, px(pt.x) + 1.8, py(pt.y) - 1.5);
+    if (pt.labelVisible) {
+      if (ASCII_PRINTABLE_RE.test(pt.name)) {
+        pdf.setTextColor(lr, lg, lb);
+        pdf.setFontSize(9 * scene.preset.fontSizeScale);
+        pdf.text(pt.name, px(pt.x) + 1.8, py(pt.y) - 1.5);
+        embeddedAsciiTextCount++;
+      } else {
+        omittedNonAsciiLabelCount++;
+      }
     }
   }
 
-  // ASCII text labels (Note: built-in PDF Helvetica font covers ASCII; Thai/LaTeX labels are documented in PDF_EXPORT.md)
+  // Text & Mathematical Labels
   for (const txt of scene.texts) {
-    if (/^[ -~]+$/.test(txt.text)) {
+    const isPureAsciiPlain = txt.contentType === 'plain' && ASCII_PRINTABLE_RE.test(txt.text);
+    if (isPureAsciiPlain) {
       const [tr, tg, tb] = hexToRgb(txt.color);
       pdf.setTextColor(tr, tg, tb);
       pdf.setFontSize(Math.max(8, txt.fontSize * 0.72));
       pdf.text(txt.text, px(txt.x), py(txt.y));
+      embeddedAsciiTextCount++;
+      continue;
     }
+
+    if (typographyMode === 'hybrid_labels') {
+      const patch = rasterizeLabelPatch(txt, scene.preset.fontSizeScale, hybridDpi);
+      if (patch) {
+        pdf.addImage(
+          patch.dataUrl,
+          'PNG',
+          px(txt.x),
+          py(txt.y) - patch.heightMm * 0.68,
+          patch.widthMm,
+          patch.heightMm
+        );
+        rasterizedLabelCount++;
+      } else {
+        omittedNonAsciiLabelCount++;
+      }
+    } else {
+      omittedNonAsciiLabelCount++;
+    }
+  }
+
+  if (omittedNonAsciiLabelCount > 0) {
+    warnings.push(
+      typographyMode === 'vector_ascii'
+        ? `${omittedNonAsciiLabelCount} Thai/LaTeX label(s) omitted in Pure Vector ASCII PDF mode. Switch to Hybrid Publication PDF or TikZ/XeLaTeX for full Thai & mathematical typography.`
+        : `${omittedNonAsciiLabelCount} Thai/LaTeX label(s) could not be rasterized in the current environment; use TikZ/XeLaTeX for guaranteed publication typography.`
+    );
+  }
+  if (rasterizedLabelCount > 0) {
+    warnings.push(
+      `Hybrid PDF: all ${vectorPrimitiveCount} geometry objects are true vector paths; ${rasterizedLabelCount} Thai/LaTeX label(s) are embedded as ${hybridDpi} DPI transparent label patches (not text-searchable).`
+    );
   }
 
   const ab = pdf.output('arraybuffer');
@@ -241,6 +396,11 @@ export function exportSceneToVectorPdf(
     blob: new Blob([ab], { type: 'application/pdf' }),
     pageWidthMm,
     pageHeightMm,
+    mode: typographyMode,
     vectorPrimitiveCount,
+    embeddedAsciiTextCount,
+    rasterizedLabelCount,
+    omittedNonAsciiLabelCount,
+    warnings,
   };
 }
