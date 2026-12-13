@@ -1,16 +1,53 @@
-# Mathematical Command Reference (`src/mathematics/commandRegistry.ts`)
+# ThaiGeo Studio — Command Reference (v1.0.0-rc.1)
 
-| Category | Example Syntax | Resulting Object |
-| :--- | :--- | :--- |
-| **Points** | `A = Point(2, 3)` · `P = Point(2, f(2))` | `free_point` / `point_expression` |
-| **Linear** | `l = Line(A, B)` · `s = Segment(A, B)` · `r = Ray(A, B)` · `v = Vector(A, B)` | Linear objects |
-| **Derived Lines** | `Perpendicular(P, l)` · `Parallel(P, l)` · `PerpendicularBisector(A, B)` · `AngleBisector(A, B, C)` | Phase 3 derived lines |
-| **Intersections & Centers** | `Intersect(l1, l2)` · `Midpoint(A, B)` · `Project(P, l)` · `Centroid(A, B, C)` · `Circumcenter(T)` · `Incenter(T)` · `Orthocenter(T)` | Phase 3 derived points |
-| **Circles & Polygons** | `Circle(C, r)` · `Circle(A, B, C)` · `Circumcircle(T)` · `Incircle(T)` · `Polygon(A, B, C)` · `RegularPolygon(A, B, 5)` | Circles & Polygons |
-| **Measurements** | `d = Distance(A, B)` · `Length(s)` · `Angle(A, B, C)` · `Area(T)` · `Perimeter(T)` · `Slope(l)` | `measurement` (usable as numeric variable!) |
-| **Transformations** | `Translate(P, v)` · `Reflect(P, l)` · `Reflect(P, O)` · `Rotate(P, 45°, O)` · `Dilate(T, k, O)` | `transformed_object` |
-| **Sliders & Algebra** | `a = Slider(-5, 5, 0.1)` · `r = d / 2` · `Delta = b^2 - 4*a*c` | `numeric_slider` / `numeric_expression` |
-| **Functions & Curves** | `f(x) = a*x^2 + b*x + c` · `Curve(3*cos(t), 3*sin(t), t, 0, 2*pi)` | `function_plot` / `parametric_curve` |
-| **Conics** | `Parabola(F, l)` · `Ellipse(F1, F2, P)` · `Hyperbola(F1, F2, P)` | `conic_parabola` / `conic_ellipse` / `conic_hyperbola` |
+Derived directly from `src/mathematics/commandRegistry.ts`. ThaiGeo Studio supports **36 named commands** plus direct mathematical assignment syntax. *(Note: ThaiGeo Studio does not claim full GeoGebra command compatibility.)*
 
-All commands validate parent types, arity, expression syntax, and DAG acyclicity (`validateDocumentGraph`) before committing atomically to `documentStore`.
+## 1. Direct Assignment Syntax
+| Syntax | Return Type | Example | Notes |
+| :--- | :--- | :--- | :--- |
+| `Name = (xExpr, yExpr)` | `free_point` / `point_expression` | `A = (1, 2)`, `P = (a, a^2)` | Numeric literals create `free_point`; symbolic expressions create `point_expression`. |
+| `f(x) = expr` | `function_plot` | `f(x) = a * x^2 + b * x + c` | Uses safe AST parser; supports `sin`, `cos`, `tan`, `sqrt`, `abs`, `ln`, `log`, `exp`, `pi`, `e`. |
+| `name = expr` | `numeric_expression` | `r = d / 2` | Automatically links referenced measurements/sliders in the dependency graph. |
+
+## 2. Supported Named Commands (36 Commands)
+| Category | Command | Supported Signatures | Example |
+| :--- | :--- | :--- | :--- |
+| **Points & Sliders** | `Point` | `Point(x, y)` | `A = Point(2, 3)` |
+| | `Slider` | `Slider(min, max, [step], [value])` | `a = Slider(-5, 5, 0.1, 1)` |
+| **Linear** | `Line` | `Line(P1, P2)` | `l1 = Line(A, B)` |
+| | `Segment` | `Segment(P1, P2)` | `s1 = Segment(A, B)` |
+| | `Ray` | `Ray(Origin, Through)` | `r1 = Ray(A, B)` |
+| | `Vector` | `Vector(From, To)` | `v1 = Vector(A, B)` |
+| **Circles & Polygons** | `Circle` | `Circle(Center, Through)` · `Circle(Center, radiusExpr)` · `Circle(P1, P2, P3)` | `c = Circle(O, d / 2)` |
+| | `Polygon` | `Polygon(P1, P2, P3, ...)` | `P = Polygon(A, B, C, D)` |
+| | `RegularPolygon` | `RegularPolygon(P1, P2, sides)` | `pent = RegularPolygon(A, B, 5)` |
+| **Constructions** | `Intersect` | `Intersect(Obj1, Obj2, [branchIndex])` | `X = Intersect(l1, c1, 0)` |
+| | `Midpoint` | `Midpoint(P1, P2)` · `Midpoint(Segment)` | `M = Midpoint(A, B)` |
+| | `PerpendicularLine` | `PerpendicularLine(Point, Line)` | `p = PerpendicularLine(C, l1)` |
+| | `ParallelLine` | `ParallelLine(Point, Line)` | `q = ParallelLine(C, l1)` |
+| | `PerpendicularBisector` | `PerpendicularBisector(P1, P2)` · `PerpendicularBisector(Seg)` | `b = PerpendicularBisector(A, B)` |
+| | `AngleBisector` | `AngleBisector(P1, Vertex, P2)` | `ab = AngleBisector(A, B, C)` |
+| | `Tangent` | `Tangent(Point, Circle, [branchIndex])` | `t = Tangent(P, c1, 0)` |
+| **Triangle Centers** | `Centroid` | `Centroid(A, B, C)` | `G = Centroid(A, B, C)` |
+| | `Circumcenter` | `Circumcenter(A, B, C)` | `O = Circumcenter(A, B, C)` |
+| | `Incenter` | `Incenter(A, B, C)` | `I = Incenter(A, B, C)` |
+| | `Orthocenter` | `Orthocenter(A, B, C)` | `H = Orthocenter(A, B, C)` |
+| | `Circumcircle` | `Circumcircle(A, B, C)` | `cc = Circumcircle(A, B, C)` |
+| | `Incircle` | `Incircle(A, B, C)` | `ic = Incircle(A, B, C)` |
+| **Measurements** | `Distance` | `Distance(P1, P2)` · `Distance(Point, Line)` | `d = Distance(A, B)` |
+| | `Length` | `Length(Segment)` | `L = Length(s1)` |
+| | `Angle` | `Angle(P1, Vertex, P2)` | `ang = Angle(A, B, C)` |
+| | `Area` | `Area(Polygon)` · `Area(Circle)` | `ar = Area(T)` |
+| | `Perimeter` | `Perimeter(Polygon)` · `Perimeter(Circle)` | `per = Perimeter(T)` |
+| | `Slope` | `Slope(Linear)` | `m = Slope(l1)` |
+| **Transformations** | `Translate` | `Translate(Obj, Vector)` | `T1 = Translate(A, v1)` |
+| | `Reflect` | `Reflect(Obj, LineOrPoint)` | `R1 = Reflect(A, l1)` |
+| | `Rotate` | `Rotate(Obj, angleExpr, Center)` | `Rot = Rotate(A, pi/4, O)` |
+| | `Dilate` | `Dilate(Obj, factorExpr, Center)` | `Dil = Dilate(T, k, O)` |
+| **Curves & Conics** | `Curve` | `Curve(xExpr, yExpr, param, tMin, tMax)` | `g = Curve(2*cos(t), sin(t), t, 0, 2*pi)` |
+| | `Parabola` | `Parabola(Focus, Directrix)` | `par = Parabola(F, l1)` |
+| | `Ellipse` | `Ellipse(F1, F2, semiMajorExpr)` | `el = Ellipse(F1, F2, 4)` |
+| | `Hyperbola` | `Hyperbola(F1, F2, semiMajorExpr)` | `hy = Hyperbola(F1, F2, 2)` |
+
+## 3. Error Conditions & Security Limits
+- Rejects undefined object references, wrong argument arity/types, dependency cycles, non-finite numbers, expression length > 300 chars, AST depth > 32, and AST nodes > 128.

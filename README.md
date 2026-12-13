@@ -1,27 +1,27 @@
-# ThaiGeo Studio
+# ThaiGeo Studio (`v1.0.0-rc.1`)
 
-**ThaiGeo Studio** is an independently developed, browser-based 2D Dynamic Geometry application inspired by GeoGebra Geometry, designed for mathematics teachers, university lecturers, students, and researchers (Thai & English).
+**ThaiGeo Studio** is an independently developed, 100% browser-based interactive 2D dynamic geometry, algebra, function plotting, and academic vector export application designed for mathematics educators, students, and researchers (Thai & English).
 
-> **Current Status**: **Phase 3 (Dynamic Construction Engine)** completed & locally verified on branch `phase-3-dynamic-construction` (awaiting remote push authorization & approval before merge to `main`).  
-> Phases 0–3 are locally verified; remote CI/Vercel verification is pending GitHub `workflow` OAuth scope.
+## Highlights
+- **46 Tools · 41 Object Kinds · 36 Commands · 24 Interactive Demos**
+- **Mathematical Core**: Unified DAG dependency graph, pure topological evaluator, fixed-slot intersection branch identity, scale-aware tolerances, and safe recursive-descent AST expression engine (zero `eval`/`Function`).
+- **Persistence**: Dexie IndexedDB project library, debounced autosave, crash recovery drafts, multi-tab conflict detection, and validated `.thaigeo` v1 backup files.
+- **Academic Export**: Standalone SVG, High-DPI PNG (`pHYs` DPI metadata), Pure Vector ASCII PDF (with pre-export warnings), Hybrid Publication PDF (100% vector geometry + 300 DPI Thai/LaTeX label patches), and TikZ/PGFPlots (`standalone_xelatex`).
 
-## Planned Architecture & Tech Stack (v1.0)
-- **Frontend**: React + TypeScript (strict) + Vite + Tailwind CSS + Lucide React
-- **Geometry Engine**: JSXGraph (MIT / LGPL-3.0-or-later) behind an isolated Engine Adapter
-- **State & Persistence**: Zustand (serializable Geometry Document as Single Source of Truth) + Dexie (IndexedDB) + Zod
-- **Mathematics & Academic Export**: KaTeX, safe AST expression parser, SVG / PNG / PDF / TikZ-PGF export
-- **Testing & CI/CD**: Vitest (unit & mathematical invariant tests), Playwright (E2E browser tests), GitHub Actions, Vercel
+## Quick Development Commands
+```bash
+npm ci
+npm run dev          # Development server
+npm run lint         # ESLint
+npm run typecheck    # TypeScript strict check
+npm run test         # Vitest (unit, math invariants & benchmarks)
+npm run build        # Production build
+npm run test:e2e     # Playwright Chromium E2E
+npm run test:e2e:all # Playwright Chromium, Firefox & WebKit E2E
+```
 
-## Key Documentation
-- [AGENTS.md](./AGENTS.md) — Engineering rules, architectural invariants, and phase workflow
-- [ROADMAP.md](./ROADMAP.md) — Detailed 9-phase plan (Phases 0–8)
-- [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) — Layered architecture, data flow, and repository structure
-- [docs/GEOMETRY_MODEL.md](./docs/GEOMETRY_MODEL.md) — Geometry Document schema, DAG dependency model, and numerical tolerances
-- [docs/ENGINE_DECISIONS.md](./docs/ENGINE_DECISIONS.md) — Tech stack decisions, JSXGraph adapter strategy, and alternatives
-- [docs/TEST_STRATEGY.md](./docs/TEST_STRATEGY.md) — Mathematical verification, Playwright E2E, and regression policy
-- [docs/DEPLOYMENT.md](./docs/DEPLOYMENT.md) — GitHub branching, GitHub Actions CI, and Vercel deployment guide
-- [docs/LICENSE_AUDIT.md](./docs/LICENSE_AUDIT.md) — Third-party license audit and GeoGebra boundary policy
-- [docs/PHASE_STATUS.md](./docs/PHASE_STATUS.md) — Live phase tracking and verification evidence
-
-## Phase 0 Proof of Concept
-An isolated JSXGraph Proof of Concept demonstrating a draggable triangle, dynamically updated circumcircle, and perpendicular line with real-time mathematical invariant checks is available in [poc/index.html](./poc/index.html).
+## Documentation
+- **User Manuals**: [คู่มือภาษาไทย](docs/USER_MANUAL_TH.md) · [English User Manual](docs/USER_MANUAL_EN.md)
+- **Quick Start**: [เริ่มต้นใช้งานด่วน (TH)](docs/QUICK_START_TH.md) · [Quick Start (EN)](docs/QUICK_START_EN.md)
+- **Reference**: [Command Reference](docs/COMMAND_REFERENCE.md) · [24-Demo Gallery](docs/EXAMPLE_GALLERY.md)
+- **Release & Operations**: [CHANGELOG](CHANGELOG.md) · [Integration Strategy](docs/INTEGRATION_STRATEGY.md) · [Production Deployment](docs/PRODUCTION_DEPLOYMENT.md) · [Rollback Plan](docs/ROLLBACK_PLAN.md) · [Third-Party Notices](THIRD_PARTY_NOTICES.md)
