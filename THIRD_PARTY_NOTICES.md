@@ -50,3 +50,8 @@ SOFTWARE.
 ## Phase 5 Additions (Apache License 2.0)
 - **dexie** (`4.4.7`) — Apache License 2.0 — Copyright (c) David Fahlander — Browser-native IndexedDB wrapper.
 - **fake-indexeddb** (`6.2.9`, devDependency) — Apache License 2.0 — Copyright (c) Jeremy Scheff — In-memory IndexedDB test implementation for Vitest.
+
+## Phase 6 Additions (MIT License)
+- **katex** (`0.19.1`) — MIT License — Copyright (c) Khan Academy — Safe on-screen mathematical typography and locally bundled KaTeX fonts.
+- **jspdf** (`4.2.1`) — MIT License — Copyright (c) James Hall / Parallax — Client-side vector PDF generation.
+- **@types/katex** (`0.16.8`, devDependency) — MIT License — TypeScript definitions for KaTeX.

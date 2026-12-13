@@ -1,0 +1,229 @@
+import type { ExportScene } from './exportScene';
+
+function xmlEscape(raw: string): string {
+  return raw
+    .normalize('NFC')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+function dashArray(dash: 0 | 1 | 2 | 3): string {
+  if (dash === 1) return ' stroke-dasharray="2,3"';
+  if (dash === 2) return ' stroke-dasharray="6,4"';
+  if (dash === 3) return ' stroke-dasharray="8,3,2,3"';
+  return '';
+}
+
+function formatReadableMathText(raw: string, contentType: 'plain' | 'latex' | 'mixed'): string {
+  if (contentType === 'plain') return raw;
+  // Clean Unicode math rendering for standalone SVG without foreignObject dependency
+  return raw
+    .replace(/^\$\$|\$\$$/g, '')
+    .replace(/\$/g, '')
+    .replace(/\\circ/g, '°')
+    .replace(/\\angle/g, '∠')
+    .replace(/\\triangle/g, '△')
+    .replace(/\\pi/g, 'π')
+    .replace(/\\theta/g, 'θ')
+    .replace(/\\alpha/g, 'α')
+    .replace(/\\beta/g, 'β')
+    .replace(/\\gamma/g, 'γ')
+    .replace(/\\Delta/g, 'Δ')
+    .replace(/\\sqrt\{([^}]+)\}/g, '√($1)')
+    .replace(/\\frac\{([^}]+)\}\{([^}]+)\}/g, '($1)/($2)')
+    .replace(/\\overrightarrow\{([^}]+)\}/g, '$1⃗')
+    .replace(/\\cdot/g, '·')
+    .replace(/\\times/g, '×')
+    .replace(/\\pm/g, '±')
+    .replace(/\\le/g, '≤')
+    .replace(/\\ge/g, '≥')
+    .replace(/\\neq/g, '≠')
+    .replace(/\^2/g, '²')
+    .replace(/\^3/g, '³');
+}
+
+/**
+ * Generate a clean, standalone, self-contained XML SVG from an ExportScene.
+ * Zero JavaScript, zero event handlers, zero external resources, zero JSXGraph DOM artifacts.
+ */
+export function exportSceneToSvg(scene: ExportScene): string {
+  // 1 mm = 3.7795275591 SVG px (96 DPI CSS standard)
+  const MM_TO_PX = 96 / 25.4;
+  const W = Number((scene.widthMm * MM_TO_PX).toFixed(2));
+  const H = Number((scene.heightMm * MM_TO_PX).toFixed(2));
+  const [xMin, yMax, xMax, yMin] = scene.bounds;
+  const spanX = Math.max(1e-9, xMax - xMin);
+  const spanY = Math.max(1e-9, yMax - yMin);
+
+  const sx = (x: number) => ((x - xMin) / spanX) * W;
+  const sy = (y: number) => ((yMax - y) / spanY) * H;
+  const sLen = (r: number) => (r / spanX) * W;
+  const f = (n: number) => n.toFixed(2);
+
+  const lines: string[] = [];
+  lines.push(`<?xml version="1.0" encoding="UTF-8"?>`);
+  lines.push(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${scene.widthMm}mm" height="${scene.heightMm}mm" viewBox="0 0 ${W} ${H}">`
+  );
+  lines.push(`  <defs>`);
+  lines.push(
+    `    <clipPath id="tg-clip"><rect x="0" y="0" width="${W}" height="${H}" /></clipPath>`
+  );
+  lines.push(
+    `    <marker id="tg-arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="context-stroke" /></marker>`
+  );
+  lines.push(`  </defs>`);
+
+  if (!scene.options.transparentBackground) {
+    lines.push(
+      `  <rect x="0" y="0" width="${W}" height="${H}" fill="${xmlEscape(scene.preset.backgroundColor)}" />`
+    );
+  }
+
+  lines.push(`  <g clip-path="url(#tg-clip)">`);
+
+  // Grid
+  if (scene.options.showGrid) {
+    const step = Math.max(0.5, Math.pow(10, Math.floor(Math.log10(spanX / 8))));
+    lines.push(`    <g id="layer-grid" stroke="${xmlEscape(scene.preset.gridColor)}" stroke-width="0.8">`);
+    for (let x = Math.ceil(xMin / step) * step; x <= xMax; x += step) {
+      const px = f(sx(x));
+      lines.push(`      <line x1="${px}" y1="0" x2="${px}" y2="${H}" />`);
+    }
+    for (let y = Math.ceil(yMin / step) * step; y <= yMax; y += step) {
+      const py = f(sy(y));
+      lines.push(`      <line x1="0" y1="${py}" x2="${W}" y2="${py}" />`);
+    }
+    lines.push(`    </g>`);
+  }
+
+  // Axes
+  if (scene.options.showAxes) {
+    lines.push(`    <g id="layer-axes" stroke="${xmlEscape(scene.preset.axisColor)}" stroke-width="1.2">`);
+    if (yMin <= 0 && yMax >= 0) {
+      const y0 = f(sy(0));
+      lines.push(`      <line x1="0" y1="${y0}" x2="${W}" y2="${y0}" />`);
+    }
+    if (xMin <= 0 && xMax >= 0) {
+      const x0 = f(sx(0));
+      lines.push(`      <line x1="${x0}" y1="0" x2="${x0}" y2="${H}" />`);
+    }
+    lines.push(`    </g>`);
+  }
+
+  // Polygons
+  if (scene.polygons.length > 0) {
+    lines.push(`    <g id="layer-polygons">`);
+    for (const poly of scene.polygons) {
+      const pts = poly.vertices.map((v) => `${f(sx(v[0]))},${f(sy(v[1]))}`).join(' ');
+      lines.push(
+        `      <polygon id="obj-${xmlEscape(poly.id)}" points="${pts}" fill="${xmlEscape(poly.fillColor)}" fill-opacity="${poly.fillOpacity.toFixed(2)}" stroke="${xmlEscape(poly.strokeColor)}" stroke-width="${poly.strokeWidth.toFixed(2)}"${dashArray(poly.dash)} stroke-linejoin="round" />`
+      );
+    }
+    lines.push(`    </g>`);
+  }
+
+  // Circles (native SVG <circle> — preserves exact circularity!)
+  if (scene.circles.length > 0) {
+    lines.push(`    <g id="layer-circles">`);
+    for (const c of scene.circles) {
+      lines.push(
+        `      <circle id="obj-${xmlEscape(c.id)}" cx="${f(sx(c.center[0]))}" cy="${f(sy(c.center[1]))}" r="${f(sLen(c.radius))}" fill="${xmlEscape(c.fillColor)}" fill-opacity="${c.fillOpacity.toFixed(2)}" stroke="${xmlEscape(c.strokeColor)}" stroke-width="${c.strokeWidth.toFixed(2)}"${dashArray(c.dash)} />`
+      );
+    }
+    lines.push(`    </g>`);
+  }
+
+  // Curves (discontinuity-segmented <path> — never bridges asymptotes!)
+  if (scene.curves.length > 0) {
+    lines.push(`    <g id="layer-curves" fill="none">`);
+    for (const cur of scene.curves) {
+      const dParts: string[] = [];
+      for (const seg of cur.segments) {
+        if (seg.length < 2) continue;
+        const cmds = seg.map((pt, idx) => `${idx === 0 ? 'M' : 'L'} ${f(sx(pt[0]))} ${f(sy(pt[1]))}`);
+        dParts.push(cmds.join(' '));
+      }
+      if (dParts.length > 0) {
+        lines.push(
+          `      <path id="obj-${xmlEscape(cur.id)}" d="${dParts.join(' ')}" stroke="${xmlEscape(cur.strokeColor)}" stroke-width="${cur.strokeWidth.toFixed(2)}"${dashArray(cur.dash)} stroke-linecap="round" stroke-linejoin="round" />`
+        );
+      }
+    }
+    lines.push(`    </g>`);
+  }
+
+  // Linear primitives (clipped lines, rays, segments, vectors)
+  if (scene.linears.length > 0) {
+    lines.push(`    <g id="layer-lines">`);
+    for (const lin of scene.linears) {
+      const markerAttr = lin.kind === 'vector' ? ' marker-end="url(#tg-arrow)"' : '';
+      lines.push(
+        `      <line id="obj-${xmlEscape(lin.id)}" x1="${f(sx(lin.p1[0]))}" y1="${f(sy(lin.p1[1]))}" x2="${f(sx(lin.p2[0]))}" y2="${f(sy(lin.p2[1]))}" stroke="${xmlEscape(lin.strokeColor)}" stroke-width="${lin.strokeWidth.toFixed(2)}"${dashArray(lin.dash)}${markerAttr} stroke-linecap="round" />`
+      );
+    }
+    lines.push(`    </g>`);
+  }
+
+  // Academic Markers & Angle Arcs
+  if (scene.markers.length > 0) {
+    lines.push(`    <g id="layer-markers" fill="none">`);
+    for (const m of scene.markers) {
+      const dParts: string[] = [];
+      for (const seg of m.segments) {
+        if (seg.length < 2) continue;
+        dParts.push(
+          seg.map((pt, idx) => `${idx === 0 ? 'M' : 'L'} ${f(sx(pt[0]))} ${f(sy(pt[1]))}`).join(' ')
+        );
+      }
+      if (dParts.length > 0) {
+        lines.push(
+          `      <path id="obj-${xmlEscape(m.id)}" d="${dParts.join(' ')}" stroke="${xmlEscape(m.strokeColor)}" stroke-width="${m.strokeWidth.toFixed(2)}" stroke-linecap="round" stroke-linejoin="round" />`
+        );
+      }
+      if (m.labelText && m.labelPos) {
+        lines.push(
+          `      <text x="${f(sx(m.labelPos[0]))}" y="${f(sy(m.labelPos[1]))}" font-family="${xmlEscape(scene.preset.fontFamily)}" font-size="${(12 * scene.preset.fontSizeScale).toFixed(1)}" fill="${xmlEscape(m.strokeColor)}" text-anchor="middle">${xmlEscape(m.labelText)}</text>`
+        );
+      }
+    }
+    lines.push(`    </g>`);
+  }
+
+  // Points & Point Labels
+  if (scene.points.length > 0) {
+    lines.push(`    <g id="layer-points">`);
+    for (const pt of scene.points) {
+      const px = sx(pt.x);
+      const py = sy(pt.y);
+      lines.push(
+        `      <circle id="obj-${xmlEscape(pt.id)}" cx="${f(px)}" cy="${f(py)}" r="${pt.radiusPt.toFixed(2)}" fill="${xmlEscape(pt.fillColor)}" stroke="${xmlEscape(pt.strokeColor)}" stroke-width="1.4" />`
+      );
+      if (pt.labelVisible) {
+        lines.push(
+          `      <text x="${f(px + pt.labelOffsetX)}" y="${f(py - pt.labelOffsetY)}" font-family="${xmlEscape(scene.preset.fontFamily)}" font-size="${(13 * scene.preset.fontSizeScale).toFixed(1)}" font-weight="600" fill="${xmlEscape(scene.preset.labelColor)}">${xmlEscape(pt.name)}</text>`
+        );
+      }
+    }
+    lines.push(`    </g>`);
+  }
+
+  // Text & Mathematical Annotations
+  if (scene.texts.length > 0) {
+    lines.push(`    <g id="layer-texts">`);
+    for (const txt of scene.texts) {
+      const display = formatReadableMathText(txt.text, txt.contentType);
+      lines.push(
+        `      <text id="obj-${xmlEscape(txt.id)}" x="${f(sx(txt.x))}" y="${f(sy(txt.y))}" font-family="${xmlEscape(txt.fontFamily)}" font-size="${txt.fontSize.toFixed(1)}" fill="${xmlEscape(txt.color)}">${xmlEscape(display)}</text>`
+      );
+    }
+    lines.push(`    </g>`);
+  }
+
+  lines.push(`  </g>`);
+  lines.push(`</svg>`);
+  return lines.join('\n');
+}

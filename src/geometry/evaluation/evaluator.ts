@@ -6,6 +6,7 @@ import {
   computePerpendicularBisector,
   computePerpendicularLine,
 } from '../constructions/derived';
+import { resolveDynamicLabelText } from '../../mathematics/latexSafety';
 import {
   sampleEllipse,
   sampleFunctionSegments,
@@ -168,6 +169,14 @@ export interface EvaluatedText extends EvaluatedBase {
   text: string;
 }
 
+export interface EvaluatedMarker extends EvaluatedBase {
+  kind: 'right_angle_marker' | 'equal_length_marker' | 'equal_angle_marker' | 'parallel_marker';
+  segments?: PolylineSegment[];
+  verifiedPerpendicular?: boolean;
+  vertex?: Vec2;
+  anchor?: Vec2;
+}
+
 export type EvaluatedObject =
   | EvaluatedPoint
   | EvaluatedLinear
@@ -176,7 +185,8 @@ export type EvaluatedObject =
   | EvaluatedNumeric
   | EvaluatedTransformed
   | EvaluatedCurve
-  | EvaluatedText;
+  | EvaluatedText
+  | EvaluatedMarker;
 
 export type EvaluationMap = Map<ObjectId, EvaluatedObject>;
 
@@ -1580,6 +1590,13 @@ export function evaluateDocument(
       }
 
       case 'text_annotation': {
+        const resolvedText = def.text.includes('{{')
+          ? resolveDynamicLabelText(
+              def.text,
+              { variables: numericVars, functions: userFunctions },
+              def.precision ?? 2
+            )
+          : def.text;
         if (def.anchorId) {
           const anchor = result.get(def.anchorId);
           if (!anchor || anchor.status !== 'defined') {
@@ -1588,7 +1605,7 @@ export function evaluateDocument(
               kind: def.kind,
               status: 'undefined',
               reason: 'parent_undefined',
-              text: def.text,
+              text: resolvedText,
             });
             break;
           }
@@ -1613,7 +1630,7 @@ export function evaluateDocument(
             status: 'defined',
             x: ax + def.offsetX,
             y: ay + def.offsetY,
-            text: def.text,
+            text: resolvedText,
           });
         } else {
           result.set(id, {
@@ -1622,11 +1639,182 @@ export function evaluateDocument(
             status: 'defined',
             x: override?.x ?? def.x,
             y: override?.y ?? def.y,
-            text: def.text,
+            text: resolvedText,
           });
         }
         break;
       }
+
+      case 'right_angle_marker': {
+        const p1 = getDefinedPoint(result, def.p1);
+        const v = getDefinedPoint(result, def.vertex);
+        const p2 = getDefinedPoint(result, def.p2);
+        if (!p1 || !v || !p2) {
+          result.set(id, { id, kind: def.kind, status: 'undefined', reason: 'parent_undefined' });
+          break;
+        }
+        const d1 = distance2D(v[0], v[1], p1[0], p1[1]);
+        const d2 = distance2D(v[0], v[1], p2[0], p2[1]);
+        const scale = Math.max(d1, d2, 1);
+        if (d1 <= epsLen(scale) || d2 <= epsLen(scale)) {
+          result.set(id, { id, kind: def.kind, status: 'degenerate', reason: 'zero_length_arm' });
+          break;
+        }
+        const u1: Vec2 = [(p1[0] - v[0]) / d1, (p1[1] - v[1]) / d1];
+        const u2: Vec2 = [(p2[0] - v[0]) / d2, (p2[1] - v[1]) / d2];
+        const dot = Math.abs(u1[0] * u2[0] + u1[1] * u2[1]);
+        const verifiedPerpendicular = dot <= 1e-4;
+        const sz = Math.min(def.size ?? 0.45, Math.min(d1, d2) * 0.4);
+        const c1: Vec2 = [v[0] + u1[0] * sz, v[1] + u1[1] * sz];
+        const c2: Vec2 = [v[0] + (u1[0] + u2[0]) * sz, v[1] + (u1[1] + u2[1]) * sz];
+        const c3: Vec2 = [v[0] + u2[0] * sz, v[1] + u2[1] * sz];
+        result.set(id, {
+          id,
+          kind: def.kind,
+          status: 'defined',
+          vertex: v,
+          verifiedPerpendicular,
+          segments: [[c1, c2, c3]],
+        });
+        break;
+      }
+
+      case 'equal_length_marker': {
+        const lin = getDefinedLinear(result, def.segmentId);
+        if (!lin) {
+          result.set(id, { id, kind: def.kind, status: 'undefined', reason: 'parent_undefined' });
+          break;
+        }
+        const dx = lin.p2[0] - lin.p1[0];
+        const dy = lin.p2[1] - lin.p1[1];
+        const len = Math.hypot(dx, dy);
+        if (len <= epsLen(Math.max(len, 1))) {
+          result.set(id, { id, kind: def.kind, status: 'degenerate', reason: 'zero_length' });
+          break;
+        }
+        const ux = dx / len;
+        const uy = dy / len;
+        const nx = -uy;
+        const ny = ux;
+        const mx = (lin.p1[0] + lin.p2[0]) / 2;
+        const my = (lin.p1[1] + lin.p2[1]) / 2;
+        const halfTick = Math.min(0.22, len * 0.14);
+        const spacing = Math.min(0.16, len * 0.08);
+        const segments: PolylineSegment[] = [];
+        for (let k = 0; k < def.tickCount; k++) {
+          const offset = (k - (def.tickCount - 1) / 2) * spacing;
+          const cx = mx + ux * offset;
+          const cy = my + uy * offset;
+          segments.push([
+            [cx - nx * halfTick, cy - ny * halfTick],
+            [cx + nx * halfTick, cy + ny * halfTick],
+          ]);
+        }
+        result.set(id, {
+          id,
+          kind: def.kind,
+          status: 'defined',
+          anchor: [mx, my],
+          segments,
+        });
+        break;
+      }
+
+      case 'equal_angle_marker': {
+        const p1 = getDefinedPoint(result, def.p1);
+        const v = getDefinedPoint(result, def.vertex);
+        const p2 = getDefinedPoint(result, def.p2);
+        if (!p1 || !v || !p2) {
+          result.set(id, { id, kind: def.kind, status: 'undefined', reason: 'parent_undefined' });
+          break;
+        }
+        const d1 = distance2D(v[0], v[1], p1[0], p1[1]);
+        const d2 = distance2D(v[0], v[1], p2[0], p2[1]);
+        if (d1 <= epsLen(Math.max(d1, 1)) || d2 <= epsLen(Math.max(d2, 1))) {
+          result.set(id, { id, kind: def.kind, status: 'degenerate', reason: 'zero_length_arm' });
+          break;
+        }
+        const a1 = Math.atan2(p1[1] - v[1], p1[0] - v[0]);
+        const a2 = Math.atan2(p2[1] - v[1], p2[0] - v[0]);
+        let delta = a2 - a1;
+        while (delta > Math.PI) delta -= 2 * Math.PI;
+        while (delta < -Math.PI) delta += 2 * Math.PI;
+        const baseR = Math.min(0.65, Math.min(d1, d2) * 0.45);
+        const dr = 0.13;
+        const steps = 20;
+        const segments: PolylineSegment[] = [];
+        for (let k = 0; k < def.arcCount; k++) {
+          const r = baseR + k * dr;
+          const arc: Vec2[] = [];
+          for (let i = 0; i <= steps; i++) {
+            const ang = a1 + (delta * i) / steps;
+            arc.push([v[0] + r * Math.cos(ang), v[1] + r * Math.sin(ang)]);
+          }
+          segments.push(arc);
+        }
+        result.set(id, {
+          id,
+          kind: def.kind,
+          status: 'defined',
+          vertex: v,
+          segments,
+        });
+        break;
+      }
+
+      case 'parallel_marker': {
+        const lin = getDefinedLinear(result, def.lineId);
+        if (!lin) {
+          result.set(id, { id, kind: def.kind, status: 'undefined', reason: 'parent_undefined' });
+          break;
+        }
+        const dx = lin.p2[0] - lin.p1[0];
+        const dy = lin.p2[1] - lin.p1[1];
+        const len = Math.hypot(dx, dy);
+        if (len <= epsLen(Math.max(len, 1))) {
+          result.set(id, { id, kind: def.kind, status: 'degenerate', reason: 'zero_length' });
+          break;
+        }
+        const ux = dx / len;
+        const uy = dy / len;
+        const nx = -uy;
+        const ny = ux;
+        const mx = (lin.p1[0] + lin.p2[0]) / 2;
+        const my = (lin.p1[1] + lin.p2[1]) / 2;
+        const arm = 0.24;
+        const spread = 0.18;
+        const spacing = 0.22;
+        const segments: PolylineSegment[] = [];
+        for (let k = 0; k < def.chevronCount; k++) {
+          const offset = (k - (def.chevronCount - 1) / 2) * spacing;
+          const tip: Vec2 = [mx + ux * (offset + arm * 0.5), my + uy * (offset + arm * 0.5)];
+          const left: Vec2 = [tip[0] - ux * arm + nx * spread, tip[1] - uy * arm + ny * spread];
+          const right: Vec2 = [tip[0] - ux * arm - nx * spread, tip[1] - uy * arm - ny * spread];
+          segments.push([left, tip, right]);
+        }
+        result.set(id, {
+          id,
+          kind: def.kind,
+          status: 'defined',
+          anchor: [mx, my],
+          segments,
+        });
+        break;
+      }
+    }
+  }
+
+  // Finalize dynamic {{expr}} text annotations after all numeric variables & user functions are evaluated
+  for (const id of doc.constructionOrder) {
+    const def = doc.objects[id];
+    if (!def || def.kind !== 'text_annotation' || !def.text.includes('{{')) continue;
+    const ev = result.get(id);
+    if (ev && ev.kind === 'text_annotation') {
+      ev.text = resolveDynamicLabelText(
+        def.text,
+        { variables: numericVars, functions: userFunctions },
+        def.precision ?? 2
+      );
     }
   }
 

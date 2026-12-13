@@ -25,6 +25,8 @@ export function GeometryBoard({ engineRef, toolControllerRef }: GeometryBoardPro
   const canFinishPolygon = useUIStore((s) => s.canFinishPolygon);
   const hasInProgressStep = useUIStore((s) => s.hasInProgressStep);
   const invalidFeedback = useUIStore((s) => s.invalidFeedback);
+  const playbackVisibleIds = useUIStore((s) => s.playbackVisibleIds);
+  const hideAuxiliaryInPresentation = useUIStore((s) => s.hideAuxiliaryInPresentation);
 
   const draggingId = useRuntimeStore((s) => s.draggingId);
   const preview = useRuntimeStore((s) => s.preview);
@@ -50,6 +52,8 @@ export function GeometryBoard({ engineRef, toolControllerRef }: GeometryBoardPro
           regularSides: ui.regularSidesInput,
           regularOrientation: ui.regularOrientationInput,
           textContent: ui.textInput,
+          textContentType: ui.textContentTypeInput,
+          markerCount: ui.markerCountInput,
           rotateAngleExpr: ui.rotateAngleInput,
           dilateFactorExpr: ui.dilateFactorInput,
         });
@@ -138,6 +142,14 @@ export function GeometryBoard({ engineRef, toolControllerRef }: GeometryBoardPro
   useEffect(() => {
     engineRef.current?.syncTransientOverrides(transientOverrides);
   }, [transientOverrides, engineRef]);
+
+  // Synchronize non-destructive playback & presentation visibility overrides
+  useEffect(() => {
+    engineRef.current?.setDisplayOverrides({
+      playbackVisibleIds,
+      hideAuxiliary: hideAuxiliaryInPresentation,
+    });
+  }, [playbackVisibleIds, hideAuxiliaryInPresentation, engineRef]);
 
   // Synchronize active tool & clear unfinished steps on switch
   useEffect(() => {

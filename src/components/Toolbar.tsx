@@ -136,6 +136,10 @@ const TOOL_GROUPS: ToolGroup[] = [
       { id: 'parabola', activeTool: 'parabola', available: true, labelKey: 'parabola', icon: Spline },
       { id: 'ellipse', activeTool: 'ellipse', available: true, labelKey: 'ellipse', icon: Circle },
       { id: 'hyperbola', activeTool: 'hyperbola', available: true, labelKey: 'hyperbola', icon: Spline },
+      { id: 'right_angle_marker', activeTool: 'right_angle_marker', available: true, labelKey: 'right_angle_marker', icon: Square },
+      { id: 'equal_length_marker', activeTool: 'equal_length_marker', available: true, labelKey: 'equal_length_marker', icon: Equal },
+      { id: 'equal_angle_marker', activeTool: 'equal_angle_marker', available: true, labelKey: 'equal_angle_marker', icon: Compass },
+      { id: 'parallel_marker', activeTool: 'parallel_marker', available: true, labelKey: 'parallel_marker', icon: MoveUpRight },
       { id: 'text', activeTool: 'text', available: true, labelKey: 'text', icon: Type },
     ],
   },
@@ -154,6 +158,10 @@ export function Toolbar() {
   const setRegularOrientationInput = useUIStore((s) => s.setRegularOrientationInput);
   const textInput = useUIStore((s) => s.textInput);
   const setTextInput = useUIStore((s) => s.setTextInput);
+  const textContentTypeInput = useUIStore((s) => s.textContentTypeInput);
+  const setTextContentTypeInput = useUIStore((s) => s.setTextContentTypeInput);
+  const markerCountInput = useUIStore((s) => s.markerCountInput);
+  const setMarkerCountInput = useUIStore((s) => s.setMarkerCountInput);
   const rotateAngleInput = useUIStore((s) => s.rotateAngleInput);
   const setRotateAngleInput = useUIStore((s) => s.setRotateAngleInput);
   const dilateFactorInput = useUIStore((s) => s.dilateFactorInput);
@@ -294,7 +302,7 @@ export function Toolbar() {
       {activeTool === 'text' && (
         <div
           data-testid="tool-params-text"
-          className="px-3 py-1.5 border-t border-slate-200/70 dark:border-slate-800 flex items-center gap-2 text-xs bg-white/80 dark:bg-slate-900"
+          className="px-3 py-1.5 border-t border-slate-200/70 dark:border-slate-800 flex flex-wrap items-center gap-2 text-xs bg-white/80 dark:bg-slate-900"
         >
           <label htmlFor="param-text-input" className="font-medium text-slate-600 dark:text-slate-300">
             {t.tools.textLabel}:
@@ -308,6 +316,44 @@ export function Toolbar() {
             onChange={(e) => setTextInput(e.target.value)}
             className="w-64 max-w-full px-2 py-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs"
           />
+          <select
+            data-testid="param-text-type"
+            value={textContentTypeInput}
+            onChange={(e) => setTextContentTypeInput(e.target.value as 'plain' | 'latex' | 'mixed')}
+            className="px-2 py-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs"
+          >
+            <option value="mixed">Mixed (Thai + $LaTeX$)</option>
+            <option value="latex">Pure LaTeX</option>
+            <option value="plain">Plain Text</option>
+          </select>
+        </div>
+      )}
+
+      {(activeTool === 'equal_length_marker' ||
+        activeTool === 'equal_angle_marker' ||
+        activeTool === 'parallel_marker') && (
+        <div
+          data-testid="tool-params-marker"
+          className="px-3 py-1.5 border-t border-slate-200/70 dark:border-slate-800 flex items-center gap-2 text-xs bg-white/80 dark:bg-slate-900"
+        >
+          <span className="font-medium text-slate-600 dark:text-slate-300">
+            {locale === 'th' ? 'จำนวนขีด/โค้ง:' : 'Marker Count:'}
+          </span>
+          {([1, 2, ...(activeTool === 'parallel_marker' ? [] : [3])] as Array<1 | 2 | 3>).map((n) => (
+            <button
+              key={n}
+              type="button"
+              data-testid={`param-marker-count-${n}`}
+              onClick={() => setMarkerCountInput(n)}
+              className={`px-2 py-0.5 rounded border text-xs cursor-pointer ${
+                markerCountInput === n
+                  ? 'bg-indigo-600 text-white border-indigo-600'
+                  : 'bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-700'
+              }`}
+            >
+              {n}
+            </button>
+          ))}
         </div>
       )}
 

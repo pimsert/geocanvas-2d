@@ -28,6 +28,7 @@ export interface GeometryEngine {
   isMounted(): boolean;
   syncDocument(doc: GeometryDocument, selectedId: ObjectId | null): void;
   syncTransientOverrides(overrides: Record<ObjectId, TransientOverride>): void;
+  setDisplayOverrides(opts: { playbackVisibleIds: ReadonlySet<ObjectId> | null; hideAuxiliary: boolean }): void;
   setActiveTool(tool: ActiveTool): void;
   setPreview(preview: ToolPreview | null): void;
   setTheme(theme: ThemeMode): void;
