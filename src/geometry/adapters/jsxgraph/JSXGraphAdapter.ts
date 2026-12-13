@@ -226,6 +226,7 @@ export class JSXGraphAdapter implements GeometryEngine {
   private baseZoomWidth: number | null = null;
 
   private resizeObserver: ResizeObserver | null = null;
+  private resizeRafId: number | null = null;
   private boundKeyDown: ((e: KeyboardEvent) => void) | null = null;
   private boundPointerCancel: (() => void) | null = null;
   private boundWindowBlur: (() => void) | null = null;
@@ -315,6 +316,11 @@ export class JSXGraphAdapter implements GeometryEngine {
       const { docId } = this.dragSession;
       this.dragSession = null;
       this.callbacks.onDragCancel(docId);
+    }
+
+    if (this.resizeRafId !== null && typeof cancelAnimationFrame !== 'undefined') {
+      cancelAnimationFrame(this.resizeRafId);
+      this.resizeRafId = null;
     }
 
     if (this.resizeObserver) {
@@ -1844,7 +1850,17 @@ export class JSXGraphAdapter implements GeometryEngine {
 
     if (typeof ResizeObserver !== 'undefined') {
       this.resizeObserver = new ResizeObserver(() => {
-        this.resize();
+        if (typeof requestAnimationFrame === 'undefined') {
+          this.resize();
+          return;
+        }
+        if (this.resizeRafId !== null) {
+          cancelAnimationFrame(this.resizeRafId);
+        }
+        this.resizeRafId = requestAnimationFrame(() => {
+          this.resizeRafId = null;
+          this.resize();
+        });
       });
       this.resizeObserver.observe(container);
     }
