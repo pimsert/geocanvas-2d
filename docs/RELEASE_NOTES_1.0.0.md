@@ -1,6 +1,6 @@
-# Release Notes — ThaiGeo Studio v1.0.0 *(DRAFT — Pending Owner Approval)*
+# Release Notes — ThaiGeo Studio v1.0.0
 
-> **Status**: DRAFT Release Notes for Release Candidate `1.0.0-rc.1`. Do not publish until Stage B owner approval is granted.
+> **Version**: `1.0.0` (Promoted from verified RC `1.0.0-rc.1` `9bc37a4dbe671f49c485d8688d6426f7a4686e7c`; awaiting final SHA approval for Stage B2 merge & production deployment.)
 
 ## ภาษาไทย (Thai Summary)
 **ThaiGeo Studio v1.0.0** เป็นซอฟต์แวร์เรขาคณิตพลวัต 2 มิติ พีชคณิต กราฟฟังก์ชัน และการส่งออกภาพวิชาการบนเว็บเบราว์เซอร์ที่พัฒนาขึ้นอย่างอิสระ รองรับภาษาไทยและภาษาอังกฤษครบถ้วน:

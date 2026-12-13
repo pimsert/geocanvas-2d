@@ -1,4 +1,4 @@
-# Feature-to-Test Traceability Matrix (v1.0.0-rc.1)
+# Feature-to-Test Traceability Matrix (v1.0.0)
 
 | Capability Area | Source Modules | Unit / Math Tests | Browser E2E Tests |
 | :--- | :--- | :--- | :--- |

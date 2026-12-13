@@ -1,4 +1,4 @@
-# ThaiGeo Studio — Command Reference (v1.0.0-rc.1)
+# ThaiGeo Studio — Command Reference (v1.0.0)
 
 Derived directly from `src/mathematics/commandRegistry.ts`. ThaiGeo Studio supports **36 named commands** plus direct mathematical assignment syntax. *(Note: ThaiGeo Studio does not claim full GeoGebra command compatibility.)*
 

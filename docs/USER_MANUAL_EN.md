@@ -1,4 +1,4 @@
-# ThaiGeo Studio User Manual (Version 1.0.0-rc.1)
+# ThaiGeo Studio User Manual (Version 1.0.0)
 
 ## 1. Introduction
 **ThaiGeo Studio** is an independently developed, 100% client-side browser application for interactive 2D dynamic geometry, algebra, function plotting, and publication-grade academic vector export. It is built for mathematics teachers, university lecturers, students, and researchers with native Thai and English localization.

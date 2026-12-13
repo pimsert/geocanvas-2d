@@ -10,5 +10,6 @@
 | **Phase 5** | `phase-5-project-management` | Complete (PR #6 Draft, CI Green, Preview Ready) | `.thaigeo` v1, Dexie IndexedDB, autosave/recovery, groups |
 | **Phase 6** | `phase-6-academic-export` | Complete & Hardened (`b9f717b`, PR #7 Draft) | KaTeX, 4 markers, Protocol playback, SVG/PNG/PDF/TikZ |
 | **Phase 7** | `phase-7-quality-performance` | Complete & Hardened (`71ba320`, PR #8 Draft) | Hybrid PDF, 8/8 XeLaTeX, -89% entry bundle, 2,000-obj benchmarks |
-| **Phase 8 (Stage A)** | `phase-8-production-release` | **Release Candidate `1.0.0-rc.1` (PR #9 Draft → `main`)** | Cross-browser CI matrix, browser FPS bench, TH/EN manuals, RC Preview |
-| **Phase 8 (Stage B)** | *(Pending Owner Approval)* | Not Executed | Merge to `main`, Production deploy, `v1.0.0` release tag |
+| **Phase 8 (Stage A)** | `phase-8-production-release` | **Approved (`9bc37a4`, RC `1.0.0-rc.1`)** | Chromium/Firefox/WebKit 24/24, browser FPS bench, TH/EN manuals |
+| **Phase 8 (Stage B1)** | `phase-8-production-release` | **Final `1.0.0` Prepared (PR #9 Draft → `main`)** | Version `1.0.0`, no OSS license added per owner, awaiting final SHA approval |
+| **Phase 8 (Stage B2)** | *(Pending Final SHA Approval)* | Not Executed | Merge to `main`, Production deploy, `v1.0.0` release tag |

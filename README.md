@@ -1,4 +1,4 @@
-# ThaiGeo Studio (`v1.0.0-rc.1`)
+# ThaiGeo Studio (`v1.0.0`)
 
 **ThaiGeo Studio** is an independently developed, 100% browser-based interactive 2D dynamic geometry, algebra, function plotting, and academic vector export application designed for mathematics educators, students, and researchers (Thai & English).
 
@@ -25,3 +25,7 @@ npm run test:e2e:all # Playwright Chromium, Firefox & WebKit E2E
 - **Quick Start**: [เริ่มต้นใช้งานด่วน (TH)](docs/QUICK_START_TH.md) · [Quick Start (EN)](docs/QUICK_START_EN.md)
 - **Reference**: [Command Reference](docs/COMMAND_REFERENCE.md) · [24-Demo Gallery](docs/EXAMPLE_GALLERY.md)
 - **Release & Operations**: [CHANGELOG](CHANGELOG.md) · [Integration Strategy](docs/INTEGRATION_STRATEGY.md) · [Production Deployment](docs/PRODUCTION_DEPLOYMENT.md) · [Rollback Plan](docs/ROLLBACK_PLAN.md) · [Third-Party Notices](THIRD_PARTY_NOTICES.md)
+
+## License & Attribution
+- **Project-Owned Code**: No open-source license has been granted for project-owned source code (repository visibility preserved as configured by the owner).
+- **Third-Party Open-Source Libraries**: All required notices and licenses (JSXGraph, React, KaTeX, jsPDF, Dexie, Zod, Lucide, etc.) are preserved in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). No proprietary fonts are redistributed.
