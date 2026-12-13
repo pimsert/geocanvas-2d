@@ -10,6 +10,7 @@ import {
   type GeometryDocument,
 } from '../geometry/model/document';
 import { parseExpression } from '../mathematics/expressionEngine';
+import { validateAnnotationContent } from '../mathematics/latexSafety';
 
 export const THAIGEO_FORMAT_ID = 'thaigeo.project' as const;
 export const THAIGEO_FILE_FORMAT_VERSION = 1 as const;
@@ -108,6 +109,20 @@ export function validateDocumentExpressions(
       obj.semiMajorExpr
     ) {
       exprs.push({ field: 'semiMajorExpr', value: obj.semiMajorExpr });
+    } else if (obj.kind === 'text_annotation') {
+      // Subphase 7A hardening: validate LaTeX allowlist & dynamic {{expr}} placeholders on untrusted import
+      const latexCheck = validateAnnotationContent(obj.text, obj.contentType ?? 'plain');
+      if (!latexCheck.ok) {
+        return {
+          ok: false,
+          message: `Unsafe annotation in "${obj.name}": ${latexCheck.message}`,
+        };
+      }
+      const placeholderRe = /\{\{([^}]{1,120})\}\}/g;
+      let m: RegExpExecArray | null;
+      while ((m = placeholderRe.exec(obj.text)) !== null) {
+        exprs.push({ field: 'text{{expr}}', value: m[1]!.trim() });
+      }
     }
 
     for (const { field, value } of exprs) {

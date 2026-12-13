@@ -2,6 +2,7 @@ import katex from 'katex';
 import { evaluateExpressionString, type EvalEnvironment } from './expressionEngine';
 
 export const MAX_LATEX_INPUT_LENGTH = 500;
+export const MAX_DYNAMIC_PLACEHOLDERS = 8;
 export const KATEX_MAX_EXPAND = 32;
 export const KATEX_MAX_SIZE = 20;
 
@@ -19,6 +20,7 @@ const FORBIDDEN_LATEX_COMMANDS = [
   '\\xdef',
   '\\let',
   '\\csname',
+  '\\expandafter',
   '\\usepackage',
   '\\RequirePackage',
   '\\documentclass',
@@ -39,6 +41,54 @@ const FORBIDDEN_LATEX_COMMANDS = [
   '\\repeat',
 ];
 
+/**
+ * Explicit allowlist of safe mathematical LaTeX control words (Subphase 7A/7D hardening).
+ * Any alphabetic backslash command outside this set is rejected consistently across
+ * editing, .thaigeo import, KaTeX rendering, SVG, PDF, and TikZ export.
+ */
+export const ALLOWED_LATEX_COMMANDS = new Set<string>([
+  // Greek lowercase & uppercase
+  'alpha', 'beta', 'gamma', 'delta', 'epsilon', 'varepsilon', 'zeta', 'eta',
+  'theta', 'vartheta', 'iota', 'kappa', 'lambda', 'mu', 'nu', 'xi', 'pi', 'varpi',
+  'rho', 'varrho', 'sigma', 'varsigma', 'tau', 'upsilon', 'phi', 'varphi', 'chi', 'psi', 'omega',
+  'Gamma', 'Delta', 'Theta', 'Lambda', 'Xi', 'Pi', 'Sigma', 'Upsilon', 'Phi', 'Psi', 'Omega',
+  // Fractions, roots, accents, arrows, decorations
+  'frac', 'dfrac', 'tfrac', 'cfrac', 'sqrt', 'vec', 'overrightarrow', 'overleftarrow',
+  'overline', 'underline', 'widehat', 'hat', 'bar', 'tilde', 'widetilde', 'dot', 'ddot',
+  'overset', 'underset', 'binom', 'dbinom', 'tbinom', 'stackrel',
+  // Geometry & math symbols
+  'angle', 'measuredangle', 'sphericalangle', 'triangle', 'triangledown', 'square',
+  'perp', 'parallel', 'nparallel', 'sim', 'simeq', 'cong', 'approx', 'equiv', 'propto',
+  'neq', 'ne', 'le', 'leq', 'ge', 'geq', 'll', 'gg', 'pm', 'mp', 'times', 'cdot', 'cdots',
+  'ldots', 'dots', 'vdots', 'ddots', 'div', 'circ', 'degree', 'infty', 'prime', 'star', 'ast',
+  'in', 'notin', 'ni', 'subset', 'subseteq', 'supset', 'supseteq', 'cup', 'cap', 'setminus',
+  'emptyset', 'varnothing', 'forall', 'exists', 'nexists', 'neg', 'lnot', 'land', 'lor',
+  'Rightarrow', 'Leftarrow', 'Leftrightarrow', 'implies', 'iff',
+  'rightarrow', 'leftarrow', 'leftrightarrow', 'to', 'gets', 'mapsto', 'longmapsto',
+  'therefore', 'because', 'aleph', 'hbar', 'ell', 'wp', 'Re', 'Im',
+  // Standard functions & calculus
+  'sin', 'cos', 'tan', 'cot', 'sec', 'csc', 'arcsin', 'arccos', 'arctan',
+  'sinh', 'cosh', 'tanh', 'coth', 'ln', 'log', 'exp', 'lim', 'limsup', 'liminf',
+  'max', 'min', 'sup', 'inf', 'arg', 'deg', 'det', 'dim', 'gcd', 'hom', 'ker', 'Pr',
+  'mod', 'bmod', 'pmod', 'sum', 'prod', 'coprod', 'int', 'iint', 'iiint', 'oint',
+  'partial', 'nabla', 'limits', 'nolimits',
+  // Delimiters & sizing
+  'left', 'right', 'big', 'Big', 'bigg', 'Bigg', 'bigl', 'bigr', 'Bigl', 'Bigr',
+  'lvert', 'rvert', 'lVert', 'rVert', 'langle', 'rangle', 'lfloor', 'rfloor', 'lceil', 'rceil',
+  'mid', 'vert', 'Vert',
+  // Text, fonts & spacing
+  'text', 'textrm', 'textbf', 'textit', 'mathrm', 'mathbf', 'mathit', 'mathsf', 'mathtt',
+  'mathbb', 'mathcal', 'mathfrak', 'boldsymbol', 'bm', 'operatorname', 'displaystyle', 'textstyle',
+  'quad', 'qquad', 'enspace', 'thinspace', 'space', 'phantom', 'hphantom', 'vphantom',
+  // Safe math environments (checked against ALLOWED_LATEX_ENVIRONMENTS)
+  'begin', 'end',
+]);
+
+export const ALLOWED_LATEX_ENVIRONMENTS = new Set<string>([
+  'matrix', 'pmatrix', 'bmatrix', 'Bmatrix', 'vmatrix', 'Vmatrix', 'smallmatrix',
+  'cases', 'aligned', 'gathered', 'array',
+]);
+
 export type LatexValidationResult =
   | { ok: true; sanitized: string }
   | { ok: false; code: 'too_long' | 'forbidden_command' | 'syntax_error'; message: string };
@@ -53,7 +103,8 @@ export function escapeHtmlText(raw: string): string {
 }
 
 /**
- * Validate user-supplied LaTeX against security denylist and length limits.
+ * Validate user-supplied LaTeX against security denylist, explicit command allowlist,
+ * safe environment allowlist, HTML-tag rejection, and length limits.
  */
 export function validateLatexInput(raw: string): LatexValidationResult {
   const normalized = raw.normalize('NFC');
@@ -86,6 +137,84 @@ export function validateLatexInput(raw: string): LatexValidationResult {
     };
   }
 
+  // Enforce explicit command allowlist for all alphabetic TeX control words (\word)
+  const cmdRegex = /\\([A-Za-z]+)/g;
+  let match: RegExpExecArray | null;
+  while ((match = cmdRegex.exec(normalized)) !== null) {
+    const word = match[1]!;
+    if (!ALLOWED_LATEX_COMMANDS.has(word)) {
+      return {
+        ok: false,
+        code: 'forbidden_command',
+        message: `Unsupported or disallowed LaTeX command "\\${word}".`,
+      };
+    }
+  }
+
+  // Restrict \begin{env} / \end{env} strictly to safe math environments
+  const envRegex = /\\(?:begin|end)\s*\{([^}]+)\}/g;
+  let envMatch: RegExpExecArray | null;
+  while ((envMatch = envRegex.exec(normalized)) !== null) {
+    const envName = envMatch[1]!.trim();
+    if (!ALLOWED_LATEX_ENVIRONMENTS.has(envName)) {
+      return {
+        ok: false,
+        code: 'forbidden_command',
+        message: `Disallowed LaTeX environment "${envName}".`,
+      };
+    }
+  }
+
+  return { ok: true, sanitized: normalized };
+}
+
+/**
+ * Validate a text_annotation payload (plain, latex, or mixed) including dynamic {{expr}} placeholders.
+ */
+export function validateAnnotationContent(
+  text: string,
+  contentType: 'plain' | 'latex' | 'mixed' = 'plain'
+): LatexValidationResult {
+  const normalized = text.normalize('NFC');
+  if (normalized.length > MAX_LATEX_INPUT_LENGTH) {
+    return {
+      ok: false,
+      code: 'too_long',
+      message: `Annotation text exceeds maximum length of ${MAX_LATEX_INPUT_LENGTH} characters.`,
+    };
+  }
+
+  const placeholders = normalized.match(/\{\{[^}]+\}\}/g) ?? [];
+  if (placeholders.length > MAX_DYNAMIC_PLACEHOLDERS) {
+    return {
+      ok: false,
+      code: 'too_long',
+      message: `Annotation exceeds maximum of ${MAX_DYNAMIC_PLACEHOLDERS} dynamic placeholders.`,
+    };
+  }
+
+  if (contentType === 'plain') {
+    return { ok: true, sanitized: normalized };
+  }
+
+  if (contentType === 'latex') {
+    // Strip {{expr}} placeholders before checking LaTeX commands
+    const stripped = normalized.replace(/\{\{[^}]+\}\}/g, '0');
+    return validateLatexInput(stripped);
+  }
+
+  // Mixed mode: validate each $...$ / $$...$$ segment
+  const parts = normalized.split(/(\$\$[^$]+\$\$|\$[^$]+\$)/g);
+  for (const part of parts) {
+    if (!part) continue;
+    if ((part.startsWith('$$') && part.endsWith('$$')) || (part.startsWith('$') && part.endsWith('$'))) {
+      const inner = (part.startsWith('$$') ? part.slice(2, -2) : part.slice(1, -1))
+        .replace(/\{\{[^}]+\}\}/g, '0')
+        .trim();
+      const check = validateLatexInput(inner);
+      if (!check.ok) return check;
+    }
+  }
   return { ok: true, sanitized: normalized };
 }
 
@@ -98,7 +227,10 @@ export function resolveDynamicLabelText(
   precision = 2
 ): string {
   const digits = Math.max(0, Math.min(6, Math.round(precision)));
+  let count = 0;
   return template.replace(/\{\{([^}]{1,120})\}\}/g, (_match, expr: string) => {
+    count++;
+    if (count > MAX_DYNAMIC_PLACEHOLDERS) return '?';
     const res = evaluateExpressionString(expr.trim(), env);
     if (!res.ok || !Number.isFinite(res.value)) return '?';
     const cleaned = Math.abs(res.value) < 1e-10 ? 0 : res.value;
@@ -197,18 +329,19 @@ export function renderAnnotationToSafeHtml(
  * Escape arbitrary plain text for safe inclusion in a LaTeX / TikZ document.
  */
 export function escapePlainTextForLatex(raw: string): string {
-  return raw
-    .normalize('NFC')
-    .replace(/\\/g, '\\textbackslash{}')
-    .replace(/\{/g, '\\{')
-    .replace(/\}/g, '\\}')
-    .replace(/\$/g, '\\$')
-    .replace(/&/g, '\\&')
-    .replace(/#/g, '\\#')
-    .replace(/%/g, '\\%')
-    .replace(/_/g, '\\_')
-    .replace(/\^/g, '\\textasciicircum{}')
-    .replace(/~/g, '\\textasciitilde{}');
+  const map: Record<string, string> = {
+    '\\': '\\textbackslash{}',
+    '{': '\\{',
+    '}': '\\}',
+    '$': '\\$',
+    '&': '\\&',
+    '#': '\\#',
+    '%': '\\%',
+    '_': '\\_',
+    '^': '\\textasciicircum{}',
+    '~': '\\textasciitilde{}',
+  };
+  return raw.normalize('NFC').replace(/[\\{}$&#%_^~]/g, (ch) => map[ch] ?? ch);
 }
 
 /**
