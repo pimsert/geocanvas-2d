@@ -265,9 +265,24 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => ({
       { before: existing, after: { ...existing, name: trimmed } },
     ];
 
-    // Atomically remap dependent expressions referencing oldName (respecting parameter shadowing)
+    // Atomically remap dependent expressions & dynamic {{expr}} text annotations referencing oldName
     for (const candidate of Object.values(document.objects)) {
       if (candidate.id === id) continue;
+
+      if (candidate.kind === 'text_annotation' && candidate.text.includes('{{')) {
+        const nextText = candidate.text.replace(/\{\{([^}]{1,120})\}\}/g, (_m, expr: string) => {
+          const remapped = renameSymbolInExpression(expr.trim(), oldName, trimmed);
+          return `{{${remapped}}}`;
+        });
+        if (nextText !== candidate.text) {
+          const parsed = GeoObjectDefinitionSchema.safeParse({ ...candidate, text: nextText });
+          if (parsed.success) {
+            entries.push({ before: candidate, after: parsed.data });
+          }
+        }
+        continue;
+      }
+
       if (!candidate.parents.includes(id)) continue;
 
       let updated: GeoObjectDefinition | null = null;
