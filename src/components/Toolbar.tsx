@@ -140,6 +140,7 @@ const TOOL_GROUPS: ToolGroup[] = [
       { id: 'ellipse', activeTool: 'ellipse', available: true, labelKey: 'ellipse', icon: Circle },
       { id: 'hyperbola', activeTool: 'hyperbola', available: true, labelKey: 'hyperbola', icon: Spline },
       { id: 'general_conic', activeTool: 'general_conic', available: true, labelKey: 'general_conic', icon: Spline },
+      { id: 'polar_curve', activeTool: 'polar_curve', available: true, labelKey: 'polar_curve', icon: Compass },
       { id: 'right_angle_marker', activeTool: 'right_angle_marker', available: true, labelKey: 'right_angle_marker', icon: Square },
       { id: 'equal_length_marker', activeTool: 'equal_length_marker', available: true, labelKey: 'equal_length_marker', icon: Equal },
       { id: 'equal_angle_marker', activeTool: 'equal_angle_marker', available: true, labelKey: 'equal_angle_marker', icon: Compass },
@@ -175,6 +176,28 @@ export function Toolbar() {
 
   const [conicEqInput, setConicEqInput] = useState('5*x^2 + 6*x*y + 5*y^2 = 8');
   const [conicError, setConicError] = useState<string | null>(null);
+  const [polarVariantInput, setPolarVariantInput] = useState<'explicit' | 'r_squared'>('explicit');
+  const [polarExprInput, setPolarExprInput] = useState('2*cos(5*theta)');
+  const [polarError, setPolarError] = useState<string | null>(null);
+
+  const handleCreatePolarCurve = () => {
+    const doc = useDocumentStore.getState().document;
+    const cmdName = polarVariantInput === 'r_squared' ? 'PolarSquared' : 'Polar';
+    const res = parseAndCompileCommand(`${cmdName}("${polarExprInput.trim()}")`, doc);
+    if (!res.ok) {
+      setPolarError(res.error);
+      return;
+    }
+    setPolarError(null);
+    if (res.created && res.created.length > 0) {
+      useDocumentStore.getState().commitBatchCreate(res.created, 'Create polar curve');
+      if (res.selectId) {
+        setSelectedId(res.selectId);
+        setInspectorOpen(true);
+      }
+      setActiveTool('select');
+    }
+  };
 
   const handleCreateGeneralConic = () => {
     const doc = useDocumentStore.getState().document;
@@ -458,6 +481,51 @@ export function Toolbar() {
           {conicError && (
             <span data-testid="param-conic-error" className="text-rose-600 dark:text-rose-400 text-[11px] font-medium">
               {conicError}
+            </span>
+          )}
+        </div>
+      )}
+
+      {activeTool === 'polar_curve' && (
+        <div
+          data-testid="tool-params-polar"
+          className="px-3 py-1.5 border-t border-slate-200/70 dark:border-slate-800 flex flex-wrap items-center gap-2 text-xs bg-white/80 dark:bg-slate-900"
+        >
+          <select
+            data-testid="param-polar-variant"
+            value={polarVariantInput}
+            onChange={(e) => setPolarVariantInput(e.target.value as 'explicit' | 'r_squared')}
+            className="px-2 py-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 font-mono-math text-xs"
+          >
+            <option value="explicit">r =</option>
+            <option value="r_squared">r² =</option>
+          </select>
+          <input
+            id="param-polar-expr-input"
+            data-testid="param-polar-expr-input"
+            type="text"
+            maxLength={240}
+            value={polarExprInput}
+            onChange={(e) => {
+              setPolarExprInput(e.target.value);
+              if (polarError) setPolarError(null);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') handleCreatePolarCurve();
+            }}
+            className="w-56 px-2 py-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 font-mono-math text-xs"
+          />
+          <button
+            type="button"
+            data-testid="param-polar-create-btn"
+            onClick={handleCreatePolarCurve}
+            className="px-2.5 py-1 rounded bg-teal-600 hover:bg-teal-700 text-white font-semibold text-xs cursor-pointer"
+          >
+            {locale === 'th' ? 'สร้างกราฟเชิงขั้ว' : 'Create Polar'}
+          </button>
+          {polarError && (
+            <span data-testid="param-polar-error" className="text-rose-600 dark:text-rose-400 text-[11px] font-medium">
+              {polarError}
             </span>
           )}
         </div>

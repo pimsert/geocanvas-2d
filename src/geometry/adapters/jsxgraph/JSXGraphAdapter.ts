@@ -24,6 +24,7 @@ import {
   type ObjectId,
 } from '../../model/document';
 import { renderAnnotationToSafeHtml } from '../../../mathematics/latexSafety';
+import { degToRad, formatAngleLabel } from '../../../mathematics/polar';
 import {
   HIT_PX_DESKTOP,
   HIT_PX_TOUCH,
@@ -220,6 +221,8 @@ export class JSXGraphAdapter implements GeometryEngine {
   private readonly registry = new Map<ObjectId, RuntimeEntry>();
   private readonly runtimeToDoc = new Map<string, ObjectId>();
   private previewElements: JXG.GeometryElement[] = [];
+  private polarGridElements: JXG.GeometryElement[] = [];
+  private polarGridSignature = '';
 
   private dragSession: DragSession | null = null;
   private pointerDownScreen: { x: number; y: number } | null = null;
@@ -351,6 +354,7 @@ export class JSXGraphAdapter implements GeometryEngine {
     }
 
     this.clearPreviewElements();
+    this.clearPolarGridElements();
     this.registry.clear();
     this.runtimeToDoc.clear();
     this.latestEvals.clear();
@@ -420,6 +424,9 @@ export class JSXGraphAdapter implements GeometryEngine {
           this.updateRuntimeEntry(def, existing, ev, isSelected, palette);
         }
       }
+
+      // 3. Synchronize Cartesian / Polar grid overlay
+      this.syncPolarGrid(doc);
     } finally {
       this.board.unsuspendUpdate();
     }
@@ -568,11 +575,19 @@ export class JSXGraphAdapter implements GeometryEngine {
 
   setGridVisible(visible: boolean): void {
     if (!this.board) return;
+    const gridMode = this.currentDoc?.viewport.gridMode ?? 'cartesian';
+    const showCart = visible && (gridMode === 'cartesian' || gridMode === 'both');
     const grids = this.board.grids as unknown as RuntimeElement[] | undefined;
     if (grids) {
       for (const grid of grids) {
-        grid.setAttribute({ visible });
+        grid.setAttribute({ visible: showCart });
       }
+    }
+    if (this.currentDoc) {
+      this.syncPolarGrid({
+        ...this.currentDoc,
+        viewport: { ...this.currentDoc.viewport, showGrid: visible },
+      });
     }
     this.board.update();
   }
@@ -838,7 +853,145 @@ export class JSXGraphAdapter implements GeometryEngine {
       const shape = ev && ev.kind === 'conic_feature' ? ev.shapeKind ?? 'none' : 'none';
       return `${def.kind}:${shape}`;
     }
+    if (def.kind === 'polar_curve') {
+      return `${def.kind}:${def.showNegativeRadiusStyle ? 1 : 0}:${def.negativeRadiusColor ?? ''}`;
+    }
     return def.kind;
+  }
+
+  private clearPolarGridElements(): void {
+    if (!this.board) return;
+    for (const el of this.polarGridElements) {
+      if (this.board.objects[el.id]) {
+        this.board.removeObject(el);
+      }
+    }
+    this.polarGridElements = [];
+    this.polarGridSignature = '';
+  }
+
+  private syncPolarGrid(doc: GeometryDocument): void {
+    if (!this.board) return;
+    const showGrid = doc.viewport.showGrid;
+    const gridMode = doc.viewport.gridMode ?? 'cartesian';
+    const showCart = showGrid && (gridMode === 'cartesian' || gridMode === 'both');
+    const showPolar = showGrid && (gridMode === 'polar' || gridMode === 'both');
+
+    const grids = this.board.grids as unknown as RuntimeElement[] | undefined;
+    if (grids) {
+      for (const grid of grids) {
+        grid.setAttribute({ visible: showCart });
+      }
+    }
+
+    if (!showPolar) {
+      if (this.polarGridElements.length > 0) {
+        this.clearPolarGridElements();
+      }
+      return;
+    }
+
+    const [xMin, yMax, xMax, yMin] = this.currentViewportBBox;
+    const maxR = Math.max(
+      Math.hypot(xMin, yMax),
+      Math.hypot(xMax, yMax),
+      Math.hypot(xMin, yMin),
+      Math.hypot(xMax, yMin),
+      2
+    );
+    const rawStep = maxR / 6;
+    const pow10 = Math.pow(10, Math.floor(Math.log10(Math.max(1e-6, rawStep))));
+    const norm = rawStep / pow10;
+    const rStep = (norm <= 1.5 ? 1 : norm <= 3.5 ? 2 : norm <= 7.5 ? 5 : 10) * pow10;
+    const numRings = Math.min(12, Math.max(2, Math.ceil(maxR / rStep)));
+    const angleStepDeg = doc.viewport.polarAngleStepDeg ?? 30;
+    const angleUnit = doc.viewport.polarAngleUnit ?? 'rad';
+    const showLabels = doc.viewport.polarShowLabels !== false;
+
+    const sig = `${this.theme}:${rStep.toPrecision(4)}:${numRings}:${angleStepDeg}:${angleUnit}:${showLabels ? 1 : 0}`;
+    if (sig === this.polarGridSignature && this.polarGridElements.length > 0) {
+      return;
+    }
+
+    this.clearPolarGridElements();
+    this.polarGridSignature = sig;
+
+    const stroke = this.theme === 'dark' ? '#334155' : '#cbd5e1';
+    const labelColor = this.theme === 'dark' ? '#94a3b8' : '#64748b';
+    const outerR = numRings * rStep;
+
+    // Concentric circles
+    for (let k = 1; k <= numRings; k++) {
+      const rad = k * rStep;
+      const circle = this.board.create('circle', [[0, 0], rad], {
+        strokeColor: stroke,
+        strokeWidth: 0.9,
+        dash: 0,
+        fixed: true,
+        highlight: false,
+        withLabel: false,
+        layer: 1,
+      });
+      this.polarGridElements.push(circle);
+
+      if (showLabels && k <= 8) {
+        const lbl = this.board.create(
+          'text',
+          [rad + rStep * 0.08, rStep * 0.12, `${Number(rad.toFixed(3))}`],
+          {
+            fontSize: 10,
+            color: labelColor,
+            fixed: true,
+            highlight: false,
+            parse: false,
+            layer: 1,
+          }
+        ) as unknown as JXG.GeometryElement;
+        this.polarGridElements.push(lbl);
+      }
+    }
+
+    // Radial lines & angle labels
+    const labelR = Math.min(outerR * 0.72, Math.max(Math.min(Math.abs(xMax), Math.abs(yMax)) * 0.85, rStep * 2));
+    for (let deg = 0; deg < 360; deg += angleStepDeg) {
+      const ang = degToRad(deg);
+      const ray = this.board.create(
+        'segment',
+        [
+          [0, 0],
+          [outerR * Math.cos(ang), outerR * Math.sin(ang)],
+        ],
+        {
+          strokeColor: stroke,
+          strokeWidth: deg % 90 === 0 ? 1.0 : 0.75,
+          dash: deg % 90 === 0 ? 0 : 1,
+          fixed: true,
+          highlight: false,
+          withLabel: false,
+          layer: 1,
+        }
+      );
+      this.polarGridElements.push(ray);
+
+      if (showLabels && deg % (angleStepDeg === 15 ? 30 : angleStepDeg) === 0) {
+        const txt = formatAngleLabel(ang, angleUnit);
+        const lbl = this.board.create(
+          'text',
+          [labelR * Math.cos(ang), labelR * Math.sin(ang), txt],
+          {
+            fontSize: 10,
+            color: labelColor,
+            fixed: true,
+            highlight: false,
+            parse: false,
+            anchorX: 'middle',
+            anchorY: 'middle',
+            layer: 1,
+          }
+        ) as unknown as JXG.GeometryElement;
+        this.polarGridElements.push(lbl);
+      }
+    }
   }
 
   private removeRuntimeEntry(docId: ObjectId, entry: RuntimeEntry): void {
@@ -1470,6 +1623,52 @@ export class JSXGraphAdapter implements GeometryEngine {
       return;
     }
 
+    // Phase A2: Polar curves (positive-radius primary curve + optional dashed negative-radius auxiliary curve)
+    if (def.kind === 'polar_curve') {
+      const polarSegs = ev && ev.kind === 'polar_curve' ? ev.polarSegments ?? [] : [];
+      const splitNeg = Boolean(def.showNegativeRadiusStyle);
+      const posSegs = splitNeg
+        ? polarSegs.filter((s) => !s.isNegativeRadius).map((s) => s.points)
+        : polarSegs.map((s) => s.points);
+      const negSegs = splitNeg
+        ? polarSegs.filter((s) => s.isNegativeRadius).map((s) => s.points)
+        : [];
+      const posXY = flattenSegmentsToXY(posSegs);
+      const curve = this.board.create('curve', [posXY.xs, posXY.ys], {
+        name: def.name,
+        visible,
+        fixed: true,
+        strokeColor: isSelected ? palette.selectedStroke : def.style.strokeColor,
+        strokeWidth: isSelected ? def.style.strokeWidth + 1.2 : def.style.strokeWidth,
+        dash: def.style.dash,
+        withLabel: def.style.labelVisible,
+        label: { color: palette.pointLabel, fontSize: def.style.fontSize },
+      }) as unknown as JXG.GeometryElement;
+
+      if (splitNeg) {
+        const negXY = flattenSegmentsToXY(negSegs);
+        const negCurve = this.board.create('curve', [negXY.xs, negXY.ys], {
+          visible: visible && negXY.xs.length > 0,
+          fixed: true,
+          strokeColor: isSelected ? palette.selectedStroke : (def.negativeRadiusColor ?? '#e11d48'),
+          strokeWidth: isSelected ? def.style.strokeWidth + 1.2 : def.style.strokeWidth,
+          dash: 2,
+          withLabel: false,
+          highlight: false,
+        }) as unknown as JXG.GeometryElement;
+        auxiliaries.push(negCurve);
+      }
+
+      this.registry.set(def.id, {
+        kind: def.kind,
+        primary: curve,
+        auxiliaries,
+        signature: this.objectSignature(def, ev),
+      });
+      this.runtimeToDoc.set(curve.id, def.id);
+      return;
+    }
+
     // Phase 4 & A1: Function plots, parametric curves, and conics (discontinuity-aware NaN-separated polyline curve)
     if (
       def.kind === 'function_plot' ||
@@ -1751,6 +1950,42 @@ export class JSXGraphAdapter implements GeometryEngine {
       return;
     }
 
+    if (def.kind === 'polar_curve') {
+      const polarSegs = ev && ev.kind === 'polar_curve' ? ev.polarSegments ?? [] : [];
+      const splitNeg = Boolean(def.showNegativeRadiusStyle);
+      const posSegs = splitNeg
+        ? polarSegs.filter((s) => !s.isNegativeRadius).map((s) => s.points)
+        : polarSegs.map((s) => s.points);
+      const posXY = flattenSegmentsToXY(posSegs);
+      const curve = entry.primary as unknown as RuntimeElement & { dataX: number[]; dataY: number[] };
+      curve.dataX = posXY.xs;
+      curve.dataY = posXY.ys;
+      curve.setAttribute({
+        name: def.name,
+        visible,
+        strokeColor: isSelected ? palette.selectedStroke : def.style.strokeColor,
+        strokeWidth: isSelected ? def.style.strokeWidth + 1.2 : def.style.strokeWidth,
+        dash: def.style.dash,
+        withLabel: def.style.labelVisible,
+      });
+      if (splitNeg && entry.auxiliaries[0]) {
+        const negSegs = polarSegs.filter((s) => s.isNegativeRadius).map((s) => s.points);
+        const negXY = flattenSegmentsToXY(negSegs);
+        const negCurve = entry.auxiliaries[0] as unknown as RuntimeElement & {
+          dataX: number[];
+          dataY: number[];
+        };
+        negCurve.dataX = negXY.xs;
+        negCurve.dataY = negXY.ys;
+        negCurve.setAttribute({
+          visible: visible && negXY.xs.length > 0,
+          strokeColor: isSelected ? palette.selectedStroke : (def.negativeRadiusColor ?? '#e11d48'),
+          strokeWidth: isSelected ? def.style.strokeWidth + 1.2 : def.style.strokeWidth,
+        });
+      }
+      return;
+    }
+
     if (
       def.kind === 'function_plot' ||
       def.kind === 'parametric_curve' ||
@@ -1955,6 +2190,7 @@ export class JSXGraphAdapter implements GeometryEngine {
         if (!def) continue;
         this.updateRuntimeEntry(def, entry, this.latestEvals.get(id), id === this.selectedId, palette);
       }
+      this.syncPolarGrid(this.currentDoc);
     }
 
     this.board.update();
@@ -2081,14 +2317,16 @@ export class JSXGraphAdapter implements GeometryEngine {
     this.currentViewportBBox = bbox;
     this.callbacks.onViewportChange(bbox, zoomPercent, axisScaleRatio);
 
-    // Re-evaluate viewport-dependent curves (functions, parabolas, hyperbolas) on zoom/pan
+    // Re-evaluate viewport-dependent curves (functions, parabolas, hyperbolas, conics, polar) on zoom/pan
     if (this.currentDoc && !this.isUpdatingViewportCurves) {
+      this.syncPolarGrid(this.currentDoc);
       const hasViewportCurves = Object.values(this.currentDoc.objects).some(
         (o) =>
           o.kind === 'function_plot' ||
           o.kind === 'conic_parabola' ||
           o.kind === 'conic_hyperbola' ||
-          o.kind === 'general_conic'
+          o.kind === 'general_conic' ||
+          o.kind === 'polar_curve'
       );
       if (hasViewportCurves) {
         this.isUpdatingViewportCurves = true;
@@ -2106,7 +2344,8 @@ export class JSXGraphAdapter implements GeometryEngine {
               def.kind === 'function_plot' ||
               def.kind === 'conic_parabola' ||
               def.kind === 'conic_hyperbola' ||
-              def.kind === 'general_conic'
+              def.kind === 'general_conic' ||
+              def.kind === 'polar_curve'
             ) {
               this.updateRuntimeEntry(
                 def,
