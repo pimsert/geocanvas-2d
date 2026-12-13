@@ -28,6 +28,7 @@ import { MESSAGES } from '../i18n/messages';
 import { useDocumentStore } from '../stores/documentStore';
 import { useProjectStore } from '../stores/projectStore';
 import { useUIStore } from '../stores/uiStore';
+import { APP_VERSION } from '../version';
 
 interface HeaderProps {
   onResetViewport: () => void;
@@ -165,8 +166,11 @@ export function Header({ onResetViewport }: HeaderProps) {
               <span className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
                 {t.appName}
               </span>
-              <span className="hidden md:inline-block text-[10px] font-semibold px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300 border border-indigo-200/70 dark:border-indigo-800">
-                {t.phaseBadge}
+              <span
+                data-testid="app-version-badge"
+                className="hidden md:inline-block text-[10px] font-semibold px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300 border border-indigo-200/70 dark:border-indigo-800"
+              >
+                v{APP_VERSION}
               </span>
             </div>
           </div>

@@ -4,11 +4,11 @@ on:
   push:
     branches: [main, 'phase-*']
   pull_request:
-    branches: [main]
+    branches: [main, 'phase-*']
 
 jobs:
   verify:
-    name: Lint, Typecheck, Unit, E2E & Build
+    name: Lint, Typecheck, Unit, Math, Benchmarks & Build
     runs-on: ubuntu-latest
 
     steps:
@@ -30,14 +30,49 @@ jobs:
       - name: TypeScript strict check
         run: npm run typecheck
 
-      - name: Unit & mathematical invariant tests
+      - name: Unit, mathematical invariant & benchmark tests
         run: npm run test
 
       - name: Production build
         run: npm run build
 
-      - name: Install Playwright Chromium
-        run: npx playwright install --with-deps chromium
+      - name: Upload built dist artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: thaigeo-dist
+          path: dist
+          retention-days: 7
 
-      - name: Playwright E2E tests
-        run: npm run test:e2e
+  e2e:
+    name: Cross-Browser E2E (${{ matrix.browser }})
+    needs: verify
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22 LTS
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+          cache: 'npm'
+
+      - name: Clean install dependencies
+        run: npm ci
+
+      - name: Download built dist artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: thaigeo-dist
+          path: dist
+
+      - name: Install Playwright ${{ matrix.browser }}
+        run: npx playwright install --with-deps ${{ matrix.browser }}
+
+      - name: Run Playwright E2E (${{ matrix.browser }})
+        run: npx playwright test --project=${{ matrix.browser }}

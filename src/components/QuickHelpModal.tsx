@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { Keyboard, X } from 'lucide-react';
 import { useUIStore } from '../stores/uiStore';
+import { APP_NAME, APP_REPO_URL, APP_VERSION } from '../version';
 
 export function QuickHelpModal() {
   const open = useUIStore((s) => s.helpOpen);
@@ -92,6 +93,30 @@ export function QuickHelpModal() {
                 ? 'ใช้ SVG/PNG (300–600 DPI) สำหรับเอกสารทั่วไป, Hybrid PDF เมื่อมีป้ายภาษาไทย/LaTeX และ TikZ/XeLaTeX สำหรับเอกสารวิชาการระดับตีพิมพ์'
                 : 'Use SVG/PNG (300–600 DPI) for general documents, Hybrid PDF when Thai/LaTeX labels are present, and TikZ/XeLaTeX for publication-grade papers.'}
             </p>
+          </section>
+
+          <section
+            data-testid="about-section"
+            className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-1 text-[11px] text-slate-500 dark:text-slate-400"
+          >
+            <div className="font-semibold text-slate-700 dark:text-slate-200">
+              {APP_NAME} — Version {APP_VERSION}
+            </div>
+            <div>
+              {isTh
+                ? 'พัฒนาอิสระด้วย React, TypeScript, JSXGraph, KaTeX, Dexie และ jsPDF'
+                : 'Independently built with React, TypeScript, JSXGraph, KaTeX, Dexie & jsPDF.'}
+            </div>
+            <div>
+              <a
+                href={APP_REPO_URL}
+                target="_blank"
+                rel="noreferrer"
+                className="text-indigo-600 dark:text-indigo-400 underline hover:opacity-80"
+              >
+                {APP_REPO_URL}
+              </a>
+            </div>
           </section>
         </div>
       </div>

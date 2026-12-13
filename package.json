@@ -1,7 +1,7 @@
 {
   "name": "thaigeo-studio",
   "private": true,
-  "version": "0.1.0",
+  "version": "1.0.0-rc.1",
   "type": "module",
   "engines": {
     "node": ">=22.13.0 <23.0.0"
@@ -11,7 +11,10 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "test": "vitest run",
-    "test:e2e": "playwright test",
+    "test:e2e": "playwright test --project=chromium",
+    "test:e2e:firefox": "playwright test --project=firefox",
+    "test:e2e:webkit": "playwright test --project=webkit",
+    "test:e2e:all": "playwright test",
     "build": "vite build",
     "preview": "vite preview"
   },

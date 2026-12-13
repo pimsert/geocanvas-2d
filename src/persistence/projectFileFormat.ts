@@ -11,10 +11,11 @@ import {
 } from '../geometry/model/document';
 import { parseExpression } from '../mathematics/expressionEngine';
 import { validateAnnotationContent } from '../mathematics/latexSafety';
+import { APP_VERSION } from '../version';
 
 export const THAIGEO_FORMAT_ID = 'thaigeo.project' as const;
 export const THAIGEO_FILE_FORMAT_VERSION = 1 as const;
-export const THAIGEO_APP_VERSION = '0.1.0' as const;
+export const THAIGEO_APP_VERSION = APP_VERSION;
 export const MAX_PROJECT_FILE_BYTES = 5 * 1024 * 1024; // 5 MB
 export const MAX_OBJECTS_PER_DOCUMENT = 2000;
 
