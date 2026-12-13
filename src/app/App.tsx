@@ -1,13 +1,9 @@
-import { useEffect, useRef } from 'react';
+import { Suspense, lazy, useEffect, useRef } from 'react';
 import { CommandBar } from '../components/CommandBar';
-import { ConstructionProtocolPanel } from '../components/ConstructionProtocolPanel';
-import { ExportFigureModal } from '../components/ExportFigureModal';
 import { GeometryBoard } from '../components/GeometryBoard';
 import { Header } from '../components/Header';
-import { HistoryPanel } from '../components/HistoryPanel';
 import { ObjectExplorer } from '../components/ObjectExplorer';
 import { ProjectBanners } from '../components/ProjectBanners';
-import { ProjectLibraryModal } from '../components/ProjectLibraryModal';
 import { PropertiesInspector } from '../components/PropertiesInspector';
 import { StatusBar } from '../components/StatusBar';
 import { Toolbar } from '../components/Toolbar';
@@ -19,6 +15,22 @@ import { subscribeCrossTabSync, useProjectStore } from '../stores/projectStore';
 import { useRuntimeStore } from '../stores/runtimeStore';
 import { useUIStore } from '../stores/uiStore';
 import { ToolController } from '../tools/toolController';
+
+const ConstructionProtocolPanel = lazy(() =>
+  import('../components/ConstructionProtocolPanel').then((m) => ({ default: m.ConstructionProtocolPanel }))
+);
+const ExportFigureModal = lazy(() =>
+  import('../components/ExportFigureModal').then((m) => ({ default: m.ExportFigureModal }))
+);
+const HistoryPanel = lazy(() =>
+  import('../components/HistoryPanel').then((m) => ({ default: m.HistoryPanel }))
+);
+const ProjectLibraryModal = lazy(() =>
+  import('../components/ProjectLibraryModal').then((m) => ({ default: m.ProjectLibraryModal }))
+);
+const QuickHelpModal = lazy(() =>
+  import('../components/QuickHelpModal').then((m) => ({ default: m.QuickHelpModal }))
+);
 
 export function App() {
   const engineRef = useRef<GeometryEngine | null>(null);
@@ -38,6 +50,8 @@ export function App() {
   const setHideAuxiliaryInPresentation = useUIStore((s) => s.setHideAuxiliaryInPresentation);
   const protocolOpen = useUIStore((s) => s.protocolOpen);
   const setProtocolOpen = useUIStore((s) => s.setProtocolOpen);
+  const exportDialogOpen = useUIStore((s) => s.exportDialogOpen);
+  const helpOpen = useUIStore((s) => s.helpOpen);
 
   const getCascadeDeleteIds = useDocumentStore((s) => s.getCascadeDeleteIds);
   const deleteObject = useDocumentStore((s) => s.deleteObject);
@@ -45,6 +59,7 @@ export function App() {
   const lastSavedRevision = useProjectStore((s) => s.lastSavedRevision);
   const dbRevision = useProjectStore((s) => s.dbRevision);
   const historyOpen = useProjectStore((s) => s.historyOpen);
+  const libraryOpen = useProjectStore((s) => s.libraryOpen);
   const t = MESSAGES[locale];
 
   // Initial load: check recovery drafts, project list, cross-tab sync, and saved UI preferences
@@ -273,8 +288,10 @@ export function App() {
 
         <GeometryBoard engineRef={engineRef} toolControllerRef={toolControllerRef} />
 
-        <ConstructionProtocolPanel />
-        {!presentationMode && <HistoryPanel />}
+        <Suspense fallback={null}>
+          {protocolOpen && <ConstructionProtocolPanel />}
+          {!presentationMode && historyOpen && <HistoryPanel />}
+        </Suspense>
 
         {!presentationMode && inspectorOpen && (
           <div className="absolute inset-y-0 right-0 z-20 lg:static lg:z-auto shadow-lg lg:shadow-none">
@@ -285,8 +302,11 @@ export function App() {
 
       {!presentationMode && <CommandBar />}
       {!presentationMode && <StatusBar />}
-      <ProjectLibraryModal onResetViewport={handleResetViewport} />
-      <ExportFigureModal />
+      <Suspense fallback={null}>
+        {libraryOpen && <ProjectLibraryModal onResetViewport={handleResetViewport} />}
+        {exportDialogOpen && <ExportFigureModal />}
+        {helpOpen && <QuickHelpModal />}
+      </Suspense>
 
       {/* Dependency-Aware Cascade Deletion Confirmation Dialog */}
       {pendingDeleteId && (

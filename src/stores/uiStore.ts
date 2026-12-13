@@ -72,6 +72,7 @@ export interface UIStoreState {
 
   protocolOpen: boolean;
   exportDialogOpen: boolean;
+  helpOpen: boolean;
   presentationMode: boolean;
   hideAuxiliaryInPresentation: boolean;
   playbackVisibleIds: ReadonlySet<ObjectId> | null;
@@ -106,6 +107,7 @@ export interface UIStoreState {
   setDilateFactorInput: (expr: string) => void;
   setProtocolOpen: (open: boolean) => void;
   setExportDialogOpen: (open: boolean) => void;
+  setHelpOpen: (open: boolean) => void;
   setPresentationMode: (on: boolean) => void;
   setHideAuxiliaryInPresentation: (hide: boolean) => void;
   setPlaybackVisibleIds: (ids: ReadonlySet<ObjectId> | null) => void;
@@ -141,6 +143,7 @@ export const useUIStore = create<UIStoreState>((set) => ({
   dilateFactorInput: '2',
   protocolOpen: false,
   exportDialogOpen: false,
+  helpOpen: false,
   presentationMode: false,
   hideAuxiliaryInPresentation: false,
   playbackVisibleIds: null,
@@ -197,6 +200,7 @@ export const useUIStore = create<UIStoreState>((set) => ({
   setDilateFactorInput: (dilateFactorInput) => set({ dilateFactorInput }),
   setProtocolOpen: (protocolOpen) => set({ protocolOpen }),
   setExportDialogOpen: (exportDialogOpen) => set({ exportDialogOpen }),
+  setHelpOpen: (helpOpen) => set({ helpOpen }),
   setPresentationMode: (presentationMode) => set({ presentationMode }),
   setHideAuxiliaryInPresentation: (hideAuxiliaryInPresentation) => set({ hideAuxiliaryInPresentation }),
   setPlaybackVisibleIds: (playbackVisibleIds) => set({ playbackVisibleIds }),

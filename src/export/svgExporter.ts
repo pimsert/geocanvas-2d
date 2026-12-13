@@ -17,32 +17,63 @@ function dashArray(dash: 0 | 1 | 2 | 3): string {
   return '';
 }
 
-function formatReadableMathText(raw: string, contentType: 'plain' | 'latex' | 'mixed'): string {
-  if (contentType === 'plain') return raw;
+export function formatReadableMathText(raw: string, contentType: 'plain' | 'latex' | 'mixed'): string {
+  if (contentType === 'plain') return raw.normalize('NFC');
   // Clean Unicode math rendering for standalone SVG without foreignObject dependency
   return raw
+    .normalize('NFC')
     .replace(/^\$\$|\$\$$/g, '')
     .replace(/\$/g, '')
+    .replace(/\\text\{([^}]+)\}/g, '$1')
+    .replace(/\\mathrm\{([^}]+)\}/g, '$1')
+    .replace(/\\mathbf\{([^}]+)\}/g, '$1')
     .replace(/\\circ/g, '°')
+    .replace(/\\degree/g, '°')
     .replace(/\\angle/g, '∠')
+    .replace(/\\measuredangle/g, '∡')
     .replace(/\\triangle/g, '△')
+    .replace(/\\perp/g, '⊥')
+    .replace(/\\parallel/g, '∥')
     .replace(/\\pi/g, 'π')
     .replace(/\\theta/g, 'θ')
     .replace(/\\alpha/g, 'α')
     .replace(/\\beta/g, 'β')
     .replace(/\\gamma/g, 'γ')
+    .replace(/\\delta/g, 'δ')
+    .replace(/\\lambda/g, 'λ')
+    .replace(/\\mu/g, 'μ')
+    .replace(/\\sigma/g, 'σ')
+    .replace(/\\phi/g, 'φ')
+    .replace(/\\omega/g, 'ω')
     .replace(/\\Delta/g, 'Δ')
+    .replace(/\\Sigma/g, 'Σ')
+    .replace(/\\Omega/g, 'Ω')
+    .replace(/\\infty/g, '∞')
     .replace(/\\sqrt\{([^}]+)\}/g, '√($1)')
     .replace(/\\frac\{([^}]+)\}\{([^}]+)\}/g, '($1)/($2)')
+    .replace(/\\dfrac\{([^}]+)\}\{([^}]+)\}/g, '($1)/($2)')
     .replace(/\\overrightarrow\{([^}]+)\}/g, '$1⃗')
+    .replace(/\\vec\{([^}]+)\}/g, '$1⃗')
+    .replace(/\\overline\{([^}]+)\}/g, '$1̄')
     .replace(/\\cdot/g, '·')
     .replace(/\\times/g, '×')
+    .replace(/\\div/g, '÷')
     .replace(/\\pm/g, '±')
-    .replace(/\\le/g, '≤')
-    .replace(/\\ge/g, '≥')
-    .replace(/\\neq/g, '≠')
+    .replace(/\\leq?/g, '≤')
+    .replace(/\\geq?/g, '≥')
+    .replace(/\\neq?/g, '≠')
+    .replace(/\\approx/g, '≈')
+    .replace(/\\equiv/g, '≡')
+    .replace(/\\sim/g, '∼')
+    .replace(/\\cong/g, '≅')
+    .replace(/\\rightarrow|\\to/g, '→')
+    .replace(/\\Rightarrow/g, '⇒')
     .replace(/\^2/g, '²')
-    .replace(/\^3/g, '³');
+    .replace(/\^3/g, '³')
+    .replace(/_0/g, '₀')
+    .replace(/_1/g, '₁')
+    .replace(/_2/g, '₂')
+    .replace(/_3/g, '₃');
 }
 
 /**

@@ -1,10 +1,10 @@
-import { useMemo, useState } from 'react';
-import { Check, Copy, Download, FileCode2, FileImage, FileText, X } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { AlertTriangle, Check, Copy, Download, FileCode2, FileImage, FileText, X } from 'lucide-react';
 import {
   buildExportScene,
   type ExportOptions,
 } from '../export/exportScene';
-import { exportSceneToVectorPdf, type PdfPageMode } from '../export/pdfExporter';
+import type { PdfPageMode, PdfTypographyMode } from '../export/pdfExporter';
 import { computePngDimensions, exportSceneToPng } from '../export/pngExporter';
 import { ACADEMIC_STYLE_PRESETS, type AcademicStylePresetId } from '../export/stylePresets';
 import { exportSceneToSvg } from '../export/svgExporter';
@@ -13,6 +13,7 @@ import {
   type ThaiFontPreset,
   type TikzExportMode,
 } from '../export/tikzExporter';
+import { containsThaiCharacters } from '../mathematics/latexSafety';
 import { useDocumentStore } from '../stores/documentStore';
 import { useProjectStore } from '../stores/projectStore';
 import { useRuntimeStore } from '../stores/runtimeStore';
@@ -41,10 +42,23 @@ export function ExportFigureModal() {
   const [precision, setPrecision] = useState(3);
   const [dpi, setDpi] = useState(300);
   const [pdfPageMode, setPdfPageMode] = useState<PdfPageMode>('figure');
+  const [pdfTypographyMode, setPdfTypographyMode] = useState<PdfTypographyMode>('hybrid_labels');
   const [tikzMode, setTikzMode] = useState<TikzExportMode>('standalone_xelatex');
   const [fontPreset, setFontPreset] = useState<ThaiFontPreset>('sarabun');
   const [statusMsg, setStatusMsg] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
   const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        setOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, setOpen]);
 
   const isTh = locale === 'th';
 
@@ -125,11 +139,23 @@ export function ExportFigureModal() {
       return;
     }
     if (format === 'pdf') {
-      const res = exportSceneToVectorPdf(scene, { pageMode: pdfPageMode, marginMm: 12 });
+      const { exportSceneToVectorPdf } = await import('../export/pdfExporter');
+      const res = exportSceneToVectorPdf(scene, {
+        pageMode: pdfPageMode,
+        marginMm: 12,
+        typographyMode: pdfTypographyMode,
+      });
       triggerDownload(res.blob, `${safeBase}_${pdfPageMode}.pdf`);
+      const modeTag = res.mode === 'hybrid_labels' ? 'Hybrid PDF' : 'Vector PDF';
+      const extra =
+        res.rasterizedLabelCount > 0
+          ? `, ${res.rasterizedLabelCount} rasterized Thai/LaTeX labels`
+          : res.omittedNonAsciiLabelCount > 0
+            ? `, ${res.omittedNonAsciiLabelCount} non-ASCII labels omitted`
+            : '';
       setStatusMsg({
         kind: 'ok',
-        text: `Exported Vector PDF (${res.pageWidthMm}×${res.pageHeightMm} mm, ${res.vectorPrimitiveCount} vector primitives)`,
+        text: `Exported ${modeTag} (${res.pageWidthMm}×${res.pageHeightMm} mm, ${res.vectorPrimitiveCount} vectors, ${res.embeddedAsciiTextCount} ASCII labels${extra})`,
       });
       return;
     }
@@ -332,21 +358,62 @@ export function ExportFigureModal() {
               </div>
             )}
 
-            {format === 'pdf' && (
-              <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-2">
-                <label className="block font-semibold">{isTh ? 'ขนาดหน้ากระดาษ PDF' : 'PDF Page Size'}</label>
-                <select
-                  data-testid="export-pdf-page"
-                  value={pdfPageMode}
-                  onChange={(e) => setPdfPageMode(e.target.value as PdfPageMode)}
-                  className="w-full px-2 py-1 rounded border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800"
-                >
-                  <option value="figure">{isTh ? 'พอดีขนาดภาพ (Figure-sized)' : 'Figure-sized'}</option>
-                  <option value="a4_portrait">A4 Portrait (210 × 297 mm)</option>
-                  <option value="a4_landscape">A4 Landscape (297 × 210 mm)</option>
-                </select>
-              </div>
-            )}
+            {format === 'pdf' && (() => {
+              const nonAsciiCount = scene.texts.filter(
+                (tx) => tx.contentType !== 'plain' || containsThaiCharacters(tx.text) || !/^[ -~]+$/.test(tx.text)
+              ).length;
+              return (
+                <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-2">
+                  <label className="block font-semibold">{isTh ? 'ขนาดหน้ากระดาษ PDF' : 'PDF Page Size'}</label>
+                  <select
+                    data-testid="export-pdf-page"
+                    value={pdfPageMode}
+                    onChange={(e) => setPdfPageMode(e.target.value as PdfPageMode)}
+                    className="w-full px-2 py-1 rounded border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800"
+                  >
+                    <option value="figure">{isTh ? 'พอดีขนาดภาพ (Figure-sized)' : 'Figure-sized'}</option>
+                    <option value="a4_portrait">A4 Portrait (210 × 297 mm)</option>
+                    <option value="a4_landscape">A4 Landscape (297 × 210 mm)</option>
+                  </select>
+
+                  <label className="block font-semibold pt-1">
+                    {isTh ? 'โหมดข้อความ/คณิตศาสตร์ PDF' : 'PDF Typography Mode'}
+                  </label>
+                  <select
+                    data-testid="export-pdf-typography-mode"
+                    value={pdfTypographyMode}
+                    onChange={(e) => setPdfTypographyMode(e.target.value as PdfTypographyMode)}
+                    className="w-full px-2 py-1 rounded border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800"
+                  >
+                    <option value="hybrid_labels">
+                      {isTh
+                        ? 'Hybrid Publication PDF (เรขาคณิตเวกเตอร์ 100% + ป้ายไทย/LaTeX 300 DPI)'
+                        : 'Hybrid Publication PDF (100% Vector Geometry + 300 DPI Thai/LaTeX Labels)'}
+                    </option>
+                    <option value="vector_ascii">
+                      {isTh
+                        ? 'Pure Vector PDF (เวกเตอร์ล้วน เฉพาะป้ายภาษาอังกฤษ ASCII)'
+                        : 'Pure Vector PDF (Zero Raster, ASCII Labels Only)'}
+                    </option>
+                  </select>
+
+                  {nonAsciiCount > 0 && pdfTypographyMode === 'vector_ascii' && (
+                    <div
+                      role="alert"
+                      data-testid="export-pdf-warning"
+                      className="flex items-start gap-1.5 p-2 rounded-lg bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-800 text-[11px] text-amber-800 dark:text-amber-200"
+                    >
+                      <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                      <span>
+                        {isTh
+                          ? `พบป้ายภาษาไทย/LaTeX จำนวน ${nonAsciiCount} รายการ ซึ่งจะไม่แสดงในโหมด Pure Vector ASCII แนะนำให้เลือก Hybrid PDF หรือส่งออกเป็น TikZ/XeLaTeX`
+                          : `${nonAsciiCount} Thai/LaTeX label(s) will be omitted in Pure Vector ASCII mode. Use Hybrid Publication PDF or TikZ/XeLaTeX for full typography.`}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
 
             {format === 'tikz' && (
               <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-2">

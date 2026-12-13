@@ -6,6 +6,7 @@ import {
   FilePlus2,
   FolderOpen,
   Grid3X3,
+  HelpCircle,
   History,
   Languages,
   ListOrdered,
@@ -69,6 +70,8 @@ export function Header({ onResetViewport }: HeaderProps) {
   const protocolOpen = useUIStore((s) => s.protocolOpen);
   const setProtocolOpen = useUIStore((s) => s.setProtocolOpen);
   const setExportDialogOpen = useUIStore((s) => s.setExportDialogOpen);
+  const helpOpen = useUIStore((s) => s.helpOpen);
+  const setHelpOpen = useUIStore((s) => s.setHelpOpen);
   const presentationMode = useUIStore((s) => s.presentationMode);
   const setPresentationMode = useUIStore((s) => s.setPresentationMode);
   const saveCurrentProject = useProjectStore((s) => s.saveCurrentProject);
@@ -486,6 +489,17 @@ export function Header({ onResetViewport }: HeaderProps) {
           data-testid="btn-toggle-history"
         >
           <History className="w-4 h-4" />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setHelpOpen(!helpOpen)}
+          className={iconBtnClass(helpOpen)}
+          title={isTh ? 'คู่มือใช้งานด่วนและคีย์ลัด' : 'Quick Help & Keyboard Shortcuts'}
+          aria-label={isTh ? 'คู่มือใช้งานด่วน' : 'Quick Help'}
+          data-testid="btn-help"
+        >
+          <HelpCircle className="w-4 h-4" />
         </button>
 
         <button
