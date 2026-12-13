@@ -21,7 +21,7 @@ with full dynamic integration into `GeometryDocument` (`schemaVersion: 5`), the 
 ## 3. Symmetric 2×2 Eigensolver & Classification (`src/geometry/constructions/generalConic.ts`)
 
 - **Scale-invariant normalization**: divides `(A, B, C, D, E, F)` by $S = \max(|A|, |B|, |C|, |D|, |E|, |F|)$ with deterministic sign canonicalization.
-- **Stable eigendecomposition (`eigenSymmetric2x2`)**: computes the dominant eigenvalue via `Math.hypot` and the smaller eigenvalue via $\det(Q) / \lambda_1$ to avoid catastrophic cancellation, producing a right-handed orthonormal eigenbasis ($\det([v_1, v_2]) = +1$).
+- **Stable eigendecomposition (`eigenSymmetric2x2`)**: computes the dominant eigenvalue via `Math.hypot` and `trace + sign(trace)*rad` (avoiding cancellation in $\lambda_1$), and recovers $\lambda_2 = \det(Q) / \lambda_1$ (avoiding trace-vs-radical cancellation; note that IEEE-754 evaluation of $\det(Q) = ac - (B/2)^2$ can still lose relative precision for extremely ill-conditioned near-rank-1 matrices where $ac \approx (B/2)^2$, which is explicitly surfaced via `conditionNumber` and `uncertain_near_degenerate`). Produces a right-handed orthonormal eigenbasis ($\det([v_1, v_2]) = +1$).
 - **Separate domain tolerances (`CONIC_TOLERANCES`)**:
   - `COEFF_ZERO_REL = 1e-12`, `EIGEN_RANK_REL = 1e-9`, `CONST_ZERO_REL = 1e-9`, `LINEAR_ZERO_REL = 1e-9`, `ISOTROPY_REL = 1e-7`, `NEAR_DEGENERATE_REL = 1e-5`.
 - **11+1 Complete Classifications**:

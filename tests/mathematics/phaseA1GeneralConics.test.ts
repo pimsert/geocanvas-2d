@@ -406,4 +406,49 @@ describe('Phase A1D–A1F: 2x2 Eigensolver, 11+1 Conic Classification & Geometri
       `[Phase A1 Metamorphic Suite] seed=20261101 cases=${totalCases} maxMetricErr=${maxMetricErr.toExponential(3)} maxNormalizedResidual=${maxResidual.toExponential(3)}`
     );
   });
+
+  it('A2A hardening: handles extreme representable scales (1e-100, 1e100), mixed magnitudes, and continuous rotation stability', () => {
+    // 1. Extreme uniform scales: 1e-100 and 1e100 must not underflow/overflow after normalization
+    for (const s of [1e-100, 1e100]) {
+      const ell = analyzeGeneralConic({ A: 5 * s, B: 6 * s, C: 5 * s, D: 0, E: 0, F: -8 * s });
+      expect(ell.classification).toBe('ellipse');
+      expect(ell.semiMajor).toBeCloseTo(2, 10);
+      expect(ell.semiMinor).toBeCloseTo(1, 10);
+      expect(ell.foci).toHaveLength(2);
+    }
+
+    // 2. Mixed-magnitude well-conditioned ellipse (ratio 1e4) vs near-rank-deficient (ratio 1e8)
+    const anisotropic = analyzeGeneralConic({ A: 1, B: 0, C: 1e-4, D: 0, E: 0, F: -1 });
+    expect(anisotropic.classification).toBe('ellipse');
+    expect(anisotropic.semiMajor).toBeCloseTo(100, 8);
+    expect(anisotropic.semiMinor).toBeCloseTo(1, 8);
+
+    const nearRankDef = analyzeGeneralConic({ A: 1, B: 0, C: 1e-7, D: 0, E: 0, F: -1 });
+    expect(nearRankDef.confidence).toBe('uncertain_near_degenerate');
+    expect(nearRankDef.conditionNumber).toBeGreaterThan(1e6);
+
+    // 3. Circle explicitly discloses non-unique principal-axis basis
+    const cir = analyzeGeneralConic({ A: 3, B: 0, C: 3, D: -6, E: 12, F: 3 });
+    expect(cir.classification).toBe('circle');
+    expect(cir.hasRepeatedEigenvalues).toBe(true);
+    expect(cir.principalDirections).toHaveLength(0);
+
+    // 4. Continuous rotation sweep (0 -> pi/2): semi-axes and focal distance remain invariant
+    for (let step = 0; step <= 12; step++) {
+      const theta = (step / 12) * (Math.PI / 2);
+      const coeffs = rigidTransformQuadratic(
+        { A: 1 / 9, B: 0, C: 1 / 4, D: 0, E: 0, F: -1 },
+        theta,
+        1.5,
+        -0.5,
+        1,
+        false
+      );
+      const res = analyzeGeneralConic(coeffs);
+      expect(res.classification).toBe('ellipse');
+      expect(res.semiMajor).toBeCloseTo(3, 10);
+      expect(res.semiMinor).toBeCloseTo(2, 10);
+      expect(dist(res.foci[0]!, res.foci[1]!)).toBeCloseTo(2 * Math.sqrt(5), 10);
+    }
+  });
 });
