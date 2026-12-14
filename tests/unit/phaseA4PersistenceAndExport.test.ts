@@ -73,7 +73,7 @@ describe('Phase A4.4: Commands, Dynamic Slider Rename, Migrations, Persistence &
     const base = createEmptyDocument('th');
     const v7Raw = JSON.stringify({ ...base, schemaVersion: 7 });
     const migrated = parseDocument(v7Raw);
-    expect(migrated.schemaVersion).toBe(8);
+    expect(migrated.schemaVersion).toBe(9);
 
     // Reject future v99
     const v99Raw = JSON.stringify({ ...base, schemaVersion: 99 });
@@ -95,7 +95,7 @@ describe('Phase A4.4: Commands, Dynamic Slider Rename, Migrations, Persistence &
       const parsed = parseAndValidateProjectFile(raw);
       expect(parsed.ok).toBe(true);
       if (parsed.ok) {
-        expect(parsed.project.document.schemaVersion).toBe(8);
+        expect(parsed.project.document.schemaVersion).toBe(9);
         const evals = evaluateDocument(parsed.project.document);
         for (const id of parsed.project.document.constructionOrder) {
           expect(evals.get(id)?.status).toBe('defined');
