@@ -34,6 +34,8 @@ export interface PolarCoordResult {
   r: number;
   thetaRad: number | null;
   angleDefined: boolean;
+  isExactOrigin: boolean;
+  isNearOrigin: boolean;
 }
 
 export interface CartesianCoordResult {
@@ -104,7 +106,8 @@ export function polarToCartesian(
 
 /**
  * Convert Cartesian coordinates (x, y) to polar (r, thetaRad).
- * At the origin (hypot(x, y) <= ORIGIN_EPS), thetaRad is null and angleDefined is false.
+ * Distinguishes exact origin (x === 0 && y === 0 -> angleDefined: false) from
+ * small representable nonzero points (0 < r <= ORIGIN_EPS -> angleDefined: true, isNearOrigin: true).
  */
 export function cartesianToPolar(
   x: number,
@@ -115,8 +118,15 @@ export function cartesianToPolar(
     return { ok: false, message: 'Cartesian coordinates (x, y) must be finite numbers.' };
   }
   const r = Math.hypot(x, y);
-  if (r <= POLAR_LIMITS.ORIGIN_EPS) {
-    return { ok: true, r: 0, thetaRad: null, angleDefined: false };
+  if (x === 0 && y === 0) {
+    return {
+      ok: true,
+      r: 0,
+      thetaRad: null,
+      angleDefined: false,
+      isExactOrigin: true,
+      isNearOrigin: true,
+    };
   }
   const raw = Math.atan2(y, x);
   return {
@@ -124,6 +134,8 @@ export function cartesianToPolar(
     r,
     thetaRad: normalizeAngleRad(raw, range),
     angleDefined: true,
+    isExactOrigin: false,
+    isNearOrigin: r <= POLAR_LIMITS.ORIGIN_EPS,
   };
 }
 

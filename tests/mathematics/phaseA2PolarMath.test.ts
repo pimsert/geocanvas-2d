@@ -313,4 +313,50 @@ describe('Phase A2B, A2E & A2M: Polar Curve Geometry, r^2 Branches & Discontinui
     expect(maxErr).toBeLessThan(1e-11);
     console.log(`[Phase A2 Metamorphic Suite] seed=20261202 cases=${cases} maxErr=${maxErr.toExponential(3)}`);
   });
+
+  it('A3A hardening: distinguishes exact origin from small nonzero scales and surfaces sampling budget warnings', () => {
+    // 1. Exact origin vs small representable nonzero points
+    const exact0 = cartesianToPolar(0, 0);
+    expect(exact0.ok).toBe(true);
+    if (exact0.ok) {
+      expect(exact0.isExactOrigin).toBe(true);
+      expect(exact0.isNearOrigin).toBe(true);
+      expect(exact0.angleDefined).toBe(false);
+      expect(exact0.thetaRad).toBeNull();
+    }
+
+    const tinyPosX = cartesianToPolar(1e-15, 0);
+    expect(tinyPosX.ok).toBe(true);
+    if (tinyPosX.ok) {
+      expect(tinyPosX.isExactOrigin).toBe(false);
+      expect(tinyPosX.isNearOrigin).toBe(true);
+      expect(tinyPosX.angleDefined).toBe(true);
+      expect(tinyPosX.thetaRad).toBeCloseTo(0, 12);
+    }
+
+    const tinyDiag = cartesianToPolar(-1e-14, 1e-14, 'unsigned');
+    expect(tinyDiag.ok).toBe(true);
+    if (tinyDiag.ok) {
+      expect(tinyDiag.isExactOrigin).toBe(false);
+      expect(tinyDiag.isNearOrigin).toBe(true);
+      expect(tinyDiag.angleDefined).toBe(true);
+      expect(tinyDiag.thetaRad).toBeCloseTo((3 * Math.PI) / 4, 10);
+    }
+
+    // 2. High-frequency rose curve with tight budget explicitly reports budget exhaustion warning
+    const hiFreq = samplePolarCurve({
+      expression: '2*cos(25*theta)',
+      variant: 'explicit',
+      thetaMin: 0,
+      thetaMax: 2 * Math.PI,
+      sampleBudget: 64,
+      env: { variables: {} },
+      bbox,
+    });
+    expect(hiFreq.ok).toBe(true);
+    if (hiFreq.ok) {
+      expect(hiFreq.budgetStatus.hitMaxSamples).toBe(true);
+      expect(hiFreq.budgetStatus.warnings.length).toBeGreaterThan(0);
+    }
+  });
 });
