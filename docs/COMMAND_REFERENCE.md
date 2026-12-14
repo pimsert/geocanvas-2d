@@ -53,6 +53,7 @@ Derived directly from `src/mathematics/commandRegistry.ts`. ThaiGeo Studio suppo
 | **Polar** | `Polar` | `Polar(expr)` or `Polar(expr, thetaMin, thetaMax)` | `rose = Polar("3*cos(5*theta)", 0, pi)` |
 | | `PolarSquared` | `PolarSquared(expr)` or `PolarSquared(expr, thetaMin, thetaMax)` | `lem = PolarSquared("9*cos(2*theta)")` |
 | | `PolarPoint` | `PolarPoint(curve, theta[, "positive"|"negative"])` | `P = PolarPoint(lem, pi/6, "positive")` |
+| **Implicit** | `Implicit` | `Implicit(equation[, "draft"|"standard"|"high"])` | `fol = Implicit("x^3 + y^3 = 3*x*y", "high")` |
 
 ## 3. Error Conditions & Security Limits
 - Rejects undefined object references, wrong argument arity/types, dependency cycles, non-finite numbers, expression length > 300 chars, AST depth > 32, and AST nodes > 128.

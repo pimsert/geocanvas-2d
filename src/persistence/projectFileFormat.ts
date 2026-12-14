@@ -10,6 +10,7 @@ import {
   type GeometryDocument,
 } from '../geometry/model/document';
 import { parseExpression } from '../mathematics/expressionEngine';
+import { splitImplicitEquation } from '../mathematics/implicitExpression';
 import { validateAnnotationContent } from '../mathematics/latexSafety';
 import { POLAR_LIMITS } from '../mathematics/polar';
 import { splitConicEquation } from '../mathematics/quadraticPolynomial';
@@ -146,6 +147,16 @@ export function validateDocumentExpressions(
       exprs.push({ field: 'expression', value: obj.expression });
     } else if (obj.kind === 'polar_point') {
       exprs.push({ field: 'thetaExpr', value: obj.thetaExpr });
+    } else if (obj.kind === 'implicit_curve') {
+      const split = splitImplicitEquation(obj.equation);
+      if (!split.ok) {
+        return {
+          ok: false,
+          message: `Invalid implicit equation in "${obj.name}": ${split.message}`,
+        };
+      }
+      exprs.push({ field: 'equation.lhs', value: split.lhs });
+      if (split.rhs) exprs.push({ field: 'equation.rhs', value: split.rhs });
     } else if (obj.kind === 'text_annotation') {
       // Subphase 7A hardening: validate LaTeX allowlist & dynamic {{expr}} placeholders on untrusted import
       const latexCheck = validateAnnotationContent(obj.text, obj.contentType ?? 'plain');
@@ -297,11 +308,11 @@ export function parseAndValidateProjectFile(rawJson: string): ProjectImportResul
       };
     }
     const rawSchemaVer = typeof rawDoc.schemaVersion === 'number' ? rawDoc.schemaVersion : 0;
-    if (rawSchemaVer > 6) {
+    if (rawSchemaVer > 7) {
       return {
         ok: false,
         code: 'future_version',
-        message: `GeometryDocument schemaVersion ${rawSchemaVer} is newer than supported v6.`,
+        message: `GeometryDocument schemaVersion ${rawSchemaVer} is newer than supported v7.`,
       };
     }
 
@@ -364,14 +375,14 @@ export function parseAndValidateProjectFile(rawJson: string): ProjectImportResul
     return {
       ok: true,
       project: validated.data,
-      migratedFromSchema: rawSchemaVer !== 6 ? rawSchemaVer : undefined,
+      migratedFromSchema: rawSchemaVer !== 7 ? rawSchemaVer : undefined,
       wasRawDocument: false,
     };
   }
 
-  // Case 2: Historical raw GeometryDocument fixture (v1–v6)
+  // Case 2: Historical raw GeometryDocument fixture (v1–v7)
   if ('schemaVersion' in rec && typeof rec.schemaVersion === 'number') {
-    if (rec.schemaVersion > 6) {
+    if (rec.schemaVersion > 7) {
       return {
         ok: false,
         code: 'future_version',

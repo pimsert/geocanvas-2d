@@ -141,6 +141,7 @@ const TOOL_GROUPS: ToolGroup[] = [
       { id: 'hyperbola', activeTool: 'hyperbola', available: true, labelKey: 'hyperbola', icon: Spline },
       { id: 'general_conic', activeTool: 'general_conic', available: true, labelKey: 'general_conic', icon: Spline },
       { id: 'polar_curve', activeTool: 'polar_curve', available: true, labelKey: 'polar_curve', icon: Compass },
+      { id: 'implicit_curve', activeTool: 'implicit_curve', available: true, labelKey: 'implicit_curve', icon: Spline },
       { id: 'right_angle_marker', activeTool: 'right_angle_marker', available: true, labelKey: 'right_angle_marker', icon: Square },
       { id: 'equal_length_marker', activeTool: 'equal_length_marker', available: true, labelKey: 'equal_length_marker', icon: Equal },
       { id: 'equal_angle_marker', activeTool: 'equal_angle_marker', available: true, labelKey: 'equal_angle_marker', icon: Compass },
@@ -179,6 +180,26 @@ export function Toolbar() {
   const [polarVariantInput, setPolarVariantInput] = useState<'explicit' | 'r_squared'>('explicit');
   const [polarExprInput, setPolarExprInput] = useState('2*cos(5*theta)');
   const [polarError, setPolarError] = useState<string | null>(null);
+  const [implicitEqInput, setImplicitEqInput] = useState('x^3 + y^3 = 3*x*y');
+  const [implicitError, setImplicitError] = useState<string | null>(null);
+
+  const handleCreateImplicitCurve = () => {
+    const doc = useDocumentStore.getState().document;
+    const res = parseAndCompileCommand(`Implicit("${implicitEqInput.trim()}")`, doc);
+    if (!res.ok) {
+      setImplicitError(res.error);
+      return;
+    }
+    setImplicitError(null);
+    if (res.created && res.created.length > 0) {
+      useDocumentStore.getState().commitBatchCreate(res.created, 'Create implicit curve');
+      if (res.selectId) {
+        setSelectedId(res.selectId);
+        setInspectorOpen(true);
+      }
+      setActiveTool('select');
+    }
+  };
 
   const handleCreatePolarCurve = () => {
     const doc = useDocumentStore.getState().document;
@@ -526,6 +547,45 @@ export function Toolbar() {
           {polarError && (
             <span data-testid="param-polar-error" className="text-rose-600 dark:text-rose-400 text-[11px] font-medium">
               {polarError}
+            </span>
+          )}
+        </div>
+      )}
+
+      {activeTool === 'implicit_curve' && (
+        <div
+          data-testid="tool-params-implicit"
+          className="px-3 py-1.5 border-t border-slate-200/70 dark:border-slate-800 flex flex-wrap items-center gap-2 text-xs bg-white/80 dark:bg-slate-900"
+        >
+          <label htmlFor="param-implicit-eq-input" className="font-medium text-slate-600 dark:text-slate-300">
+            {locale === 'th' ? 'สมการโดยนัย:' : 'Implicit Equation:'}
+          </label>
+          <input
+            id="param-implicit-eq-input"
+            data-testid="param-implicit-eq-input"
+            type="text"
+            maxLength={240}
+            value={implicitEqInput}
+            onChange={(e) => {
+              setImplicitEqInput(e.target.value);
+              if (implicitError) setImplicitError(null);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') handleCreateImplicitCurve();
+            }}
+            className="w-64 px-2 py-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 font-mono-math text-xs"
+          />
+          <button
+            type="button"
+            data-testid="param-implicit-create-btn"
+            onClick={handleCreateImplicitCurve}
+            className="px-2.5 py-1 rounded bg-rose-600 hover:bg-rose-700 text-white font-semibold text-xs cursor-pointer"
+          >
+            {locale === 'th' ? 'สร้างกราฟโดยนัย' : 'Create Implicit'}
+          </button>
+          {implicitError && (
+            <span data-testid="param-implicit-error" className="text-rose-600 dark:text-rose-400 text-[11px] font-medium">
+              {implicitError}
             </span>
           )}
         </div>
