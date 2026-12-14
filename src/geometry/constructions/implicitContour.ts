@@ -106,19 +106,24 @@ export function asymptoticDeciderPositiveConnected(
   f11: number,
   f01: number
 ): { positiveConnected: boolean; isDegenerateSaddle: boolean; saddleValue: number } {
-  const denom = f00 + f11 - f10 - f01;
-  const scale = Math.max(Math.abs(f00), Math.abs(f10), Math.abs(f11), Math.abs(f01), 1e-30);
-  if (Math.abs(denom) <= 1e-14 * scale) {
+  const scale = Math.max(Math.abs(f00), Math.abs(f10), Math.abs(f11), Math.abs(f01), 1e-300);
+  // Normalize before multiplying to prevent IEEE-754 overflow at extreme scales (e.g. 1e200)
+  const a = f00 / scale;
+  const b = f10 / scale;
+  const c = f11 / scale;
+  const d = f01 / scale;
+  const denom = a + c - b - d;
+  if (Math.abs(denom) <= 1e-14) {
     // Degenerate bilinear saddle: deterministic tie-break
-    const avg = 0.25 * (f00 + f10 + f11 + f01);
+    const avg = 0.25 * (a + b + c + d) * scale;
     return { positiveConnected: avg > 0, isDegenerateSaddle: true, saddleValue: avg };
   }
-  const saddleValue = (f00 * f11 - f10 * f01) / denom;
-  const isDegenerateSaddle = Math.abs(saddleValue) <= 1e-12 * scale;
+  const normSaddle = (a * c - b * d) / denom;
+  const isDegenerateSaddle = Math.abs(normSaddle) <= 1e-12;
   return {
-    positiveConnected: saddleValue > 0,
+    positiveConnected: normSaddle > 0,
     isDegenerateSaddle,
-    saddleValue,
+    saddleValue: normSaddle * scale,
   };
 }
 
@@ -264,7 +269,9 @@ export function extractImplicitContourFromCompiled(
   const zeroTol = IMPLICIT_LIMITS.ZERO_REL_TOL * fieldScale;
 
   if (maxAbsF <= 1e-14) {
-    warnings.push('Scalar field evaluates to 0 across all valid grid samples (identically zero or flat zero field).');
+    warnings.push(
+      'All valid grid samples evaluated to 0 (flat sampled field; finite sampling does not symbolically prove F(x,y) ≡ 0).'
+    );
     return {
       ok: true,
       status: 'constant_zero_field',
@@ -294,7 +301,9 @@ export function extractImplicitContourFromCompiled(
   }
 
   if (Math.abs(maxF - minF) <= 1e-14 * fieldScale && minAbsF > 1e-14) {
-    warnings.push('Scalar field is constant and nonzero across all valid samples.');
+    warnings.push(
+      'All valid grid samples evaluated to the same nonzero value (flat sampled field; finite sampling does not symbolically prove emptiness).'
+    );
     return {
       ok: true,
       status: 'constant_nonzero_field',

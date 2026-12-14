@@ -275,4 +275,18 @@ describe('Phase A3E–A3J & A3R: Marching Squares Geometry, Topology, Difficult 
       `[Phase A3 Metamorphic Suite] seed=20261303 cases=${totalCases} maxNormalizedResidual=${maxNormResidual.toExponential(3)}`
     );
   });
+
+  it('A4.0 hardening: Asymptotic Decider avoids overflow at 1e200 and constant-field warnings disclose finite-sampling semantics', () => {
+    const huge = 1e200;
+    const s = asymptoticDeciderPositiveConnected(2 * huge, -huge, 2 * huge, -huge);
+    expect(Number.isFinite(s.saddleValue)).toBe(true);
+    expect(s.positiveConnected).toBe(true);
+    expect(s.saddleValue / huge).toBeCloseTo(0.5, 12);
+
+    const zeroF = extractImplicitContour({ equation: '0 = 0', bbox, env: { variables: {} } });
+    expect(zeroF.ok).toBe(true);
+    if (zeroF.ok) {
+      expect(zeroF.warnings[0]).toContain('finite sampling');
+    }
+  });
 });
