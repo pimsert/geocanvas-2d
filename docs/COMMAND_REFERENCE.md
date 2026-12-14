@@ -54,6 +54,8 @@ Derived directly from `src/mathematics/commandRegistry.ts`. ThaiGeo Studio suppo
 | | `PolarSquared` | `PolarSquared(expr)` or `PolarSquared(expr, thetaMin, thetaMax)` | `lem = PolarSquared("9*cos(2*theta)")` |
 | | `PolarPoint` | `PolarPoint(curve, theta[, "positive"|"negative"])` | `P = PolarPoint(lem, pi/6, "positive")` |
 | **Implicit** | `Implicit` | `Implicit(equation[, "draft"|"standard"|"high"])` | `fol = Implicit("x^3 + y^3 = 3*x*y", "high")` |
+| **Inequalities** | `Inequality` | `Inequality(expr[, hatchPattern])` (supports `<`, `<=`, `>`, `>=`, chained `1 <= x^2+y^2 <= 4`) | `R1 = Inequality("1 <= x^2 + y^2 <= 4", "diagonal_fwd")` |
+| | `Region` | `Region("intersection"|"union", expr1, expr2, ...)` | `S = Region("intersection", "x^2+y^2 <= 9", "y > x - 1")` |
 
 ## 3. Error Conditions & Security Limits
 - Rejects undefined object references, wrong argument arity/types, dependency cycles, non-finite numbers, expression length > 300 chars, AST depth > 32, and AST nodes > 128.
