@@ -7,6 +7,9 @@ import {
 } from '../mathematics/latexSafety';
 import type { ExportScene } from './exportScene';
 
+/** Exact CSS pixel (1/96 in) to TeX point (1/72.27 in) conversion factor */
+export const CSS_PX_TO_TEX_PT = 72.27 / 96;
+
 export type TikzExportMode = 'fragment' | 'tikzpicture' | 'standalone_xelatex' | 'pgfplots';
 export type ThaiFontPreset = 'sarabun' | 'th_sarabun_new' | 'latin_modern' | 'euclid';
 
@@ -312,8 +315,8 @@ export function exportSceneToTikz(
           : containsThaiCharacters(rawText)
             ? escapePlainTextForLatex(rawText)
             : `$${escapePlainTextForLatex(rawText)}$`;
-      const oxPt = (pt.labelOffsetX * 0.75).toFixed(1);
-      const oyPt = (pt.labelOffsetY * 0.75).toFixed(1);
+      const oxPt = (pt.labelOffsetX * CSS_PX_TO_TEX_PT).toFixed(2);
+      const oyPt = (pt.labelOffsetY * CSS_PX_TO_TEX_PT).toFixed(2);
       const labelColOpt = pt.labelColor ? `, color=${hexToTikzRgb(pt.labelColor)}` : '';
       body.push(
         `  \\node[anchor=west, shift={(${oxPt}pt,${oyPt}pt)}${labelColOpt}] at (${tid}) {${formattedLabel}};`
