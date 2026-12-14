@@ -11,6 +11,7 @@ import {
 } from '../geometry/model/document';
 import { parseExpression } from '../mathematics/expressionEngine';
 import { splitImplicitEquation } from '../mathematics/implicitExpression';
+import { parseInequalityString } from '../mathematics/inequalityExpression';
 import { validateAnnotationContent } from '../mathematics/latexSafety';
 import { POLAR_LIMITS } from '../mathematics/polar';
 import { splitConicEquation } from '../mathematics/quadraticPolynomial';
@@ -157,6 +158,16 @@ export function validateDocumentExpressions(
       }
       exprs.push({ field: 'equation.lhs', value: split.lhs });
       if (split.rhs) exprs.push({ field: 'equation.rhs', value: split.rhs });
+    } else if (obj.kind === 'inequality_region') {
+      for (let i = 0; i < obj.constraints.length; i++) {
+        const parsedIneq = parseInequalityString(obj.constraints[i]!);
+        if (!parsedIneq.ok) {
+          return {
+            ok: false,
+            message: `Invalid inequality constraint #${i + 1} in "${obj.name}": ${parsedIneq.message}`,
+          };
+        }
+      }
     } else if (obj.kind === 'text_annotation') {
       // Subphase 7A hardening: validate LaTeX allowlist & dynamic {{expr}} placeholders on untrusted import
       const latexCheck = validateAnnotationContent(obj.text, obj.contentType ?? 'plain');
@@ -170,6 +181,22 @@ export function validateDocumentExpressions(
       let m: RegExpExecArray | null;
       while ((m = placeholderRe.exec(obj.text)) !== null) {
         exprs.push({ field: 'text{{expr}}', value: m[1]!.trim() });
+      }
+    }
+
+    // Phase A4: validate custom LaTeX / Mixed object captions on untrusted import
+    if (obj.style.labelCaption && (obj.style.labelMode === 'caption_latex' || obj.style.labelMode === 'caption_mixed')) {
+      const capMode = obj.style.labelMode === 'caption_latex' ? 'latex' : 'mixed';
+      const rawCap =
+        capMode === 'latex'
+          ? obj.style.labelCaption.trim().replace(/^\$\$|\$\$$/g, '').replace(/^\$|\$$/g, '').trim()
+          : obj.style.labelCaption;
+      const capCheck = validateAnnotationContent(rawCap, capMode);
+      if (!capCheck.ok) {
+        return {
+          ok: false,
+          message: `Unsafe label caption in "${obj.name}": ${capCheck.message}`,
+        };
       }
     }
 
@@ -308,11 +335,11 @@ export function parseAndValidateProjectFile(rawJson: string): ProjectImportResul
       };
     }
     const rawSchemaVer = typeof rawDoc.schemaVersion === 'number' ? rawDoc.schemaVersion : 0;
-    if (rawSchemaVer > 7) {
+    if (rawSchemaVer > 8) {
       return {
         ok: false,
         code: 'future_version',
-        message: `GeometryDocument schemaVersion ${rawSchemaVer} is newer than supported v7.`,
+        message: `GeometryDocument schemaVersion ${rawSchemaVer} is newer than supported v8.`,
       };
     }
 
@@ -375,14 +402,14 @@ export function parseAndValidateProjectFile(rawJson: string): ProjectImportResul
     return {
       ok: true,
       project: validated.data,
-      migratedFromSchema: rawSchemaVer !== 7 ? rawSchemaVer : undefined,
+      migratedFromSchema: rawSchemaVer !== 8 ? rawSchemaVer : undefined,
       wasRawDocument: false,
     };
   }
 
-  // Case 2: Historical raw GeometryDocument fixture (v1–v7)
+  // Case 2: Historical raw GeometryDocument fixture (v1–v8)
   if ('schemaVersion' in rec && typeof rec.schemaVersion === 'number') {
-    if (rec.schemaVersion > 7) {
+    if (rec.schemaVersion > 8) {
       return {
         ok: false,
         code: 'future_version',

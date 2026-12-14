@@ -15,6 +15,8 @@ import { useRuntimeStore } from '../stores/runtimeStore';
 import { useUIStore } from '../stores/uiStore';
 import { ConicAnalysisSection } from './ConicAnalysisSection';
 import { ImplicitCurveSection } from './ImplicitCurveSection';
+import { InequalityRegionSection } from './InequalityRegionSection';
+import { MathematicalLabelEditor } from './MathematicalLabelEditor';
 import { formatEvaluatedSummary } from './ObjectExplorer';
 import { PolarCurveSection } from './PolarCurveSection';
 
@@ -268,6 +270,15 @@ export function PropertiesInspector() {
               key={`${selectedObj.id}:${selectedObj.equation}:${selectedObj.quality ?? 'standard'}`}
               curve={selectedObj}
               evaluation={evaluation?.kind === 'implicit_curve' ? evaluation : undefined}
+            />
+          )}
+
+          {/* Type-specific parameters: Inequality Region (Phase A4) */}
+          {selectedObj.kind === 'inequality_region' && (
+            <InequalityRegionSection
+              key={`${selectedObj.id}:${selectedObj.constraints.join('|')}:${selectedObj.combineMode}:${selectedObj.hatchPattern ?? 'solid'}`}
+              region={selectedObj}
+              evaluation={evaluation?.kind === 'inequality_region' ? evaluation : undefined}
             />
           )}
 
@@ -650,24 +661,12 @@ export function PropertiesInspector() {
             </div>
           )}
 
-          {/* Label visibility & Lock toggles */}
-          <div className="flex items-center justify-between gap-2 pt-1">
-            {!isTxt && (
-              <label className="inline-flex items-center gap-1.5 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
-                <input
-                  type="checkbox"
-                  data-testid="inspector-label-visible"
-                  checked={selectedObj.style.labelVisible}
-                  onChange={(e) =>
-                    updatePointStyle(selectedObj.id, { labelVisible: e.target.checked })
-                  }
-                  className="accent-indigo-600"
-                />
-                <span>{t.inspector.labelVisible}</span>
-              </label>
-            )}
+          {/* Label & LaTeX Mathematical Annotation Editor (Phase A4) */}
+          {!isTxt && <MathematicalLabelEditor obj={selectedObj} />}
 
-            {isPt && (
+          {/* Lock toggle (Points only) */}
+          {isPt && (
+            <div className="flex items-center justify-end gap-2 pt-1">
               <button
                 type="button"
                 data-testid="inspector-lock-toggle"
@@ -677,8 +676,8 @@ export function PropertiesInspector() {
                 {selectedObj.locked ? <Lock className="w-3 h-3" /> : <Unlock className="w-3 h-3" />}
                 <span>{t.inspector.locked}</span>
               </button>
-            )}
-          </div>
+            </div>
+          )}
 
           {/* Visibility & Delete */}
           <div className="pt-2 border-t border-slate-200 dark:border-slate-800 flex items-center gap-2">

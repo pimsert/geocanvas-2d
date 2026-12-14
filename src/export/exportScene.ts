@@ -16,6 +16,11 @@ import {
   type GeometryDocument,
   type ObjectId,
 } from '../geometry/model/document';
+import {
+  resolveEffectiveLabelOffset,
+  resolveObjectAnchor,
+  resolveObjectLabelContent,
+} from '../geometry/labels/labelEngine';
 import { degToRad, formatAngleLabel, formatPiFractionLatex } from '../mathematics/polar';
 import {
   ACADEMIC_STYLE_PRESETS,
@@ -64,6 +69,10 @@ export interface ScenePoint {
   labelVisible: boolean;
   labelOffsetX: number;
   labelOffsetY: number;
+  labelText?: string;
+  labelContentType?: 'plain' | 'latex' | 'mixed';
+  labelColor?: string;
+  labelFontSize?: number;
   auxiliary: boolean;
 }
 
@@ -155,6 +164,22 @@ export interface SceneText {
   fontFamily: string;
 }
 
+export interface SceneRegion {
+  id: ObjectId;
+  name: string;
+  fillPolygons: Vec2[][];
+  hatchSegments: Array<[Vec2, Vec2]>;
+  solidBoundarySegments: Array<[Vec2, Vec2]>;
+  dashedBoundarySegments: Array<[Vec2, Vec2]>;
+  fillColor: string;
+  fillOpacity: number;
+  strokeColor: string;
+  strokeWidth: number;
+  hatchPattern: string;
+  showBoundary: boolean;
+  auxiliary: boolean;
+}
+
 export interface ExportScene {
   widthMm: number;
   heightMm: number;
@@ -162,6 +187,7 @@ export interface ExportScene {
   bounds: BoundingBox;
   preset: AcademicStylePreset;
   options: ExportOptions;
+  regions: SceneRegion[];
   points: ScenePoint[];
   linears: SceneLinear[];
   circles: SceneCircle[];
@@ -300,6 +326,7 @@ export function buildExportScene(
   // Final evaluation locked to exact equal-aspect export bounds (ensures viewport-dependent curves match!)
   const evals = evaluateDocument(doc, {}, bounds);
 
+  const regions: SceneRegion[] = [];
   const points: ScenePoint[] = [];
   const linears: SceneLinear[] = [];
   const circles: SceneCircle[] = [];
@@ -308,6 +335,51 @@ export function buildExportScene(
   const markers: SceneMarker[] = [];
   const texts: SceneText[] = [];
   let skippedUndefinedCount = 0;
+
+  const [bxMinAll, byMaxAll, bxMaxAll, byMinAll] = bounds;
+  const MM_TO_PX_EXPORT = 96 / 25.4;
+  const exportWidthPx = Math.max(1, widthMm * MM_TO_PX_EXPORT);
+  const exportHeightPx = Math.max(1, heightMm * MM_TO_PX_EXPORT);
+  const worldPerPxX = Math.max(1e-9, bxMaxAll - bxMinAll) / exportWidthPx;
+  const worldPerPxY = Math.max(1e-9, byMaxAll - byMinAll) / exportHeightPx;
+  const evalsRecord: Record<ObjectId, EvaluatedObject> = {};
+  for (const [eid, eobj] of evals.entries()) evalsRecord[eid] = eobj;
+  const placedLabelBoxes: Array<{ x: number; y: number; w: number; h: number }> = [];
+
+  const emitCustomNonPointLabel = (def: GeometryDocument['objects'][string], ev: EvaluatedObject) => {
+    if (!options.includeLabels || !def.style.labelVisible) return;
+    const hasCustomLabel =
+      (def.style.labelMode !== undefined && def.style.labelMode !== 'name') ||
+      Boolean(def.style.labelCaption && def.style.labelCaption.trim().length > 0) ||
+      def.style.labelPlacementMode === 'manual';
+    if (!hasCustomLabel) return;
+    const anchor = resolveObjectAnchor(def, ev, bounds);
+    if (!anchor) return;
+    const content = resolveObjectLabelContent(def, ev);
+    if (!content.text.trim()) return;
+    const [ox, oy] = resolveEffectiveLabelOffset({
+      def,
+      anchorWorld: anchor,
+      objects: doc.objects,
+      evals: evalsRecord,
+      bbox: bounds,
+      boardWidthPx: exportWidthPx,
+      boardHeightPx: exportHeightPx,
+      placedBoxes: placedLabelBoxes,
+    });
+    texts.push({
+      id: `${def.id}__label`,
+      name: `${def.name}_label`,
+      x: anchor[0] + ox * worldPerPxX,
+      y: anchor[1] + oy * worldPerPxY,
+      text: content.text,
+      contentType: content.contentType,
+      displayMode: false,
+      fontSize: def.style.fontSize * preset.fontSizeScale,
+      color: preset.monochrome ? preset.labelColor : (def.style.labelColor || preset.labelColor),
+      fontFamily: preset.fontFamily,
+    });
+  };
 
   const resolveStroke = (orig: string, isAux: boolean) =>
     preset.monochrome ? (isAux ? preset.auxiliaryStroke : preset.lineStroke) : orig;
@@ -426,6 +498,17 @@ export function buildExportScene(
     const dash: 0 | 1 | 2 | 3 = def.auxiliary && preset.monochrome ? preset.auxiliaryDash : def.style.dash;
 
     if (isPointKind(def.kind) && 'x' in ev && ev.x !== undefined && ev.y !== undefined) {
+      const lbl = resolveObjectLabelContent(def, ev);
+      const [ox, oy] = resolveEffectiveLabelOffset({
+        def,
+        anchorWorld: [ev.x, ev.y],
+        objects: doc.objects,
+        evals: evalsRecord,
+        bbox: bounds,
+        boardWidthPx: exportWidthPx,
+        boardHeightPx: exportHeightPx,
+        placedBoxes: placedLabelBoxes,
+      });
       points.push({
         id,
         name: def.name,
@@ -435,8 +518,12 @@ export function buildExportScene(
         fillColor: preset.monochrome ? preset.pointFill : def.style.fillColor,
         strokeColor: preset.pointStroke,
         labelVisible: options.includeLabels && def.style.labelVisible,
-        labelOffsetX: def.style.labelOffsetX,
-        labelOffsetY: def.style.labelOffsetY,
+        labelOffsetX: ox,
+        labelOffsetY: oy,
+        labelText: lbl.text,
+        labelContentType: lbl.contentType,
+        labelColor: preset.monochrome ? preset.labelColor : (def.style.labelColor || preset.labelColor),
+        labelFontSize: def.style.fontSize * preset.fontSizeScale,
         auxiliary: def.auxiliary,
       });
       continue;
@@ -837,6 +924,35 @@ export function buildExportScene(
       continue;
     }
 
+    if (def.kind === 'inequality_region' && ev.kind === 'inequality_region' && ev.regionData) {
+      const hatchMode = def.hatchPattern ?? 'solid';
+      const effectiveFillOpacity =
+        hatchMode === 'none'
+          ? 0
+          : hatchMode === 'transparent'
+            ? Math.min(0.12, def.style.fillOpacity)
+            : hatchMode === 'solid'
+              ? def.style.fillOpacity
+              : Math.min(0.14, def.style.fillOpacity * 0.55);
+      regions.push({
+        id,
+        name: def.name,
+        fillPolygons: ev.regionData.fillPolygons,
+        hatchSegments: ev.regionData.hatchSegments,
+        solidBoundarySegments: ev.regionData.solidBoundarySegments,
+        dashedBoundarySegments: ev.regionData.dashedBoundarySegments,
+        fillColor: resolveFill(def.style.fillColor),
+        fillOpacity: effectiveFillOpacity * preset.fillOpacityScale,
+        strokeColor: resolveStroke(def.style.strokeColor, def.auxiliary),
+        strokeWidth,
+        hatchPattern: hatchMode,
+        showBoundary: def.showBoundary ?? true,
+        auxiliary: def.auxiliary,
+      });
+      emitCustomNonPointLabel(def, ev);
+      continue;
+    }
+
     if (def.kind === 'text_annotation' && ev.kind === 'text_annotation' && ev.x !== undefined && ev.y !== undefined) {
       if (options.includeLabels) {
         texts.push({
@@ -855,12 +971,28 @@ export function buildExportScene(
     }
   }
 
+  // Emit custom/manually-positioned non-point object labels (curves, polygons, circles, lines)
+  for (const id of doc.constructionOrder) {
+    const def = doc.objects[id];
+    if (!def || !def.visible || def.kind === 'text_annotation' || def.kind === 'inequality_region' || isPointKind(def.kind)) {
+      continue;
+    }
+    if (!options.includeAuxiliary && def.auxiliary) continue;
+    if (options.selectedOnly && options.selectedOnly.size > 0 && !options.selectedOnly.has(id)) continue;
+    const ev = evals.get(id);
+    if (!ev || ev.status !== 'defined') continue;
+    if (def.kind === 'conic_feature' && ev.kind === 'conic_feature' && ev.shapeKind === 'point') continue;
+    if (def.kind === 'transformed_object' && ev.kind === 'transformed_object' && ev.shapeKind === 'point') continue;
+    emitCustomNonPointLabel(def, ev);
+  }
+
   return {
     widthMm,
     heightMm,
     bounds,
     preset,
     options,
+    regions,
     points,
     linears,
     circles,

@@ -31,6 +31,7 @@ import {
 import { ALLOWED_MATH_FUNCTIONS, EXPR_LIMITS, MATH_CONSTANTS } from './ast';
 import { evaluateExpressionString, extractReferencedSymbols, parseExpression } from './expressionEngine';
 import { compileImplicitEquation } from './implicitExpression';
+import { parseInequalityString } from './inequalityExpression';
 import { POLAR_LIMITS, TWO_PI } from './polar';
 import {
   collectConicEquationSymbols,
@@ -88,6 +89,8 @@ export const COMMAND_CATALOG: CommandSignatureInfo[] = [
   { name: 'PolarSquared', signatures: ['PolarSquared(expr)', 'PolarSquared(expr, thetaMin, thetaMax)'], descriptionTh: 'สร้างกราฟพิกัดเชิงขั้ว r² = g(theta)', descriptionEn: 'Create squared-radius polar curve r^2 = g(theta)' },
   { name: 'PolarPoint', signatures: ['PolarPoint(curve, theta)', 'PolarPoint(curve, theta, branch)'], descriptionTh: 'สร้างจุดบนเส้นโค้งเชิงขั้วที่มุม theta', descriptionEn: 'Create dependent point on a polar curve at angle theta' },
   { name: 'Implicit', signatures: ['Implicit(equation)', 'Implicit(equation, quality)'], descriptionTh: 'สร้างเส้นโค้งสมการโดยนัย F(x,y) = 0', descriptionEn: 'Create general implicit curve F(x,y) = 0 (quality: draft|standard|high)' },
+  { name: 'Inequality', signatures: ['Inequality(expr)', 'Inequality(expr, hatchPattern)'], descriptionTh: 'สร้างบริเวณอสมการ 2 มิติ เช่น x²+y²<=4', descriptionEn: 'Create 2D inequality region (e.g. x^2+y^2<=4)' },
+  { name: 'Region', signatures: ['Region(combineMode, ineq1, ineq2, ...)'], descriptionTh: 'รวมบริเวณอสมการหลายเงื่อนไข (intersection/union)', descriptionEn: 'Combine multiple inequalities via "intersection" or "union"' },
 ];
 
 export type CommandExecResult =
@@ -1267,6 +1270,101 @@ function compileNamedCommand(
         auxiliary: false,
         locked: false,
         style: { ...DEFAULT_FUNCTION_STYLE, strokeColor: '#be185d' },
+      };
+      return { ok: true, created: [obj], selectId: obj.id, message: `Created ${name}` };
+    }
+
+    case 'Inequality': {
+      if (args.length !== 1 && args.length !== 2) {
+        return { ok: false, error: 'Inequality(expr[, hatchPattern]) expects 1 or 2 arguments' };
+      }
+      let raw = args[0]!.trim();
+      if ((raw.startsWith('"') && raw.endsWith('"')) || (raw.startsWith("'") && raw.endsWith("'"))) {
+        raw = raw.slice(1, -1).trim();
+      }
+      const parsed = parseInequalityString(raw);
+      if (!parsed.ok) return { ok: false, error: parsed.message };
+
+      const parentIds: ObjectId[] = [];
+      for (const sym of parsed.referencedSymbols) {
+        const ref = findObjectByName(doc, sym);
+        if (!ref) return { ok: false, error: `Unknown symbol "${sym}" in inequality` };
+        if (!isNumericKind(ref.kind) && ref.kind !== 'function_plot') {
+          return { ok: false, error: `Symbol "${sym}" is not a numeric variable or function` };
+        }
+        if (!parentIds.includes(ref.id)) parentIds.push(ref.id);
+      }
+
+      const name = assignedName ?? generateNextNamedSeries('R', existingNames);
+      const obj: GeoObjectDefinition = {
+        id: generateObjectId('reg'),
+        name,
+        kind: 'inequality_region',
+        parents: parentIds,
+        constraints: [raw],
+        combineMode: 'intersection',
+        quality: 'standard',
+        hatchPattern: 'transparent',
+        hatchColor: '#4f46e5',
+        hatchSpacing: 12,
+        hatchLineWidth: 1,
+        showBoundary: true,
+        visible: true,
+        auxiliary: false,
+        locked: false,
+        style: { ...DEFAULT_POLYGON_STYLE, strokeColor: '#4f46e5', fillColor: '#4f46e5', fillOpacity: 0.22 },
+      };
+      return { ok: true, created: [obj], selectId: obj.id, message: `Created ${name}` };
+    }
+
+    case 'Region': {
+      if (args.length < 3) {
+        return { ok: false, error: 'Region("intersection"|"union", ineq1, ineq2, ...) expects at least 3 arguments' };
+      }
+      let modeRaw = args[0]!.trim().toLowerCase();
+      if ((modeRaw.startsWith('"') && modeRaw.endsWith('"')) || (modeRaw.startsWith("'") && modeRaw.endsWith("'"))) {
+        modeRaw = modeRaw.slice(1, -1).trim();
+      }
+      if (modeRaw !== 'intersection' && modeRaw !== 'union') {
+        return { ok: false, error: 'First argument of Region must be "intersection" or "union"' };
+      }
+      const rawConstraints: string[] = [];
+      const parentSet = new Set<ObjectId>();
+      for (let i = 1; i < args.length; i++) {
+        let c = args[i]!.trim();
+        if ((c.startsWith('"') && c.endsWith('"')) || (c.startsWith("'") && c.endsWith("'"))) {
+          c = c.slice(1, -1).trim();
+        }
+        const parsed = parseInequalityString(c);
+        if (!parsed.ok) return { ok: false, error: `Constraint #${i}: ${parsed.message}` };
+        rawConstraints.push(c);
+        for (const sym of parsed.referencedSymbols) {
+          const ref = findObjectByName(doc, sym);
+          if (!ref) return { ok: false, error: `Unknown symbol "${sym}" in constraint #${i}` };
+          if (!isNumericKind(ref.kind) && ref.kind !== 'function_plot') {
+            return { ok: false, error: `Symbol "${sym}" is not a numeric variable` };
+          }
+          parentSet.add(ref.id);
+        }
+      }
+      const name = assignedName ?? generateNextNamedSeries('R', existingNames);
+      const obj: GeoObjectDefinition = {
+        id: generateObjectId('reg'),
+        name,
+        kind: 'inequality_region',
+        parents: Array.from(parentSet),
+        constraints: rawConstraints,
+        combineMode: modeRaw,
+        quality: 'standard',
+        hatchPattern: 'diagonal_fwd',
+        hatchColor: '#4f46e5',
+        hatchSpacing: 12,
+        hatchLineWidth: 1,
+        showBoundary: true,
+        visible: true,
+        auxiliary: false,
+        locked: false,
+        style: { ...DEFAULT_POLYGON_STYLE, strokeColor: '#4f46e5', fillColor: '#4f46e5', fillOpacity: 0.18 },
       };
       return { ok: true, created: [obj], selectId: obj.id, message: `Created ${name}` };
     }

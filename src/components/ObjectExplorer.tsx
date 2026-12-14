@@ -206,6 +206,10 @@ export function formatEvaluatedSummary(
   if (def.kind === 'implicit_curve') {
     return def.equation;
   }
+  if (def.kind === 'inequality_region') {
+    const joiner = def.combineMode === 'union' ? ' ∨ ' : ' ∧ ';
+    return def.constraints.join(joiner);
+  }
   return '—';
 }
 

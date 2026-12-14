@@ -356,7 +356,14 @@ export function formatAnnotationForTikz(
     return escapePlainTextForLatex(normalized);
   }
   if (contentType === 'latex') {
-    const check = validateLatexInput(normalized);
+    const trimmed = normalized.trim();
+    const inner =
+      trimmed.startsWith('$$') && trimmed.endsWith('$$') && trimmed.length >= 4
+        ? trimmed.slice(2, -2).trim()
+        : trimmed.startsWith('$') && trimmed.endsWith('$') && trimmed.length >= 2
+          ? trimmed.slice(1, -1).trim()
+          : trimmed;
+    const check = validateLatexInput(inner);
     if (!check.ok) return escapePlainTextForLatex(normalized);
     return `$${check.sanitized}$`;
   }
