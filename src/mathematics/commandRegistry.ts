@@ -30,6 +30,7 @@ import {
 } from '../geometry/model/document';
 import { ALLOWED_MATH_FUNCTIONS, EXPR_LIMITS, MATH_CONSTANTS } from './ast';
 import { evaluateExpressionString, extractReferencedSymbols, parseExpression } from './expressionEngine';
+import { compileImplicitEquation } from './implicitExpression';
 import { POLAR_LIMITS, TWO_PI } from './polar';
 import {
   collectConicEquationSymbols,
@@ -86,6 +87,7 @@ export const COMMAND_CATALOG: CommandSignatureInfo[] = [
   { name: 'Polar', signatures: ['Polar(expr)', 'Polar(expr, thetaMin, thetaMax)'], descriptionTh: 'สร้างกราฟพิกัดเชิงขั้ว r = f(theta)', descriptionEn: 'Create explicit polar curve r = f(theta)' },
   { name: 'PolarSquared', signatures: ['PolarSquared(expr)', 'PolarSquared(expr, thetaMin, thetaMax)'], descriptionTh: 'สร้างกราฟพิกัดเชิงขั้ว r² = g(theta)', descriptionEn: 'Create squared-radius polar curve r^2 = g(theta)' },
   { name: 'PolarPoint', signatures: ['PolarPoint(curve, theta)', 'PolarPoint(curve, theta, branch)'], descriptionTh: 'สร้างจุดบนเส้นโค้งเชิงขั้วที่มุม theta', descriptionEn: 'Create dependent point on a polar curve at angle theta' },
+  { name: 'Implicit', signatures: ['Implicit(equation)', 'Implicit(equation, quality)'], descriptionTh: 'สร้างเส้นโค้งสมการโดยนัย F(x,y) = 0', descriptionEn: 'Create general implicit curve F(x,y) = 0 (quality: draft|standard|high)' },
 ];
 
 export type CommandExecResult =
@@ -1216,6 +1218,55 @@ function compileNamedCommand(
         auxiliary: false,
         locked: true,
         style: { ...DEFAULT_DERIVED_POINT_STYLE },
+      };
+      return { ok: true, created: [obj], selectId: obj.id, message: `Created ${name}` };
+    }
+
+    case 'Implicit': {
+      if (args.length !== 1 && args.length !== 2) {
+        return { ok: false, error: 'Implicit(equation[, quality]) expects 1 or 2 arguments' };
+      }
+      let eq = args[0]!.trim();
+      if ((eq.startsWith('"') && eq.endsWith('"')) || (eq.startsWith("'") && eq.endsWith("'"))) {
+        eq = eq.slice(1, -1).trim();
+      }
+      const compiled = compileImplicitEquation(eq);
+      if (!compiled.ok) return { ok: false, error: compiled.message };
+
+      const parentIds: ObjectId[] = [];
+      for (const sym of compiled.compiled.referencedSymbols) {
+        const ref = findObjectByName(doc, sym);
+        if (!ref) return { ok: false, error: `Unknown symbol "${sym}" in implicit equation` };
+        if (!isNumericKind(ref.kind) && ref.kind !== 'function_plot') {
+          return { ok: false, error: `Symbol "${sym}" is not a numeric variable or function` };
+        }
+        if (!parentIds.includes(ref.id)) parentIds.push(ref.id);
+      }
+
+      let quality: 'draft' | 'standard' | 'high' = 'standard';
+      if (args.length === 2) {
+        let qRaw = args[1]!.trim().toLowerCase();
+        if ((qRaw.startsWith('"') && qRaw.endsWith('"')) || (qRaw.startsWith("'") && qRaw.endsWith("'"))) {
+          qRaw = qRaw.slice(1, -1).trim();
+        }
+        if (qRaw !== 'draft' && qRaw !== 'standard' && qRaw !== 'high') {
+          return { ok: false, error: 'Implicit quality must be "draft", "standard", or "high"' };
+        }
+        quality = qRaw;
+      }
+
+      const name = assignedName ?? generateNextNamedSeries('imp', existingNames);
+      const obj: GeoObjectDefinition = {
+        id: generateObjectId('imp'),
+        name,
+        kind: 'implicit_curve',
+        parents: parentIds,
+        equation: eq,
+        quality,
+        visible: true,
+        auxiliary: false,
+        locked: false,
+        style: { ...DEFAULT_FUNCTION_STYLE, strokeColor: '#be185d' },
       };
       return { ok: true, created: [obj], selectId: obj.id, message: `Created ${name}` };
     }

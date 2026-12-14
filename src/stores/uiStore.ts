@@ -46,6 +46,7 @@ export type ActiveTool =
   | 'hyperbola'
   | 'general_conic'
   | 'polar_curve'
+  | 'implicit_curve'
   | 'right_angle_marker'
   | 'equal_length_marker'
   | 'equal_angle_marker'

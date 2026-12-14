@@ -193,7 +193,7 @@ describe('Subphase 4E & 4G: Safe Mathematical Expression Engine, Security & Comm
     };
 
     const migrated = parseDocument(JSON.stringify(v3));
-    expect(migrated.schemaVersion).toBe(6);
+    expect(migrated.schemaVersion).toBe(7);
     expect(migrated.objects.p1?.name).toBe('A');
     expect(validateDocumentGraph(migrated).valid).toBe(true);
   });

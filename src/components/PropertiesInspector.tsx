@@ -14,6 +14,7 @@ import { useDocumentStore } from '../stores/documentStore';
 import { useRuntimeStore } from '../stores/runtimeStore';
 import { useUIStore } from '../stores/uiStore';
 import { ConicAnalysisSection } from './ConicAnalysisSection';
+import { ImplicitCurveSection } from './ImplicitCurveSection';
 import { formatEvaluatedSummary } from './ObjectExplorer';
 import { PolarCurveSection } from './PolarCurveSection';
 
@@ -76,6 +77,7 @@ export function PropertiesInspector() {
       selectedObj.kind === 'function_plot' ||
       selectedObj.kind === 'parametric_curve' ||
       selectedObj.kind === 'polar_curve' ||
+      selectedObj.kind === 'implicit_curve' ||
       isConicKind(selectedObj.kind)
     : false;
   const isCir = selectedObj ? isCircleKind(selectedObj.kind) : false;
@@ -257,6 +259,15 @@ export function PropertiesInspector() {
               key={`${selectedObj.id}:${selectedObj.variant}:${selectedObj.expression}:${selectedObj.thetaMin}:${selectedObj.thetaMax}:${selectedObj.angleUnit ?? 'rad'}`}
               curve={selectedObj}
               evaluation={evaluation?.kind === 'polar_curve' ? evaluation : undefined}
+            />
+          )}
+
+          {/* Type-specific parameters: Implicit Curve (Phase A3) */}
+          {selectedObj.kind === 'implicit_curve' && (
+            <ImplicitCurveSection
+              key={`${selectedObj.id}:${selectedObj.equation}:${selectedObj.quality ?? 'standard'}`}
+              curve={selectedObj}
+              evaluation={evaluation?.kind === 'implicit_curve' ? evaluation : undefined}
             />
           )}
 

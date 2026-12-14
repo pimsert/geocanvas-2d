@@ -114,7 +114,8 @@ export interface SceneCurve {
     | 'conic_ellipse'
     | 'conic_hyperbola'
     | 'general_conic'
-    | 'polar_curve';
+    | 'polar_curve'
+    | 'implicit_curve';
   segments: PolylineSegment[];
   strokeColor: string;
   strokeWidth: number;
@@ -603,7 +604,8 @@ export function buildExportScene(
         def.kind === 'conic_parabola' ||
         def.kind === 'conic_ellipse' ||
         def.kind === 'conic_hyperbola' ||
-        def.kind === 'general_conic') &&
+        def.kind === 'general_conic' ||
+        def.kind === 'implicit_curve') &&
       'segments' in ev &&
       ev.segments
     ) {

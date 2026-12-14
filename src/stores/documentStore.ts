@@ -327,6 +327,16 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => ({
         if (nextTheta !== candidate.thetaExpr) {
           updated = { ...candidate, thetaExpr: nextTheta };
         }
+      } else if (candidate.kind === 'implicit_curve') {
+        const bound = new Set(['x', 'y']);
+        const parts = candidate.equation.split('=');
+        const nextEq =
+          parts.length === 2
+            ? `${renameSymbolInExpression(parts[0]!.trim(), oldName, trimmed, bound)} = ${renameSymbolInExpression(parts[1]!.trim(), oldName, trimmed, bound)}`
+            : renameSymbolInExpression(candidate.equation, oldName, trimmed, bound);
+        if (nextEq !== candidate.equation) {
+          updated = { ...candidate, equation: nextEq };
+        }
       } else if (candidate.kind === 'point_expression') {
         const nx = renameSymbolInExpression(candidate.xExpr, oldName, trimmed);
         const ny = renameSymbolInExpression(candidate.yExpr, oldName, trimmed);

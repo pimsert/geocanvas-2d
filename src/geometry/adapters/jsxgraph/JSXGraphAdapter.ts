@@ -1673,6 +1673,7 @@ export class JSXGraphAdapter implements GeometryEngine {
     if (
       def.kind === 'function_plot' ||
       def.kind === 'parametric_curve' ||
+      def.kind === 'implicit_curve' ||
       isConicKind(def.kind) ||
       isMarkerKind(def.kind)
     ) {
@@ -1989,6 +1990,7 @@ export class JSXGraphAdapter implements GeometryEngine {
     if (
       def.kind === 'function_plot' ||
       def.kind === 'parametric_curve' ||
+      def.kind === 'implicit_curve' ||
       isConicKind(def.kind) ||
       isMarkerKind(def.kind)
     ) {
@@ -2326,7 +2328,8 @@ export class JSXGraphAdapter implements GeometryEngine {
           o.kind === 'conic_parabola' ||
           o.kind === 'conic_hyperbola' ||
           o.kind === 'general_conic' ||
-          o.kind === 'polar_curve'
+          o.kind === 'polar_curve' ||
+          o.kind === 'implicit_curve'
       );
       if (hasViewportCurves) {
         this.isUpdatingViewportCurves = true;
@@ -2345,7 +2348,8 @@ export class JSXGraphAdapter implements GeometryEngine {
               def.kind === 'conic_parabola' ||
               def.kind === 'conic_hyperbola' ||
               def.kind === 'general_conic' ||
-              def.kind === 'polar_curve'
+              def.kind === 'polar_curve' ||
+              def.kind === 'implicit_curve'
             ) {
               this.updateRuntimeEntry(
                 def,

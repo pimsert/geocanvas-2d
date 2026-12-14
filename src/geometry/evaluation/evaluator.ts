@@ -24,6 +24,12 @@ import {
   type PolarSamplingBudgetStatus,
 } from '../constructions/polarCurves';
 import {
+  extractImplicitContour,
+  type ImplicitContourComponent,
+  type ImplicitContourStats,
+  type ImplicitContourStatus,
+} from '../constructions/implicitContour';
+import {
   sampleEllipse,
   sampleFunctionSegments,
   sampleHyperbola,
@@ -221,6 +227,15 @@ export interface EvaluatedPolarCurve extends EvaluatedBase {
   metadata?: PolarCurveMetadata;
 }
 
+export interface EvaluatedImplicitCurve extends EvaluatedBase {
+  kind: 'implicit_curve';
+  segments?: PolylineSegment[];
+  contourStatus?: ImplicitContourStatus;
+  components?: ImplicitContourComponent[];
+  stats?: ImplicitContourStats;
+  warnings?: string[];
+}
+
 export type EvaluatedObject =
   | EvaluatedPoint
   | EvaluatedLinear
@@ -232,6 +247,7 @@ export type EvaluatedObject =
   | EvaluatedGeneralConic
   | EvaluatedConicFeature
   | EvaluatedPolarCurve
+  | EvaluatedImplicitCurve
   | EvaluatedText
   | EvaluatedMarker;
 
@@ -2058,6 +2074,35 @@ export function evaluateDocument(
           r: ptEv.r,
           thetaRad: ptEv.theta,
           isNegativeRadius: ptEv.isNegativeRadius,
+        });
+        break;
+      }
+
+      case 'implicit_curve': {
+        const contour = extractImplicitContour({
+          equation: def.equation,
+          bbox: def.domainBounds ?? doc.viewport.boundingBox,
+          quality: def.quality ?? 'standard',
+          env: { variables: numericVars, functions: userFunctions },
+        });
+        if (!contour.ok) {
+          result.set(id, {
+            id,
+            kind: def.kind,
+            status: 'undefined',
+            reason: contour.reason,
+          });
+          break;
+        }
+        result.set(id, {
+          id,
+          kind: def.kind,
+          status: 'defined',
+          segments: contour.segments,
+          contourStatus: contour.status,
+          components: contour.components,
+          stats: contour.stats,
+          warnings: contour.warnings,
         });
         break;
       }

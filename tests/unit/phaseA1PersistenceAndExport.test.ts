@@ -107,7 +107,7 @@ describe('Phase A1G–A1L: Commands, Dynamic Transitions, Persistence & Academic
     const base = createEmptyDocument('th');
     const v4Raw = JSON.stringify({ ...base, schemaVersion: 4 });
     const migrated = parseDocument(v4Raw);
-    expect(migrated.schemaVersion).toBe(6);
+    expect(migrated.schemaVersion).toBe(7);
 
     // Round-trip all 4 new Phase A1 demos via .thaigeo envelope
     const a1Demos = DEMO_PROJECTS.filter((d) => d.id.startsWith('demo-a1-'));
@@ -125,7 +125,7 @@ describe('Phase A1G–A1L: Commands, Dynamic Transitions, Persistence & Academic
       const parsed = parseAndValidateProjectFile(raw);
       expect(parsed.ok).toBe(true);
       if (parsed.ok) {
-        expect(parsed.project.document.schemaVersion).toBe(6);
+        expect(parsed.project.document.schemaVersion).toBe(7);
         expect(validateDocumentGraph(parsed.project.document).valid).toBe(true);
       }
     }

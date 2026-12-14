@@ -62,7 +62,7 @@ describe('Stage C5: Dependency Graph, Migration, Atomic Transactions & Tool FSM'
     });
 
     const migrated = parseDocument(v1Raw);
-    expect(migrated.schemaVersion).toBe(6);
+    expect(migrated.schemaVersion).toBe(7);
     expect(migrated.objects.p1?.style.dash).toBe(0);
     expect(migrated.objects.p1?.style.fontSize).toBe(13);
 

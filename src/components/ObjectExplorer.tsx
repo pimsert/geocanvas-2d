@@ -203,6 +203,9 @@ export function formatEvaluatedSummary(
     const lhs = def.variant === 'r_squared' ? 'r²' : 'r';
     return `${lhs} = ${def.expression}`;
   }
+  if (def.kind === 'implicit_curve') {
+    return def.equation;
+  }
   return '—';
 }
 
