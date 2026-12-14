@@ -526,6 +526,40 @@ export const ConicFeatureSchema = z.object({
   role: ConicFeatureRoleSchema,
 });
 
+export const PolarEquationVariantSchema = z.enum(['explicit', 'r_squared']);
+export const AngleUnitSchema = z.enum(['rad', 'deg']);
+export const PolarBranchSignSchema = z.enum(['positive', 'negative']);
+
+export const PolarCurveSchema = z.object({
+  ...BaseObjectFields,
+  kind: z.literal('polar_curve'),
+  parents: z.array(z.string().min(1)),
+  variant: PolarEquationVariantSchema,
+  expression: z.string().min(1).max(300),
+  /** Angular domain start in radians (canonical internal unit) */
+  thetaMin: z.number().finite(),
+  /** Angular domain end in radians (canonical internal unit) */
+  thetaMax: z.number().finite(),
+  /** Display & input angle unit ('rad' or 'deg') */
+  angleUnit: AngleUnitSchema.optional(),
+  /** Max samples per branch (clamped to safe budget [32, 1200]) */
+  sampleBudget: z.number().int().min(32).max(1200).optional(),
+  /** Highlight negative-radius segments distinctly (dashed + secondary color) */
+  showNegativeRadiusStyle: z.boolean().optional(),
+  negativeRadiusColor: z.string().min(1).max(32).optional(),
+});
+
+export const PolarPointSchema = z.object({
+  ...BaseObjectFields,
+  kind: z.literal('polar_point'),
+  parents: z.array(z.string().min(1)).min(1),
+  curveId: z.string().min(1),
+  /** Safe numeric expression for theta in radians (e.g. "pi/4", "45°", "t") */
+  thetaExpr: z.string().min(1).max(200),
+  /** Explicit branch for r^2 = g(theta) equations */
+  branch: PolarBranchSignSchema.optional(),
+});
+
 export const GeoObjectDefinitionSchema = z.discriminatedUnion('kind', [
   FreePointObjectSchema,
   PointOnObjectSchema,
@@ -566,6 +600,8 @@ export const GeoObjectDefinitionSchema = z.discriminatedUnion('kind', [
   ConicHyperbolaSchema,
   GeneralConicSchema,
   ConicFeatureSchema,
+  PolarCurveSchema,
+  PolarPointSchema,
   RightAngleMarkerSchema,
   EqualLengthMarkerSchema,
   EqualAngleMarkerSchema,
@@ -611,6 +647,8 @@ export type ConicEllipseObject = z.infer<typeof ConicEllipseSchema>;
 export type ConicHyperbolaObject = z.infer<typeof ConicHyperbolaSchema>;
 export type GeneralConicObject = z.infer<typeof GeneralConicSchema>;
 export type ConicFeatureObject = z.infer<typeof ConicFeatureSchema>;
+export type PolarCurveObject = z.infer<typeof PolarCurveSchema>;
+export type PolarPointObject = z.infer<typeof PolarPointSchema>;
 export type RightAngleMarkerObject = z.infer<typeof RightAngleMarkerSchema>;
 export type EqualLengthMarkerObject = z.infer<typeof EqualLengthMarkerSchema>;
 export type EqualAngleMarkerObject = z.infer<typeof EqualAngleMarkerSchema>;
@@ -630,6 +668,10 @@ export const ViewportSettingsSchema = z.object({
   showGrid: z.boolean(),
   snapToGrid: z.boolean(),
   gridStep: z.number().finite().positive(),
+  gridMode: z.enum(['cartesian', 'polar', 'both']).optional(),
+  polarAngleStepDeg: z.union([z.literal(15), z.literal(30), z.literal(45)]).optional(),
+  polarAngleUnit: AngleUnitSchema.optional(),
+  polarShowLabels: z.boolean().optional(),
 });
 
 export type ViewportSettings = z.infer<typeof ViewportSettingsSchema>;
@@ -642,8 +684,8 @@ export const ObjectGroupSchema = z.object({
 });
 export type ObjectGroup = z.infer<typeof ObjectGroupSchema>;
 
-export const GeometryDocumentV5Schema = z.object({
-  schemaVersion: z.literal(5),
+export const GeometryDocumentV6Schema = z.object({
+  schemaVersion: z.literal(6),
   id: z.string().min(1),
   metadata: z.object({
     title: z.string(),
@@ -657,10 +699,11 @@ export const GeometryDocumentV5Schema = z.object({
   groups: z.record(z.string(), ObjectGroupSchema).optional(),
 });
 
-// Keep exported alias for compatibility
-export const GeometryDocumentV4Schema = GeometryDocumentV5Schema;
+// Keep exported aliases for compatibility
+export const GeometryDocumentV5Schema = GeometryDocumentV6Schema;
+export const GeometryDocumentV4Schema = GeometryDocumentV6Schema;
 
-export type GeometryDocument = z.infer<typeof GeometryDocumentV5Schema>;
+export type GeometryDocument = z.infer<typeof GeometryDocumentV6Schema>;
 
 // Legacy schemas for deterministic v1/v2/v3 -> v4 migrations
 const LegacyPointStyleV1Schema = z.object({
@@ -698,8 +741,8 @@ const GeometryDocumentV1Schema = z.object({
   constructionOrder: z.array(z.string()),
 });
 
-const GeometryDocumentV2ToV4Schema = z.object({
-  schemaVersion: z.union([z.literal(2), z.literal(3), z.literal(4)]),
+const GeometryDocumentV2ToV5Schema = z.object({
+  schemaVersion: z.union([z.literal(2), z.literal(3), z.literal(4), z.literal(5)]),
   id: z.string().min(1),
   metadata: z.object({
     title: z.string(),
@@ -910,7 +953,8 @@ export function isPointKind(kind: GeoObjectKind): boolean {
     kind === 'midpoint_segment' ||
     kind === 'orthogonal_projection' ||
     kind === 'tangent_point' ||
-    kind === 'triangle_center'
+    kind === 'triangle_center' ||
+    kind === 'polar_point'
   );
 }
 
@@ -954,7 +998,8 @@ export function isConicKind(kind: GeoObjectKind): boolean {
     kind === 'conic_parabola' ||
     kind === 'conic_ellipse' ||
     kind === 'conic_hyperbola' ||
-    kind === 'general_conic'
+    kind === 'general_conic' ||
+    kind === 'polar_curve'
   );
 }
 
@@ -973,7 +1018,8 @@ export function isCurveOrConicKind(kind: GeoObjectKind): boolean {
     kind === 'conic_parabola' ||
     kind === 'conic_ellipse' ||
     kind === 'conic_hyperbola' ||
-    kind === 'general_conic'
+    kind === 'general_conic' ||
+    kind === 'polar_curve'
   );
 }
 
@@ -989,7 +1035,7 @@ export function isMarkerKind(kind: GeoObjectKind): boolean {
 export function createEmptyDocument(locale: 'th' | 'en' = 'th'): GeometryDocument {
   const now = new Date().toISOString();
   return {
-    schemaVersion: 5,
+    schemaVersion: 6,
     id: generateObjectId('doc'),
     metadata: {
       title: locale === 'th' ? 'งานเรขาคณิตใหม่' : 'Untitled Geometry',
@@ -1003,13 +1049,17 @@ export function createEmptyDocument(locale: 'th' | 'en' = 'th'): GeometryDocumen
       showGrid: true,
       snapToGrid: false,
       gridStep: 1,
+      gridMode: 'cartesian',
+      polarAngleStepDeg: 30,
+      polarAngleUnit: 'rad',
+      polarShowLabels: true,
     },
     objects: {},
     constructionOrder: [],
   };
 }
 
-export function migrateV1ToV5(v1: z.infer<typeof GeometryDocumentV1Schema>): GeometryDocument {
+export function migrateV1ToV6(v1: z.infer<typeof GeometryDocumentV1Schema>): GeometryDocument {
   const objects: Record<ObjectId, GeoObjectDefinition> = {};
   for (const [id, pt] of Object.entries(v1.objects)) {
     objects[id] = {
@@ -1025,7 +1075,7 @@ export function migrateV1ToV5(v1: z.infer<typeof GeometryDocumentV1Schema>): Geo
     };
   }
   return {
-    schemaVersion: 5,
+    schemaVersion: 6,
     id: v1.id,
     metadata: { ...v1.metadata },
     viewport: { ...v1.viewport, boundingBox: [...v1.viewport.boundingBox] },
@@ -1034,11 +1084,11 @@ export function migrateV1ToV5(v1: z.infer<typeof GeometryDocumentV1Schema>): Geo
   };
 }
 
-export function migrateV2ToV4ToV5(
-  legacy: z.infer<typeof GeometryDocumentV2ToV4Schema>
+export function migrateV2ToV5ToV6(
+  legacy: z.infer<typeof GeometryDocumentV2ToV5Schema>
 ): GeometryDocument {
   return {
-    schemaVersion: 5,
+    schemaVersion: 6,
     id: legacy.id,
     metadata: { ...legacy.metadata },
     viewport: { ...legacy.viewport, boundingBox: [...legacy.viewport.boundingBox] },
@@ -1059,13 +1109,13 @@ export function parseDocument(raw: string): GeometryDocument {
   }
   const version = (parsed as { schemaVersion: unknown }).schemaVersion;
   if (version === 1) {
-    return migrateV1ToV5(GeometryDocumentV1Schema.parse(parsed));
+    return migrateV1ToV6(GeometryDocumentV1Schema.parse(parsed));
   }
-  if (version === 2 || version === 3 || version === 4) {
-    return migrateV2ToV4ToV5(GeometryDocumentV2ToV4Schema.parse(parsed));
+  if (version === 2 || version === 3 || version === 4 || version === 5) {
+    return migrateV2ToV5ToV6(GeometryDocumentV2ToV5Schema.parse(parsed));
   }
-  if (version === 5) {
-    return GeometryDocumentV5Schema.parse(parsed);
+  if (version === 6) {
+    return GeometryDocumentV6Schema.parse(parsed);
   }
   throw new Error(`Unsupported GeometryDocument schemaVersion: ${String(version)}`);
 }

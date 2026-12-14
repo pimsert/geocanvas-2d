@@ -199,6 +199,10 @@ export function formatEvaluatedSummary(
     }
     return def.role.replace(/_/g, ' ');
   }
+  if (def.kind === 'polar_curve') {
+    const lhs = def.variant === 'r_squared' ? 'r²' : 'r';
+    return `${lhs} = ${def.expression}`;
+  }
   return '—';
 }
 

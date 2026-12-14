@@ -15,6 +15,7 @@ import { useRuntimeStore } from '../stores/runtimeStore';
 import { useUIStore } from '../stores/uiStore';
 import { ConicAnalysisSection } from './ConicAnalysisSection';
 import { formatEvaluatedSummary } from './ObjectExplorer';
+import { PolarCurveSection } from './PolarCurveSection';
 
 export function PropertiesInspector() {
   const locale = useUIStore((s) => s.locale);
@@ -74,6 +75,7 @@ export function PropertiesInspector() {
     ? isLinearKind(selectedObj.kind) ||
       selectedObj.kind === 'function_plot' ||
       selectedObj.kind === 'parametric_curve' ||
+      selectedObj.kind === 'polar_curve' ||
       isConicKind(selectedObj.kind)
     : false;
   const isCir = selectedObj ? isCircleKind(selectedObj.kind) : false;
@@ -246,6 +248,15 @@ export function PropertiesInspector() {
               key={`${selectedObj.id}:${selectedObj.inputMode}:${selectedObj.equation ?? ''}:${selectedObj.coeffExprs ? Object.values(selectedObj.coeffExprs).join(',') : ''}`}
               conic={selectedObj}
               evaluation={evaluation?.kind === 'general_conic' ? evaluation : undefined}
+            />
+          )}
+
+          {/* Type-specific parameters: Polar Curve (Phase A2) */}
+          {selectedObj.kind === 'polar_curve' && (
+            <PolarCurveSection
+              key={`${selectedObj.id}:${selectedObj.variant}:${selectedObj.expression}:${selectedObj.thetaMin}:${selectedObj.thetaMax}:${selectedObj.angleUnit ?? 'rad'}`}
+              curve={selectedObj}
+              evaluation={evaluation?.kind === 'polar_curve' ? evaluation : undefined}
             />
           )}
 

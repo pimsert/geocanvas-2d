@@ -82,6 +82,10 @@ export interface DocumentStoreState {
   setAxesVisible: (showAxes: boolean) => void;
   setGridVisible: (showGrid: boolean) => void;
   setSnapToGrid: (snapToGrid: boolean) => void;
+  setGridMode: (gridMode: 'cartesian' | 'polar' | 'both') => void;
+  setPolarAngleStepDeg: (step: 15 | 30 | 45) => void;
+  setPolarAngleUnit: (unit: 'rad' | 'deg') => void;
+  setPolarShowLabels: (show: boolean) => void;
   setViewportBoundingBox: (bbox: BoundingBox) => void;
   resetViewportState: () => void;
   resetDocument: (locale?: 'th' | 'en') => void;
@@ -307,6 +311,21 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => ({
         const ny = renameSymbolInExpression(candidate.yExpr, oldName, trimmed, bound);
         if (nx !== candidate.xExpr || ny !== candidate.yExpr) {
           updated = { ...candidate, xExpr: nx, yExpr: ny };
+        }
+      } else if (candidate.kind === 'polar_curve') {
+        const nextExpr = renameSymbolInExpression(
+          candidate.expression,
+          oldName,
+          trimmed,
+          new Set(['theta'])
+        );
+        if (nextExpr !== candidate.expression) {
+          updated = { ...candidate, expression: nextExpr };
+        }
+      } else if (candidate.kind === 'polar_point') {
+        const nextTheta = renameSymbolInExpression(candidate.thetaExpr, oldName, trimmed);
+        if (nextTheta !== candidate.thetaExpr) {
+          updated = { ...candidate, thetaExpr: nextTheta };
         }
       } else if (candidate.kind === 'point_expression') {
         const nx = renameSymbolInExpression(candidate.xExpr, oldName, trimmed);
@@ -573,6 +592,42 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => ({
       document: {
         ...state.document,
         viewport: { ...state.document.viewport, snapToGrid },
+      },
+    }));
+  },
+
+  setGridMode: (gridMode) => {
+    set((state) => ({
+      document: {
+        ...state.document,
+        viewport: { ...state.document.viewport, gridMode },
+      },
+    }));
+  },
+
+  setPolarAngleStepDeg: (polarAngleStepDeg) => {
+    set((state) => ({
+      document: {
+        ...state.document,
+        viewport: { ...state.document.viewport, polarAngleStepDeg },
+      },
+    }));
+  },
+
+  setPolarAngleUnit: (polarAngleUnit) => {
+    set((state) => ({
+      document: {
+        ...state.document,
+        viewport: { ...state.document.viewport, polarAngleUnit },
+      },
+    }));
+  },
+
+  setPolarShowLabels: (polarShowLabels) => {
+    set((state) => ({
+      document: {
+        ...state.document,
+        viewport: { ...state.document.viewport, polarShowLabels },
       },
     }));
   },

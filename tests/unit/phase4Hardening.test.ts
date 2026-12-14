@@ -57,7 +57,7 @@ describe('Subphase 5A: Phase 4 Hardening — Safe Rename Remapping & Persistence
       const restored = parseDocument(serialized);
       const restoredEvals = evaluateDocument(restored);
 
-      expect(restored.schemaVersion).toBe(5);
+      expect(restored.schemaVersion).toBe(6);
       expect(restored.constructionOrder).toEqual(original.constructionOrder);
 
       for (const id of original.constructionOrder) {

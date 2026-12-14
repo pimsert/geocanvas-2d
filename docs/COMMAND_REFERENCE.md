@@ -50,6 +50,9 @@ Derived directly from `src/mathematics/commandRegistry.ts`. ThaiGeo Studio suppo
 | | `Hyperbola` | `Hyperbola(F1, F2, semiMajorExpr)` | `hy = Hyperbola(F1, F2, 2)` |
 | | `Conic` | `Conic(A, B, C, D, E, F)` or `Conic("equation")` | `E1 = Conic("5*x^2 + 6*x*y + 5*y^2 = 8")` |
 | | `ConicFeature` | `ConicFeature(conic, role)` (`center`, `vertex_0`, `vertex_1`, `focus_0`, `focus_1`, `major_axis`, `minor_axis`, `directrix_0`, `directrix_1`, `asymptote_0`, `asymptote_1`) | `F1 = ConicFeature(E1, "focus_0")` |
+| **Polar** | `Polar` | `Polar(expr)` or `Polar(expr, thetaMin, thetaMax)` | `rose = Polar("3*cos(5*theta)", 0, pi)` |
+| | `PolarSquared` | `PolarSquared(expr)` or `PolarSquared(expr, thetaMin, thetaMax)` | `lem = PolarSquared("9*cos(2*theta)")` |
+| | `PolarPoint` | `PolarPoint(curve, theta[, "positive"|"negative"])` | `P = PolarPoint(lem, pi/6, "positive")` |
 
 ## 3. Error Conditions & Security Limits
 - Rejects undefined object references, wrong argument arity/types, dependency cycles, non-finite numbers, expression length > 300 chars, AST depth > 32, and AST nodes > 128.

@@ -17,6 +17,13 @@ import {
   type GeneralConicAnalysis,
 } from '../constructions/generalConic';
 import {
+  evaluatePolarPointFromAst,
+  samplePolarCurve,
+  type PolarCurveMetadata,
+  type PolarCurveSegment,
+  type PolarSamplingBudgetStatus,
+} from '../constructions/polarCurves';
+import {
   sampleEllipse,
   sampleFunctionSegments,
   sampleHyperbola,
@@ -87,9 +94,13 @@ export interface EvaluatedPoint extends EvaluatedBase {
     | 'midpoint_segment'
     | 'orthogonal_projection'
     | 'tangent_point'
-    | 'triangle_center';
+    | 'triangle_center'
+    | 'polar_point';
   x?: number;
   y?: number;
+  r?: number;
+  thetaRad?: number;
+  isNegativeRadius?: boolean;
 }
 
 export interface EvaluatedLinear extends EvaluatedBase {
@@ -202,6 +213,14 @@ export interface EvaluatedConicFeature extends EvaluatedBase {
   stdform?: readonly [number, number, number];
 }
 
+export interface EvaluatedPolarCurve extends EvaluatedBase {
+  kind: 'polar_curve';
+  segments?: PolylineSegment[];
+  polarSegments?: PolarCurveSegment[];
+  budgetStatus?: PolarSamplingBudgetStatus;
+  metadata?: PolarCurveMetadata;
+}
+
 export type EvaluatedObject =
   | EvaluatedPoint
   | EvaluatedLinear
@@ -212,6 +231,7 @@ export type EvaluatedObject =
   | EvaluatedCurve
   | EvaluatedGeneralConic
   | EvaluatedConicFeature
+  | EvaluatedPolarCurve
   | EvaluatedText
   | EvaluatedMarker;
 
@@ -1952,6 +1972,92 @@ export function evaluateDocument(
           status: 'defined',
           anchor: [mx, my],
           segments,
+        });
+        break;
+      }
+
+      case 'polar_curve': {
+        const sampled = samplePolarCurve({
+          expression: def.expression,
+          variant: def.variant,
+          thetaMin: def.thetaMin,
+          thetaMax: def.thetaMax,
+          angleUnit: def.angleUnit,
+          sampleBudget: def.sampleBudget,
+          env: { variables: numericVars, functions: userFunctions },
+          bbox: doc.viewport.boundingBox,
+        });
+        if (!sampled.ok) {
+          result.set(id, {
+            id,
+            kind: def.kind,
+            status: 'undefined',
+            reason: sampled.reason,
+          });
+          break;
+        }
+        result.set(id, {
+          id,
+          kind: def.kind,
+          status: 'defined',
+          segments: sampled.segments.map((s) => s.points),
+          polarSegments: sampled.segments,
+          budgetStatus: sampled.budgetStatus,
+          metadata: sampled.metadata,
+        });
+        break;
+      }
+
+      case 'polar_point': {
+        const curveDef = doc.objects[def.curveId];
+        if (!curveDef || curveDef.kind !== 'polar_curve') {
+          result.set(id, { id, kind: def.kind, status: 'undefined', reason: 'parent_undefined' });
+          break;
+        }
+        const curveEv = result.get(def.curveId);
+        if (!curveEv || curveEv.status !== 'defined') {
+          result.set(id, { id, kind: def.kind, status: 'undefined', reason: 'parent_undefined' });
+          break;
+        }
+        const thetaEval = evaluateExpressionString(def.thetaExpr, {
+          variables: numericVars,
+          functions: userFunctions,
+        });
+        if (!thetaEval.ok || !Number.isFinite(thetaEval.value)) {
+          result.set(id, { id, kind: def.kind, status: 'undefined', reason: 'invalid_theta' });
+          break;
+        }
+        const thetaVal = thetaEval.value;
+        // Domain check: if theta falls outside [thetaMin, thetaMax], propagate undefined
+        if (thetaVal < curveDef.thetaMin - 1e-9 || thetaVal > curveDef.thetaMax + 1e-9) {
+          result.set(id, { id, kind: def.kind, status: 'undefined', reason: 'theta_out_of_domain' });
+          break;
+        }
+        const parsedCurve = parseExpression(curveDef.expression);
+        if (!parsedCurve.ok) {
+          result.set(id, { id, kind: def.kind, status: 'undefined', reason: 'invalid_curve_expression' });
+          break;
+        }
+        const ptEv = evaluatePolarPointFromAst(
+          parsedCurve.ast,
+          thetaVal,
+          curveDef.variant,
+          def.branch ?? 'positive',
+          { variables: numericVars, functions: userFunctions }
+        );
+        if (!ptEv.ok) {
+          result.set(id, { id, kind: def.kind, status: 'undefined', reason: ptEv.reason });
+          break;
+        }
+        result.set(id, {
+          id,
+          kind: def.kind,
+          status: 'defined',
+          x: ptEv.x,
+          y: ptEv.y,
+          r: ptEv.r,
+          thetaRad: ptEv.theta,
+          isNegativeRadius: ptEv.isNegativeRadius,
         });
         break;
       }

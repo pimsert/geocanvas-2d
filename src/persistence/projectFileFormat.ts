@@ -11,6 +11,7 @@ import {
 } from '../geometry/model/document';
 import { parseExpression } from '../mathematics/expressionEngine';
 import { validateAnnotationContent } from '../mathematics/latexSafety';
+import { POLAR_LIMITS } from '../mathematics/polar';
 import { splitConicEquation } from '../mathematics/quadraticPolynomial';
 import { APP_VERSION } from '../version';
 
@@ -129,6 +130,22 @@ export function validateDocumentExpressions(
           message: `General conic "${obj.name}" is missing its authoritative ${obj.inputMode} definition.`,
         };
       }
+    } else if (obj.kind === 'polar_curve') {
+      if (!Number.isFinite(obj.thetaMin) || !Number.isFinite(obj.thetaMax) || obj.thetaMax <= obj.thetaMin) {
+        return {
+          ok: false,
+          message: `Polar curve "${obj.name}" has an invalid angular domain [${obj.thetaMin}, ${obj.thetaMax}].`,
+        };
+      }
+      if (obj.thetaMax - obj.thetaMin > POLAR_LIMITS.MAX_DOMAIN_SPAN_RAD + 1e-6) {
+        return {
+          ok: false,
+          message: `Polar curve "${obj.name}" exceeds maximum angular domain span.`,
+        };
+      }
+      exprs.push({ field: 'expression', value: obj.expression });
+    } else if (obj.kind === 'polar_point') {
+      exprs.push({ field: 'thetaExpr', value: obj.thetaExpr });
     } else if (obj.kind === 'text_annotation') {
       // Subphase 7A hardening: validate LaTeX allowlist & dynamic {{expr}} placeholders on untrusted import
       const latexCheck = validateAnnotationContent(obj.text, obj.contentType ?? 'plain');
@@ -280,11 +297,11 @@ export function parseAndValidateProjectFile(rawJson: string): ProjectImportResul
       };
     }
     const rawSchemaVer = typeof rawDoc.schemaVersion === 'number' ? rawDoc.schemaVersion : 0;
-    if (rawSchemaVer > 5) {
+    if (rawSchemaVer > 6) {
       return {
         ok: false,
         code: 'future_version',
-        message: `GeometryDocument schemaVersion ${rawSchemaVer} is newer than supported v5.`,
+        message: `GeometryDocument schemaVersion ${rawSchemaVer} is newer than supported v6.`,
       };
     }
 
@@ -347,14 +364,14 @@ export function parseAndValidateProjectFile(rawJson: string): ProjectImportResul
     return {
       ok: true,
       project: validated.data,
-      migratedFromSchema: rawSchemaVer !== 5 ? rawSchemaVer : undefined,
+      migratedFromSchema: rawSchemaVer !== 6 ? rawSchemaVer : undefined,
       wasRawDocument: false,
     };
   }
 
-  // Case 2: Historical raw GeometryDocument fixture (v1–v5)
+  // Case 2: Historical raw GeometryDocument fixture (v1–v6)
   if ('schemaVersion' in rec && typeof rec.schemaVersion === 'number') {
-    if (rec.schemaVersion > 5) {
+    if (rec.schemaVersion > 6) {
       return {
         ok: false,
         code: 'future_version',

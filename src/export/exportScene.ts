@@ -16,6 +16,7 @@ import {
   type GeometryDocument,
   type ObjectId,
 } from '../geometry/model/document';
+import { degToRad, formatAngleLabel, formatPiFractionLatex } from '../mathematics/polar';
 import {
   ACADEMIC_STYLE_PRESETS,
   type AcademicStylePreset,
@@ -112,7 +113,8 @@ export interface SceneCurve {
     | 'conic_parabola'
     | 'conic_ellipse'
     | 'conic_hyperbola'
-    | 'general_conic';
+    | 'general_conic'
+    | 'polar_curve';
   segments: PolylineSegment[];
   strokeColor: string;
   strokeWidth: number;
@@ -310,6 +312,101 @@ export function buildExportScene(
     preset.monochrome ? (isAux ? preset.auxiliaryStroke : preset.lineStroke) : orig;
   const resolveFill = (orig: string) => (preset.monochrome ? preset.lineStroke : orig);
 
+  // Phase A2: Emit native vector Polar Grid circles, radial lines, and angle/radius labels when active
+  const gridMode = doc.viewport.gridMode ?? 'cartesian';
+  const emitPolarGrid = options.showGrid && (gridMode === 'polar' || gridMode === 'both');
+  if (emitPolarGrid) {
+    const [bxMin, byMax, bxMax, byMin] = bounds;
+    const maxR = Math.max(
+      Math.hypot(bxMin, byMax),
+      Math.hypot(bxMax, byMax),
+      Math.hypot(bxMin, byMin),
+      Math.hypot(bxMax, byMin),
+      2
+    );
+    const rawStep = maxR / 6;
+    const pow10 = Math.pow(10, Math.floor(Math.log10(Math.max(1e-6, rawStep))));
+    const norm = rawStep / pow10;
+    const rStep = (norm <= 1.5 ? 1 : norm <= 3.5 ? 2 : norm <= 7.5 ? 5 : 10) * pow10;
+    const numRings = Math.min(10, Math.max(2, Math.ceil(maxR / rStep)));
+    const outerR = numRings * rStep;
+    const angleStepDeg = doc.viewport.polarAngleStepDeg ?? 30;
+    const angleUnit = doc.viewport.polarAngleUnit ?? 'rad';
+    const showLabels = options.includeLabels && doc.viewport.polarShowLabels !== false;
+
+    for (let k = 1; k <= numRings; k++) {
+      const rad = k * rStep;
+      circles.push({
+        id: `__polar_ring_${k}`,
+        name: '',
+        center: [0, 0],
+        radius: rad,
+        strokeColor: preset.gridColor,
+        strokeWidth: 0.7,
+        dash: 0,
+        fillColor: 'none',
+        fillOpacity: 0,
+        auxiliary: true,
+      });
+      if (showLabels && k <= 6 && rad <= bxMax - rStep * 0.2) {
+        texts.push({
+          id: `__polar_rlbl_${k}`,
+          name: '',
+          x: rad + rStep * 0.08,
+          y: rStep * 0.14,
+          text: `${Number(rad.toFixed(3))}`,
+          contentType: 'plain',
+          fontSize: 8,
+          color: preset.axisColor,
+          fontFamily: 'sans-serif',
+          displayMode: false,
+        });
+      }
+    }
+
+    const labelR = Math.min(outerR * 0.72, Math.max(Math.min(Math.abs(bxMax), Math.abs(byMax)) * 0.84, rStep * 2));
+    for (let deg = 0; deg < 360; deg += angleStepDeg) {
+      const ang = degToRad(deg);
+      const clipped = clipLineToBounds(
+        [0, 0],
+        [outerR * Math.cos(ang), outerR * Math.sin(ang)],
+        bounds,
+        'segment'
+      );
+      if (clipped) {
+        linears.push({
+          id: `__polar_ray_${deg}`,
+          name: '',
+          kind: 'segment',
+          p1: clipped[0],
+          p2: clipped[1],
+          strokeColor: preset.gridColor,
+          strokeWidth: deg % 90 === 0 ? 0.8 : 0.6,
+          dash: deg % 90 === 0 ? 0 : 1,
+          auxiliary: true,
+        });
+      }
+      if (showLabels && deg % (angleStepDeg === 15 ? 30 : angleStepDeg) === 0) {
+        const lx = labelR * Math.cos(ang);
+        const ly = labelR * Math.sin(ang);
+        if (lx >= bxMin && lx <= bxMax && ly >= byMin && ly <= byMax) {
+          texts.push({
+            id: `__polar_albl_${deg}`,
+            name: '',
+            x: lx,
+            y: ly,
+            text: angleUnit === 'rad' ? formatPiFractionLatex(ang) : formatAngleLabel(ang, 'deg'),
+            contentType: angleUnit === 'rad' ? 'latex' : 'plain',
+            fontSize: 8,
+            color: preset.axisColor,
+            fontFamily: 'sans-serif',
+            displayMode: false,
+          });
+        }
+      }
+    }
+  }
+
   for (const id of doc.constructionOrder) {
     const def = doc.objects[id];
     if (!def || !def.visible) continue;
@@ -461,6 +558,41 @@ export function buildExportScene(
           fillOpacity: def.style.fillOpacity * preset.fillOpacityScale,
           auxiliary: def.auxiliary,
         });
+      }
+      continue;
+    }
+
+    if (def.kind === 'polar_curve' && ev.kind === 'polar_curve' && ev.polarSegments) {
+      const splitNeg = Boolean(def.showNegativeRadiusStyle);
+      const posSegs = splitNeg
+        ? ev.polarSegments.filter((s) => !s.isNegativeRadius).map((s) => s.points)
+        : ev.polarSegments.map((s) => s.points);
+      if (posSegs.length > 0) {
+        curves.push({
+          id,
+          name: def.name,
+          kind: 'polar_curve',
+          segments: posSegs,
+          strokeColor: resolveStroke(def.style.strokeColor, def.auxiliary),
+          strokeWidth,
+          dash,
+          expression: def.expression,
+        });
+      }
+      if (splitNeg) {
+        const negSegs = ev.polarSegments.filter((s) => s.isNegativeRadius).map((s) => s.points);
+        if (negSegs.length > 0) {
+          curves.push({
+            id: `${id}__neg`,
+            name: `${def.name} (r<0)`,
+            kind: 'polar_curve',
+            segments: negSegs,
+            strokeColor: resolveStroke(def.negativeRadiusColor ?? '#e11d48', true),
+            strokeWidth,
+            dash: 2,
+            expression: def.expression,
+          });
+        }
       }
       continue;
     }

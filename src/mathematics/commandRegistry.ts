@@ -30,6 +30,7 @@ import {
 } from '../geometry/model/document';
 import { ALLOWED_MATH_FUNCTIONS, EXPR_LIMITS, MATH_CONSTANTS } from './ast';
 import { evaluateExpressionString, extractReferencedSymbols, parseExpression } from './expressionEngine';
+import { POLAR_LIMITS, TWO_PI } from './polar';
 import {
   collectConicEquationSymbols,
   extractQuadraticFromEquation,
@@ -82,6 +83,9 @@ export const COMMAND_CATALOG: CommandSignatureInfo[] = [
   { name: 'Hyperbola', signatures: ['Hyperbola(F1, F2, a)', 'Hyperbola(F1, F2, P)'], descriptionTh: 'ไฮเพอร์โบลาจากโฟกัส 2 จุดและค่า a หรือจุดผ่าน', descriptionEn: 'Hyperbola from two foci and semi-major a or point' },
   { name: 'Conic', signatures: ['Conic(A, B, C, D, E, F)', 'Conic(equation)'], descriptionTh: 'ภาคตัดกรวยทั่วไป Ax²+Bxy+Cy²+Dx+Ey+F=0', descriptionEn: 'General conic from coefficients A..F or quadratic equation' },
   { name: 'ConicFeature', signatures: ['ConicFeature(conic, role)'], descriptionTh: 'สร้างจุด/เส้นคุณสมบัติจากภาคตัดกรวยทั่วไป (center, focus_0, asymptote_0, ...)', descriptionEn: 'Create linked point/line feature from a general conic' },
+  { name: 'Polar', signatures: ['Polar(expr)', 'Polar(expr, thetaMin, thetaMax)'], descriptionTh: 'สร้างกราฟพิกัดเชิงขั้ว r = f(theta)', descriptionEn: 'Create explicit polar curve r = f(theta)' },
+  { name: 'PolarSquared', signatures: ['PolarSquared(expr)', 'PolarSquared(expr, thetaMin, thetaMax)'], descriptionTh: 'สร้างกราฟพิกัดเชิงขั้ว r² = g(theta)', descriptionEn: 'Create squared-radius polar curve r^2 = g(theta)' },
+  { name: 'PolarPoint', signatures: ['PolarPoint(curve, theta)', 'PolarPoint(curve, theta, branch)'], descriptionTh: 'สร้างจุดบนเส้นโค้งเชิงขั้วที่มุม theta', descriptionEn: 'Create dependent point on a polar curve at angle theta' },
 ];
 
 export type CommandExecResult =
@@ -1122,6 +1126,96 @@ function compileNamedCommand(
         auxiliary: false,
         locked: true,
         style: isLineRole ? { ...DEFAULT_CONSTRUCTED_LINE_STYLE } : { ...DEFAULT_DERIVED_POINT_STYLE },
+      };
+      return { ok: true, created: [obj], selectId: obj.id, message: `Created ${name}` };
+    }
+
+    case 'Polar':
+    case 'PolarSquared': {
+      if (args.length !== 1 && args.length !== 3) {
+        return { ok: false, error: `${cmd} expects 1 or 3 arguments: ${cmd}(expr[, thetaMin, thetaMax])` };
+      }
+      let expr = args[0]!.trim();
+      if ((expr.startsWith('"') && expr.endsWith('"')) || (expr.startsWith("'") && expr.endsWith("'"))) {
+        expr = expr.slice(1, -1).trim();
+      }
+      const deps = resolveExpressionDeps(expr, doc, new Set(['theta']));
+      if (!deps.ok) return deps;
+
+      let thetaMin = 0;
+      let thetaMax = TWO_PI;
+      if (args.length === 3) {
+        const t0 = evaluateStaticNumber(args[1]!, doc);
+        const t1 = evaluateStaticNumber(args[2]!, doc);
+        if (t0 === null || t1 === null || !Number.isFinite(t0) || !Number.isFinite(t1) || t1 <= t0) {
+          return { ok: false, error: `${cmd} requires finite thetaMin < thetaMax` };
+        }
+        if (t1 - t0 > POLAR_LIMITS.MAX_DOMAIN_SPAN_RAD + 1e-6) {
+          return { ok: false, error: `${cmd} angular span exceeds maximum allowed (${POLAR_LIMITS.MAX_DOMAIN_SPAN_RAD.toFixed(1)} rad)` };
+        }
+        thetaMin = t0;
+        thetaMax = t1;
+      }
+
+      const name = assignedName ?? generateNextNamedSeries('pol', existingNames);
+      const obj: GeoObjectDefinition = {
+        id: generateObjectId('pol'),
+        name,
+        kind: 'polar_curve',
+        parents: deps.parentIds,
+        variant: cmd === 'PolarSquared' ? 'r_squared' : 'explicit',
+        expression: expr,
+        thetaMin,
+        thetaMax,
+        angleUnit: 'rad',
+        sampleBudget: POLAR_LIMITS.DEFAULT_SAMPLE_BUDGET,
+        showNegativeRadiusStyle: false,
+        negativeRadiusColor: '#e11d48',
+        visible: true,
+        auxiliary: false,
+        locked: false,
+        style: { ...DEFAULT_FUNCTION_STYLE, strokeColor: '#0d9488' },
+      };
+      return { ok: true, created: [obj], selectId: obj.id, message: `Created ${name}` };
+    }
+
+    case 'PolarPoint': {
+      if (args.length !== 2 && args.length !== 3) {
+        return { ok: false, error: 'PolarPoint(curve, theta[, branch]) expects 2 or 3 arguments' };
+      }
+      const curve = reqObj(args[0]!);
+      if (!curve || curve.kind !== 'polar_curve') {
+        return { ok: false, error: 'First argument of PolarPoint must be a polar_curve object' };
+      }
+      const thetaExpr = args[1]!.trim();
+      const tDeps = resolveExpressionDeps(thetaExpr, doc);
+      if (!tDeps.ok) return tDeps;
+
+      let branch: 'positive' | 'negative' = 'positive';
+      if (args.length === 3) {
+        let rawB = args[2]!.trim().toLowerCase();
+        if ((rawB.startsWith('"') && rawB.endsWith('"')) || (rawB.startsWith("'") && rawB.endsWith("'"))) {
+          rawB = rawB.slice(1, -1).trim();
+        }
+        if (rawB !== 'positive' && rawB !== 'negative' && rawB !== '+' && rawB !== '-') {
+          return { ok: false, error: 'PolarPoint branch must be "positive" (+) or "negative" (-)' };
+        }
+        branch = rawB === 'negative' || rawB === '-' ? 'negative' : 'positive';
+      }
+
+      const name = assignedName ?? generateNextPointName(existingNames);
+      const obj: GeoObjectDefinition = {
+        id: generateObjectId('ppt'),
+        name,
+        kind: 'polar_point',
+        parents: Array.from(new Set([curve.id, ...tDeps.parentIds])),
+        curveId: curve.id,
+        thetaExpr,
+        branch,
+        visible: true,
+        auxiliary: false,
+        locked: true,
+        style: { ...DEFAULT_DERIVED_POINT_STYLE },
       };
       return { ok: true, created: [obj], selectId: obj.id, message: `Created ${name}` };
     }
