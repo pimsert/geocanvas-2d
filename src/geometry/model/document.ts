@@ -9,6 +9,45 @@ export const MIN_REGULAR_SIDES = 3;
 export const MAX_REGULAR_SIDES = 24;
 export const MAX_NUMERIC_RADIUS = 1e6;
 
+export const LabelContentModeSchema = z.enum([
+  'name',
+  'value',
+  'name_value',
+  'caption_plain',
+  'caption_latex',
+  'caption_mixed',
+]);
+export type LabelContentMode = z.infer<typeof LabelContentModeSchema>;
+
+export const LabelPlacementModeSchema = z.enum(['default', 'auto', 'manual']);
+export type LabelPlacementMode = z.infer<typeof LabelPlacementModeSchema>;
+
+export const LabelDirectionSchema = z.enum([
+  'top',
+  'top_right',
+  'right',
+  'bottom_right',
+  'bottom',
+  'bottom_left',
+  'left',
+  'top_left',
+]);
+export type LabelDirection = z.infer<typeof LabelDirectionSchema>;
+
+export const HatchPatternSchema = z.enum([
+  'none',
+  'solid',
+  'transparent',
+  'diagonal_fwd',
+  'diagonal_bwd',
+  'crosshatch',
+  'horizontal',
+  'vertical',
+  'dots',
+  'grid',
+]);
+export type HatchPattern = z.infer<typeof HatchPatternSchema>;
+
 export const GeoStyleSchema = z.object({
   strokeColor: z.string().min(1),
   strokeWidth: z.number().finite().min(0).max(12),
@@ -17,9 +56,16 @@ export const GeoStyleSchema = z.object({
   fillOpacity: z.number().finite().min(0).max(1),
   pointSize: z.number().finite().min(2).max(12),
   labelVisible: z.boolean(),
-  labelOffsetX: z.number().finite().min(-100).max(100),
-  labelOffsetY: z.number().finite().min(-100).max(100),
+  labelOffsetX: z.number().finite().min(-400).max(400),
+  labelOffsetY: z.number().finite().min(-400).max(400),
   fontSize: z.number().finite().min(10).max(28),
+  // Phase A4: Draggable & LaTeX mathematical label extensions (optional for full v1–v7 compatibility)
+  labelMode: LabelContentModeSchema.optional(),
+  labelCaption: z.string().max(300).optional(),
+  labelPlacementMode: LabelPlacementModeSchema.optional(),
+  labelDirection: LabelDirectionSchema.optional(),
+  labelLocked: z.boolean().optional(),
+  labelColor: z.string().min(1).max(32).optional(),
 });
 
 export type GeoStyle = z.infer<typeof GeoStyleSchema>;
@@ -575,6 +621,24 @@ export const ImplicitCurveSchema = z.object({
     .optional(),
 });
 
+export const RegionCombineModeSchema = z.enum(['intersection', 'union']);
+export type RegionCombineMode = z.infer<typeof RegionCombineModeSchema>;
+
+export const InequalityRegionSchema = z.object({
+  ...BaseObjectFields,
+  kind: z.literal('inequality_region'),
+  parents: z.array(z.string().min(1)),
+  /** 1..8 validated inequality strings (supports chained a <= b <= c normalized safely) */
+  constraints: z.array(z.string().min(1).max(300)).min(1).max(8),
+  combineMode: RegionCombineModeSchema,
+  quality: ImplicitQualitySchema.optional(),
+  hatchPattern: HatchPatternSchema.optional(),
+  hatchColor: z.string().min(1).max(32).optional(),
+  hatchSpacing: z.number().finite().min(4).max(40).optional(),
+  hatchLineWidth: z.number().finite().min(0.5).max(4).optional(),
+  showBoundary: z.boolean().optional(),
+});
+
 export const GeoObjectDefinitionSchema = z.discriminatedUnion('kind', [
   FreePointObjectSchema,
   PointOnObjectSchema,
@@ -618,6 +682,7 @@ export const GeoObjectDefinitionSchema = z.discriminatedUnion('kind', [
   PolarCurveSchema,
   PolarPointSchema,
   ImplicitCurveSchema,
+  InequalityRegionSchema,
   RightAngleMarkerSchema,
   EqualLengthMarkerSchema,
   EqualAngleMarkerSchema,
@@ -666,6 +731,7 @@ export type ConicFeatureObject = z.infer<typeof ConicFeatureSchema>;
 export type PolarCurveObject = z.infer<typeof PolarCurveSchema>;
 export type PolarPointObject = z.infer<typeof PolarPointSchema>;
 export type ImplicitCurveObject = z.infer<typeof ImplicitCurveSchema>;
+export type InequalityRegionObject = z.infer<typeof InequalityRegionSchema>;
 export type RightAngleMarkerObject = z.infer<typeof RightAngleMarkerSchema>;
 export type EqualLengthMarkerObject = z.infer<typeof EqualLengthMarkerSchema>;
 export type EqualAngleMarkerObject = z.infer<typeof EqualAngleMarkerSchema>;
@@ -701,8 +767,8 @@ export const ObjectGroupSchema = z.object({
 });
 export type ObjectGroup = z.infer<typeof ObjectGroupSchema>;
 
-export const GeometryDocumentV7Schema = z.object({
-  schemaVersion: z.literal(7),
+export const GeometryDocumentV8Schema = z.object({
+  schemaVersion: z.literal(8),
   id: z.string().min(1),
   metadata: z.object({
     title: z.string(),
@@ -717,11 +783,12 @@ export const GeometryDocumentV7Schema = z.object({
 });
 
 // Keep exported aliases for compatibility
-export const GeometryDocumentV6Schema = GeometryDocumentV7Schema;
-export const GeometryDocumentV5Schema = GeometryDocumentV7Schema;
-export const GeometryDocumentV4Schema = GeometryDocumentV7Schema;
+export const GeometryDocumentV7Schema = GeometryDocumentV8Schema;
+export const GeometryDocumentV6Schema = GeometryDocumentV8Schema;
+export const GeometryDocumentV5Schema = GeometryDocumentV8Schema;
+export const GeometryDocumentV4Schema = GeometryDocumentV8Schema;
 
-export type GeometryDocument = z.infer<typeof GeometryDocumentV7Schema>;
+export type GeometryDocument = z.infer<typeof GeometryDocumentV8Schema>;
 
 // Legacy schemas for deterministic v1/v2/v3 -> v4 migrations
 const LegacyPointStyleV1Schema = z.object({
@@ -759,8 +826,15 @@ const GeometryDocumentV1Schema = z.object({
   constructionOrder: z.array(z.string()),
 });
 
-const GeometryDocumentV2ToV6Schema = z.object({
-  schemaVersion: z.union([z.literal(2), z.literal(3), z.literal(4), z.literal(5), z.literal(6)]),
+const GeometryDocumentV2ToV7Schema = z.object({
+  schemaVersion: z.union([
+    z.literal(2),
+    z.literal(3),
+    z.literal(4),
+    z.literal(5),
+    z.literal(6),
+    z.literal(7),
+  ]),
   id: z.string().min(1),
   metadata: z.object({
     title: z.string(),
@@ -1055,7 +1129,7 @@ export function isMarkerKind(kind: GeoObjectKind): boolean {
 export function createEmptyDocument(locale: 'th' | 'en' = 'th'): GeometryDocument {
   const now = new Date().toISOString();
   return {
-    schemaVersion: 7,
+    schemaVersion: 8,
     id: generateObjectId('doc'),
     metadata: {
       title: locale === 'th' ? 'งานเรขาคณิตใหม่' : 'Untitled Geometry',
@@ -1079,7 +1153,7 @@ export function createEmptyDocument(locale: 'th' | 'en' = 'th'): GeometryDocumen
   };
 }
 
-export function migrateV1ToV7(v1: z.infer<typeof GeometryDocumentV1Schema>): GeometryDocument {
+export function migrateV1ToV8(v1: z.infer<typeof GeometryDocumentV1Schema>): GeometryDocument {
   const objects: Record<ObjectId, GeoObjectDefinition> = {};
   for (const [id, pt] of Object.entries(v1.objects)) {
     objects[id] = {
@@ -1095,7 +1169,7 @@ export function migrateV1ToV7(v1: z.infer<typeof GeometryDocumentV1Schema>): Geo
     };
   }
   return {
-    schemaVersion: 7,
+    schemaVersion: 8,
     id: v1.id,
     metadata: { ...v1.metadata },
     viewport: { ...v1.viewport, boundingBox: [...v1.viewport.boundingBox] },
@@ -1104,11 +1178,11 @@ export function migrateV1ToV7(v1: z.infer<typeof GeometryDocumentV1Schema>): Geo
   };
 }
 
-export function migrateV2ToV6ToV7(
-  legacy: z.infer<typeof GeometryDocumentV2ToV6Schema>
+export function migrateV2ToV7ToV8(
+  legacy: z.infer<typeof GeometryDocumentV2ToV7Schema>
 ): GeometryDocument {
   return {
-    schemaVersion: 7,
+    schemaVersion: 8,
     id: legacy.id,
     metadata: { ...legacy.metadata },
     viewport: { ...legacy.viewport, boundingBox: [...legacy.viewport.boundingBox] },
@@ -1129,13 +1203,20 @@ export function parseDocument(raw: string): GeometryDocument {
   }
   const version = (parsed as { schemaVersion: unknown }).schemaVersion;
   if (version === 1) {
-    return migrateV1ToV7(GeometryDocumentV1Schema.parse(parsed));
+    return migrateV1ToV8(GeometryDocumentV1Schema.parse(parsed));
   }
-  if (version === 2 || version === 3 || version === 4 || version === 5 || version === 6) {
-    return migrateV2ToV6ToV7(GeometryDocumentV2ToV6Schema.parse(parsed));
+  if (
+    version === 2 ||
+    version === 3 ||
+    version === 4 ||
+    version === 5 ||
+    version === 6 ||
+    version === 7
+  ) {
+    return migrateV2ToV7ToV8(GeometryDocumentV2ToV7Schema.parse(parsed));
   }
-  if (version === 7) {
-    return GeometryDocumentV7Schema.parse(parsed);
+  if (version === 8) {
+    return GeometryDocumentV8Schema.parse(parsed);
   }
   throw new Error(`Unsupported GeometryDocument schemaVersion: ${String(version)}`);
 }

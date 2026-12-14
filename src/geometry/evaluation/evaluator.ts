@@ -30,6 +30,10 @@ import {
   type ImplicitContourStatus,
 } from '../constructions/implicitContour';
 import {
+  extractInequalityRegion,
+  type EvaluatedInequalityRegionData,
+} from '../constructions/inequalityRegion';
+import {
   sampleEllipse,
   sampleFunctionSegments,
   sampleHyperbola,
@@ -236,6 +240,12 @@ export interface EvaluatedImplicitCurve extends EvaluatedBase {
   warnings?: string[];
 }
 
+export interface EvaluatedInequalityRegion extends EvaluatedBase {
+  kind: 'inequality_region';
+  regionData?: EvaluatedInequalityRegionData;
+  labelAnchor?: Vec2 | null;
+}
+
 export type EvaluatedObject =
   | EvaluatedPoint
   | EvaluatedLinear
@@ -248,6 +258,7 @@ export type EvaluatedObject =
   | EvaluatedConicFeature
   | EvaluatedPolarCurve
   | EvaluatedImplicitCurve
+  | EvaluatedInequalityRegion
   | EvaluatedText
   | EvaluatedMarker;
 
@@ -2103,6 +2114,34 @@ export function evaluateDocument(
           components: contour.components,
           stats: contour.stats,
           warnings: contour.warnings,
+        });
+        break;
+      }
+
+      case 'inequality_region': {
+        const reg = extractInequalityRegion({
+          constraints: def.constraints,
+          combineMode: def.combineMode,
+          hatchPattern: def.hatchPattern ?? 'solid',
+          bbox: viewportOverride ?? doc.viewport.boundingBox,
+          quality: def.quality ?? 'standard',
+          env: { variables: numericVars, functions: userFunctions },
+        });
+        if (!reg.ok) {
+          result.set(id, {
+            id,
+            kind: def.kind,
+            status: 'undefined',
+            reason: reg.reason,
+          });
+          break;
+        }
+        result.set(id, {
+          id,
+          kind: def.kind,
+          status: 'defined',
+          regionData: reg.data,
+          labelAnchor: reg.data.labelAnchor,
         });
         break;
       }

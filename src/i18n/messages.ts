@@ -64,6 +64,7 @@ export interface Messages {
     general_conic: string;
     polar_curve: string;
     implicit_curve: string;
+    inequality_region: string;
     right_angle_marker: string;
     equal_length_marker: string;
     equal_angle_marker: string;
@@ -125,6 +126,7 @@ export interface Messages {
     general_conic: string;
     polar_curve: string;
     implicit_curve: string;
+    inequality_region: string;
     right_angle_marker: string;
     equal_length_marker: string;
     equal_angle_marker: string;
@@ -175,6 +177,7 @@ export interface Messages {
     polar_curve: string;
     polar_point: string;
     implicit_curve: string;
+    inequality_region: string;
     right_angle_marker: string;
     equal_length_marker: string;
     equal_angle_marker: string;
@@ -310,6 +313,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       general_conic: 'ภาคตัดกรวยทั่วไป',
       polar_curve: 'กราฟเชิงขั้ว',
       implicit_curve: 'กราฟโดยนัย F(x,y)=0',
+      inequality_region: 'อสมการ/บริเวณ',
       right_angle_marker: 'สัญลักษณ์มุมฉาก',
       equal_length_marker: 'ขีดยาวเท่ากัน',
       equal_angle_marker: 'โค้งมุมเท่ากัน',
@@ -371,6 +375,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       general_conic: 'ป้อนสมการ Ax²+Bxy+Cy²+Dx+Ey+F=0 ด้านบนแล้วกด "สร้างภาคตัดกรวย"',
       polar_curve: 'ป้อนสมการ r = f(theta) หรือ r² = g(theta) ด้านบนแล้วกด "สร้างกราฟเชิงขั้ว"',
       implicit_curve: 'ป้อนสมการโดยนัย F(x,y) = 0 ด้านบนแล้วกด "สร้างกราฟโดยนัย"',
+      inequality_region: 'ป้อนอสมการ เช่น x^2+y^2<=4 หรือ x^2<=y<=4 ด้านบนแล้วกด "สร้างบริเวณ"',
       right_angle_marker: 'เลือก 3 จุด (แขน 1 → จุดยอดมุมฉาก → แขน 2) เพื่อวางสัญลักษณ์มุมฉาก',
       equal_length_marker: 'คลิกส่วนของเส้นตรงหรือเส้นเพื่อวางขีดแสดงความยาวเท่ากัน',
       equal_angle_marker: 'เลือก 3 จุด (แขน 1 → จุดยอดมุม → แขน 2) เพื่อวางโค้งแสดงมุมเท่ากัน',
@@ -421,6 +426,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       polar_curve: 'เส้นโค้งเชิงขั้ว',
       polar_point: 'จุดบนเส้นโค้งเชิงขั้ว',
       implicit_curve: 'เส้นโค้งโดยนัย',
+      inequality_region: 'บริเวณอสมการ',
       right_angle_marker: 'สัญลักษณ์มุมฉาก',
       equal_length_marker: 'ขีดความยาวเท่ากัน',
       equal_angle_marker: 'โค้งมุมเท่ากัน',
@@ -554,6 +560,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       general_conic: 'General Conic',
       polar_curve: 'Polar Curve',
       implicit_curve: 'Implicit Curve',
+      inequality_region: 'Inequality Region',
       right_angle_marker: 'Right Angle',
       equal_length_marker: 'Tick Marks',
       equal_angle_marker: 'Angle Arcs',
@@ -615,6 +622,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       general_conic: 'Enter Ax²+Bxy+Cy²+Dx+Ey+F=0 above and click Create Conic',
       polar_curve: 'Enter r = f(theta) or r² = g(theta) above and click Create Polar',
       implicit_curve: 'Enter F(x,y) = 0 or LHS = RHS above and click Create Implicit',
+      inequality_region: 'Enter inequality e.g. x^2+y^2<=4 or x^2<=y<=4 above and click Create Region',
       right_angle_marker: 'Select 3 points (Arm 1 → Right-Angle Vertex → Arm 2) for a right-angle marker',
       equal_length_marker: 'Click a segment or line to attach equal-length tick marks',
       equal_angle_marker: 'Select 3 points (Arm 1 → Vertex → Arm 2) to attach equal-angle arcs',
@@ -665,6 +673,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       polar_curve: 'Polar Curve',
       polar_point: 'Polar Point',
       implicit_curve: 'Implicit Curve',
+      inequality_region: 'Inequality Region',
       right_angle_marker: 'Right-Angle Marker',
       equal_length_marker: 'Equal-Length Marker',
       equal_angle_marker: 'Equal-Angle Marker',

@@ -47,6 +47,7 @@ export type ActiveTool =
   | 'general_conic'
   | 'polar_curve'
   | 'implicit_curve'
+  | 'inequality_region'
   | 'right_angle_marker'
   | 'equal_length_marker'
   | 'equal_angle_marker'

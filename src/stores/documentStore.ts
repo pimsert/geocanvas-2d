@@ -337,6 +337,24 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => ({
         if (nextEq !== candidate.equation) {
           updated = { ...candidate, equation: nextEq };
         }
+      } else if (candidate.kind === 'inequality_region') {
+        const bound = new Set(['x', 'y']);
+        let changed = false;
+        const nextConstraints = candidate.constraints.map((c) => {
+          const parts = c.split(/(<=|>=|≤|≥|<|>)/);
+          const rebuilt = parts
+            .map((part, idx) =>
+              idx % 2 === 0
+                ? renameSymbolInExpression(part.trim(), oldName, trimmed, bound)
+                : ` ${part} `
+            )
+            .join('');
+          if (rebuilt !== c) changed = true;
+          return rebuilt;
+        });
+        if (changed) {
+          updated = { ...candidate, constraints: nextConstraints };
+        }
       } else if (candidate.kind === 'point_expression') {
         const nx = renameSymbolInExpression(candidate.xExpr, oldName, trimmed);
         const ny = renameSymbolInExpression(candidate.yExpr, oldName, trimmed);
