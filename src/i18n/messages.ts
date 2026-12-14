@@ -178,6 +178,9 @@ export interface Messages {
     polar_point: string;
     implicit_curve: string;
     inequality_region: string;
+    numerical_analysis: string;
+    numerical_tangent: string;
+    numerical_intersection: string;
     right_angle_marker: string;
     equal_length_marker: string;
     equal_angle_marker: string;
@@ -427,6 +430,9 @@ export const MESSAGES: Record<Locale, Messages> = {
       polar_point: 'จุดบนเส้นโค้งเชิงขั้ว',
       implicit_curve: 'เส้นโค้งโดยนัย',
       inequality_region: 'บริเวณอสมการ',
+      numerical_analysis: 'การวิเคราะห์เชิงตัวเลข',
+      numerical_tangent: 'เส้นสัมผัส/ตั้งฉากเชิงตัวเลข',
+      numerical_intersection: 'จุดตัดเชิงตัวเลข',
       right_angle_marker: 'สัญลักษณ์มุมฉาก',
       equal_length_marker: 'ขีดความยาวเท่ากัน',
       equal_angle_marker: 'โค้งมุมเท่ากัน',
@@ -674,6 +680,9 @@ export const MESSAGES: Record<Locale, Messages> = {
       polar_point: 'Polar Point',
       implicit_curve: 'Implicit Curve',
       inequality_region: 'Inequality Region',
+      numerical_analysis: 'Numerical Analysis',
+      numerical_tangent: 'Numerical Tangent/Normal',
+      numerical_intersection: 'Numerical Intersection',
       right_angle_marker: 'Right-Angle Marker',
       equal_length_marker: 'Equal-Length Marker',
       equal_angle_marker: 'Equal-Angle Marker',

@@ -9,6 +9,7 @@ import {
   DEFAULT_DERIVED_POINT_STYLE,
   DEFAULT_FUNCTION_STYLE,
   DEFAULT_LINE_STYLE,
+  DEFAULT_MEASUREMENT_STYLE,
   DEFAULT_POINT_STYLE,
   DEFAULT_POLYGON_STYLE,
   DEFAULT_RAY_STYLE,
@@ -91,6 +92,15 @@ export const COMMAND_CATALOG: CommandSignatureInfo[] = [
   { name: 'Implicit', signatures: ['Implicit(equation)', 'Implicit(equation, quality)'], descriptionTh: 'สร้างเส้นโค้งสมการโดยนัย F(x,y) = 0', descriptionEn: 'Create general implicit curve F(x,y) = 0 (quality: draft|standard|high)' },
   { name: 'Inequality', signatures: ['Inequality(expr)', 'Inequality(expr, hatchPattern)'], descriptionTh: 'สร้างบริเวณอสมการ 2 มิติ เช่น x²+y²<=4', descriptionEn: 'Create 2D inequality region (e.g. x^2+y^2<=4)' },
   { name: 'Region', signatures: ['Region(combineMode, ineq1, ineq2, ...)'], descriptionTh: 'รวมบริเวณอสมการหลายเงื่อนไข (intersection/union)', descriptionEn: 'Combine multiple inequalities via "intersection" or "union"' },
+  { name: 'Integral', signatures: ['Integral(f, a, b)', 'Integral(f, a, b, method, n)'], descriptionTh: 'ปริพันธ์จำกัดเขตเชิงตัวเลข (มีเครื่องหมาย)', descriptionEn: 'Numerical definite signed integral of f over [a, b]' },
+  { name: 'AreaBetween', signatures: ['AreaBetween(f, g, a, b)', 'AreaBetween(f, a, b)'], descriptionTh: 'พื้นที่เรขาคณิตระหว่างสองเส้นโค้งหรือใต้กราฟ', descriptionEn: 'Unsigned geometric area between f and g (or x-axis) over [a, b]' },
+  { name: 'PolarArea', signatures: ['PolarArea(curve)', 'PolarArea(curve, alpha, beta)'], descriptionTh: 'พื้นที่เชิงขั้ว 1/2 ∫ r² dθ', descriptionEn: 'Polar swept area 1/2 integral r(theta)^2 dtheta' },
+  { name: 'RegionArea', signatures: ['RegionArea(region)'], descriptionTh: 'วัดพื้นที่อาณาบริเวณอสมการด้วย Adaptive Subdivision', descriptionEn: 'Measure bounded inequality region area via adaptive subdivision' },
+  { name: 'ArcLength', signatures: ['ArcLength(curve)', 'ArcLength(curve, a, b)'], descriptionTh: 'วัดความยาวส่วนโค้งของฟังก์ชัน พาราเมตริก เชิงขั้ว หรือโดยนัย', descriptionEn: 'Measure numerical arc length of function, parametric, polar, or implicit curve' },
+  { name: 'DerivativeAt', signatures: ['DerivativeAt(f, x)'], descriptionTh: 'อนุพันธ์เชิงตัวเลขที่จุด x พร้อมตรวจจับมุมแหลม', descriptionEn: 'Numerical derivative f\'(x) with corner/singularity diagnostics' },
+  { name: 'TangentAt', signatures: ['TangentAt(curve, xOrPoint)'], descriptionTh: 'เส้นสัมผัสเชิงตัวเลขของเส้นโค้ง (รองรับเส้นตั้งฉากแนวดิ่ง)', descriptionEn: 'Numerical tangent line to function, parametric, polar, conic, or implicit curve' },
+  { name: 'NormalAt', signatures: ['NormalAt(curve, xOrPoint)'], descriptionTh: 'เส้นตั้งฉาก (Normal Line) ของเส้นโค้งที่จุดที่กำหนด', descriptionEn: 'Numerical normal line to function, parametric, polar, conic, or implicit curve' },
+  { name: 'NumericalIntersect', signatures: ['NumericalIntersect(c1, c2)', 'NumericalIntersect(c1, c2, slotIndex)'], descriptionTh: 'หาจุดตัดเชิงตัวเลขระหว่างเส้นโค้งสองเส้น', descriptionEn: 'Numerical intersection point (slotIndex) between two curves' },
 ];
 
 export type CommandExecResult =
@@ -1365,6 +1375,344 @@ function compileNamedCommand(
         auxiliary: false,
         locked: false,
         style: { ...DEFAULT_POLYGON_STYLE, strokeColor: '#4f46e5', fillColor: '#4f46e5', fillOpacity: 0.18 },
+      };
+      return { ok: true, created: [obj], selectId: obj.id, message: `Created ${name}` };
+    }
+
+    case 'Integral': {
+      if (args.length < 3 || args.length > 5) {
+        return { ok: false, error: 'Integral(f, a, b[, method, n]) expects 3 to 5 arguments' };
+      }
+      const fnObj = reqObj(args[0]!);
+      if (!fnObj || fnObj.kind !== 'function_plot') {
+        return { ok: false, error: 'First argument of Integral must be a function_plot object' };
+      }
+      const aExpr = args[1]!.trim();
+      const bExpr = args[2]!.trim();
+      const aDeps = resolveExpressionDeps(aExpr, doc);
+      if (!aDeps.ok) return aDeps;
+      const bDeps = resolveExpressionDeps(bExpr, doc);
+      if (!bDeps.ok) return bDeps;
+      let method: 'midpoint' | 'trapezoid' | 'simpson' | 'adaptive_simpson' = 'adaptive_simpson';
+      if (args[3]) {
+        const mRaw = args[3].trim().replace(/^["']|["']$/g, '').toLowerCase();
+        if (mRaw === 'midpoint' || mRaw === 'trapezoid' || mRaw === 'simpson' || mRaw === 'adaptive_simpson') {
+          method = mRaw;
+        } else {
+          return { ok: false, error: 'Method must be "midpoint", "trapezoid", "simpson", or "adaptive_simpson"' };
+        }
+      }
+      let subdivisions: number | undefined;
+      if (args[4]) {
+        const nVal = Number(args[4].trim());
+        if (!Number.isInteger(nVal) || nVal < 2 || nVal > 400) {
+          return { ok: false, error: 'Subdivisions must be an integer between 2 and 400' };
+        }
+        subdivisions = nVal;
+      }
+      const name = assignedName ?? generateNextNamedSeries('I', existingNames);
+      const obj: GeoObjectDefinition = {
+        id: generateObjectId('num'),
+        name,
+        kind: 'numerical_analysis',
+        op: 'signed_integral',
+        targetId: fnObj.id,
+        parents: Array.from(new Set([fnObj.id, ...aDeps.parentIds, ...bDeps.parentIds])),
+        intervalMinExpr: aExpr,
+        intervalMaxExpr: bExpr,
+        method,
+        ...(subdivisions !== undefined ? { subdivisions } : {}),
+        showShading: true,
+        showMethodViz: method !== 'adaptive_simpson',
+        displayPrecision: 4,
+        visible: true,
+        auxiliary: false,
+        locked: false,
+        style: { ...DEFAULT_POLYGON_STYLE, strokeColor: '#2563eb', fillColor: '#3b82f6', fillOpacity: 0.22 },
+      };
+      return { ok: true, created: [obj], selectId: obj.id, message: `Created ${name}` };
+    }
+
+    case 'AreaBetween': {
+      if (args.length < 3 || args.length > 6) {
+        return { ok: false, error: 'AreaBetween(f, g, a, b[, method, n]) or AreaBetween(f, a, b) expects 3 to 6 arguments' };
+      }
+      const fObj = reqObj(args[0]!);
+      if (!fObj || fObj.kind !== 'function_plot') {
+        return { ok: false, error: 'First argument of AreaBetween must be a function_plot object' };
+      }
+      const maybeSecond = findObjectByName(doc, args[1]!.trim());
+      const hasSecond = Boolean(maybeSecond && maybeSecond.kind === 'function_plot');
+      const aExpr = (hasSecond ? args[2] : args[1])?.trim() ?? '';
+      const bExpr = (hasSecond ? args[3] : args[2])?.trim() ?? '';
+      if (!aExpr || !bExpr) {
+        return { ok: false, error: 'AreaBetween requires finite interval bounds a and b' };
+      }
+      const aDeps = resolveExpressionDeps(aExpr, doc);
+      if (!aDeps.ok) return aDeps;
+      const bDeps = resolveExpressionDeps(bExpr, doc);
+      if (!bDeps.ok) return bDeps;
+      const parentIds = [fObj.id, ...aDeps.parentIds, ...bDeps.parentIds];
+      if (hasSecond && maybeSecond) parentIds.push(maybeSecond.id);
+      const name = assignedName ?? generateNextNamedSeries('A', existingNames);
+      const obj: GeoObjectDefinition = {
+        id: generateObjectId('num'),
+        name,
+        kind: 'numerical_analysis',
+        op: hasSecond ? 'area_between' : 'geometric_area',
+        targetId: fObj.id,
+        ...(hasSecond && maybeSecond ? { secondaryId: maybeSecond.id } : {}),
+        parents: Array.from(new Set(parentIds)),
+        intervalMinExpr: aExpr,
+        intervalMaxExpr: bExpr,
+        method: 'adaptive_simpson',
+        showShading: true,
+        displayPrecision: 4,
+        visible: true,
+        auxiliary: false,
+        locked: false,
+        style: { ...DEFAULT_POLYGON_STYLE, strokeColor: '#059669', fillColor: '#10b981', fillOpacity: 0.24 },
+      };
+      return { ok: true, created: [obj], selectId: obj.id, message: `Created ${name}` };
+    }
+
+    case 'PolarArea': {
+      if (args.length !== 1 && args.length !== 3) {
+        return { ok: false, error: 'PolarArea(curve[, alpha, beta]) expects 1 or 3 arguments' };
+      }
+      const pObj = reqObj(args[0]!);
+      if (!pObj || pObj.kind !== 'polar_curve') {
+        return { ok: false, error: 'First argument of PolarArea must be a polar_curve object' };
+      }
+      const parentIds: ObjectId[] = [pObj.id];
+      let aExpr: string | undefined;
+      let bExpr: string | undefined;
+      if (args.length === 3) {
+        aExpr = args[1]!.trim();
+        bExpr = args[2]!.trim();
+        const aDeps = resolveExpressionDeps(aExpr, doc);
+        if (!aDeps.ok) return aDeps;
+        const bDeps = resolveExpressionDeps(bExpr, doc);
+        if (!bDeps.ok) return bDeps;
+        parentIds.push(...aDeps.parentIds, ...bDeps.parentIds);
+      }
+      const name = assignedName ?? generateNextNamedSeries('Ap', existingNames);
+      const obj: GeoObjectDefinition = {
+        id: generateObjectId('num'),
+        name,
+        kind: 'numerical_analysis',
+        op: 'polar_area',
+        targetId: pObj.id,
+        parents: Array.from(new Set(parentIds)),
+        ...(aExpr ? { intervalMinExpr: aExpr } : {}),
+        ...(bExpr ? { intervalMaxExpr: bExpr } : {}),
+        method: 'adaptive_simpson',
+        showShading: true,
+        displayPrecision: 4,
+        visible: true,
+        auxiliary: false,
+        locked: false,
+        style: { ...DEFAULT_POLYGON_STYLE, strokeColor: '#0d9488', fillColor: '#14b8a6', fillOpacity: 0.22 },
+      };
+      return { ok: true, created: [obj], selectId: obj.id, message: `Created ${name}` };
+    }
+
+    case 'RegionArea': {
+      if (args.length !== 1) {
+        return { ok: false, error: 'RegionArea(region) expects 1 argument' };
+      }
+      const rObj = reqObj(args[0]!);
+      if (!rObj || rObj.kind !== 'inequality_region') {
+        return { ok: false, error: 'Argument of RegionArea must be an inequality_region object' };
+      }
+      const name = assignedName ?? generateNextNamedSeries('Ar', existingNames);
+      const obj: GeoObjectDefinition = {
+        id: generateObjectId('num'),
+        name,
+        kind: 'numerical_analysis',
+        op: 'region_area',
+        targetId: rObj.id,
+        parents: [rObj.id],
+        subdivisions: 48,
+        displayPrecision: 4,
+        visible: true,
+        auxiliary: false,
+        locked: false,
+        style: { ...DEFAULT_MEASUREMENT_STYLE, strokeColor: '#4f46e5', fillColor: '#4f46e5' },
+      };
+      return { ok: true, created: [obj], selectId: obj.id, message: `Created ${name}` };
+    }
+
+    case 'ArcLength': {
+      if (args.length !== 1 && args.length !== 3) {
+        return { ok: false, error: 'ArcLength(curve[, a, b]) expects 1 or 3 arguments' };
+      }
+      const cObj = reqObj(args[0]!);
+      if (
+        !cObj ||
+        (cObj.kind !== 'function_plot' &&
+          cObj.kind !== 'parametric_curve' &&
+          cObj.kind !== 'polar_curve' &&
+          cObj.kind !== 'implicit_curve')
+      ) {
+        return {
+          ok: false,
+          error: 'ArcLength supports function_plot, parametric_curve, polar_curve, and implicit_curve',
+        };
+      }
+      if (cObj.kind === 'function_plot' && args.length !== 3) {
+        return { ok: false, error: 'ArcLength(f, a, b) requires finite bounds a and b for explicit functions' };
+      }
+      const parentIds: ObjectId[] = [cObj.id];
+      let aExpr: string | undefined;
+      let bExpr: string | undefined;
+      if (args.length === 3) {
+        aExpr = args[1]!.trim();
+        bExpr = args[2]!.trim();
+        const aDeps = resolveExpressionDeps(aExpr, doc);
+        if (!aDeps.ok) return aDeps;
+        const bDeps = resolveExpressionDeps(bExpr, doc);
+        if (!bDeps.ok) return bDeps;
+        parentIds.push(...aDeps.parentIds, ...bDeps.parentIds);
+      }
+      const name = assignedName ?? generateNextNamedSeries('L', existingNames);
+      const obj: GeoObjectDefinition = {
+        id: generateObjectId('num'),
+        name,
+        kind: 'numerical_analysis',
+        op: 'arc_length',
+        targetId: cObj.id,
+        parents: Array.from(new Set(parentIds)),
+        ...(aExpr ? { intervalMinExpr: aExpr } : {}),
+        ...(bExpr ? { intervalMaxExpr: bExpr } : {}),
+        displayPrecision: 4,
+        visible: true,
+        auxiliary: false,
+        locked: false,
+        style: { ...DEFAULT_MEASUREMENT_STYLE, strokeColor: '#7c3aed', fillColor: '#7c3aed' },
+      };
+      return { ok: true, created: [obj], selectId: obj.id, message: `Created ${name}` };
+    }
+
+    case 'DerivativeAt': {
+      if (args.length !== 2) {
+        return { ok: false, error: 'DerivativeAt(f, x) expects 2 arguments' };
+      }
+      const fObj = reqObj(args[0]!);
+      if (!fObj || fObj.kind !== 'function_plot') {
+        return { ok: false, error: 'First argument of DerivativeAt must be a function_plot object' };
+      }
+      const xExpr = args[1]!.trim();
+      const xDeps = resolveExpressionDeps(xExpr, doc);
+      if (!xDeps.ok) return xDeps;
+      const name = assignedName ?? generateNextNamedSeries('df', existingNames);
+      const obj: GeoObjectDefinition = {
+        id: generateObjectId('num'),
+        name,
+        kind: 'numerical_analysis',
+        op: 'derivative_at',
+        targetId: fObj.id,
+        parents: Array.from(new Set([fObj.id, ...xDeps.parentIds])),
+        evalPointExpr: xExpr,
+        displayPrecision: 5,
+        visible: true,
+        auxiliary: false,
+        locked: false,
+        style: { ...DEFAULT_MEASUREMENT_STYLE, strokeColor: '#d97706', fillColor: '#d97706' },
+      };
+      return { ok: true, created: [obj], selectId: obj.id, message: `Created ${name}` };
+    }
+
+    case 'TangentAt':
+    case 'NormalAt': {
+      if (args.length !== 2) {
+        return { ok: false, error: `${cmd}(curve, xOrPoint) expects 2 arguments` };
+      }
+      const cObj = reqObj(args[0]!);
+      if (
+        !cObj ||
+        (cObj.kind !== 'function_plot' &&
+          cObj.kind !== 'parametric_curve' &&
+          cObj.kind !== 'polar_curve' &&
+          cObj.kind !== 'general_conic' &&
+          cObj.kind !== 'implicit_curve')
+      ) {
+        return {
+          ok: false,
+          error: `${cmd} supports function_plot, parametric_curve, polar_curve, general_conic, and implicit_curve`,
+        };
+      }
+      const secondArg = args[1]!.trim();
+      const refPt = findObjectByName(doc, secondArg);
+      const isPtRef = Boolean(refPt && isPointKind(refPt.kind));
+      const parentIds: ObjectId[] = [cObj.id];
+      let pointId: ObjectId | undefined;
+      let atExpr: string | undefined;
+      if (isPtRef && refPt) {
+        pointId = refPt.id;
+        parentIds.push(refPt.id);
+      } else {
+        const atDeps = resolveExpressionDeps(secondArg, doc);
+        if (!atDeps.ok) return atDeps;
+        atExpr = secondArg;
+        parentIds.push(...atDeps.parentIds);
+      }
+      const lineKind = cmd === 'TangentAt' ? 'tangent' : 'normal';
+      const name = assignedName ?? generateNextNamedSeries(lineKind === 'tangent' ? 'tan' : 'nor', existingNames);
+      const obj: GeoObjectDefinition = {
+        id: generateObjectId('ntn'),
+        name,
+        kind: 'numerical_tangent',
+        lineKind,
+        curveId: cObj.id,
+        ...(pointId ? { pointId } : {}),
+        ...(atExpr ? { atExpr } : {}),
+        parents: Array.from(new Set(parentIds)),
+        visible: true,
+        auxiliary: false,
+        locked: false,
+        style: {
+          ...DEFAULT_CONSTRUCTED_LINE_STYLE,
+          strokeColor: lineKind === 'tangent' ? '#e11d48' : '#0284c7',
+          dash: lineKind === 'normal' ? 2 : 0,
+        },
+      };
+      return { ok: true, created: [obj], selectId: obj.id, message: `Created ${name}` };
+    }
+
+    case 'NumericalIntersect': {
+      if (args.length !== 2 && args.length !== 3) {
+        return { ok: false, error: 'NumericalIntersect(curve1, curve2[, slotIndex]) expects 2 or 3 arguments' };
+      }
+      const c1 = reqObj(args[0]!);
+      const c2 = reqObj(args[1]!);
+      if (!c1 || !c2) {
+        return { ok: false, error: 'NumericalIntersect requires two existing curve/line/circle objects' };
+      }
+      if (c1.id === c2.id) {
+        return { ok: false, error: 'NumericalIntersect requires two distinct curves' };
+      }
+      let slotIndex = 0;
+      if (args[2]) {
+        const idx = Number(args[2].trim());
+        if (!Number.isInteger(idx) || idx < 0 || idx > 23) {
+          return { ok: false, error: 'slotIndex must be an integer between 0 and 23' };
+        }
+        slotIndex = idx;
+      }
+      const name = assignedName ?? generateNextPointName(existingNames);
+      const obj: GeoObjectDefinition = {
+        id: generateObjectId('nix'),
+        name,
+        kind: 'numerical_intersection',
+        curve1Id: c1.id,
+        curve2Id: c2.id,
+        slotIndex,
+        parents: [c1.id, c2.id],
+        visible: true,
+        auxiliary: false,
+        locked: true,
+        style: { ...DEFAULT_DERIVED_POINT_STYLE, fillColor: '#e11d48' },
       };
       return { ok: true, created: [obj], selectId: obj.id, message: `Created ${name}` };
     }

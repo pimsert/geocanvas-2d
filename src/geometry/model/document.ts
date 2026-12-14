@@ -639,6 +639,61 @@ export const InequalityRegionSchema = z.object({
   showBoundary: z.boolean().optional(),
 });
 
+export const NumericalAnalysisOpSchema = z.enum([
+  'signed_integral',
+  'geometric_area',
+  'area_between',
+  'polar_area',
+  'region_area',
+  'arc_length',
+  'derivative_at',
+]);
+export type NumericalAnalysisOp = z.infer<typeof NumericalAnalysisOpSchema>;
+
+export const QuadratureMethodSchema = z.enum([
+  'midpoint',
+  'trapezoid',
+  'simpson',
+  'adaptive_simpson',
+]);
+
+export const NumericalAnalysisSchema = z.object({
+  ...BaseObjectFields,
+  kind: z.literal('numerical_analysis'),
+  parents: z.array(z.string().min(1)),
+  op: NumericalAnalysisOpSchema,
+  targetId: z.string().min(1),
+  secondaryId: z.string().min(1).optional(),
+  intervalMinExpr: z.string().max(120).optional(),
+  intervalMaxExpr: z.string().max(120).optional(),
+  evalPointExpr: z.string().max(120).optional(),
+  method: QuadratureMethodSchema.optional(),
+  subdivisions: z.number().int().min(2).max(400).optional(),
+  tolerance: z.number().finite().min(1e-10).max(1e-1).optional(),
+  showShading: z.boolean().optional(),
+  showMethodViz: z.boolean().optional(),
+  displayPrecision: z.number().int().min(1).max(8).optional(),
+});
+
+export const NumericalTangentSchema = z.object({
+  ...BaseObjectFields,
+  kind: z.literal('numerical_tangent'),
+  parents: z.array(z.string().min(1)),
+  lineKind: z.enum(['tangent', 'normal']),
+  curveId: z.string().min(1),
+  pointId: z.string().min(1).optional(),
+  atExpr: z.string().max(120).optional(),
+});
+
+export const NumericalIntersectionSchema = z.object({
+  ...BaseObjectFields,
+  kind: z.literal('numerical_intersection'),
+  parents: z.array(z.string().min(1)),
+  curve1Id: z.string().min(1),
+  curve2Id: z.string().min(1),
+  slotIndex: z.number().int().min(0).max(23),
+});
+
 export const GeoObjectDefinitionSchema = z.discriminatedUnion('kind', [
   FreePointObjectSchema,
   PointOnObjectSchema,
@@ -683,6 +738,9 @@ export const GeoObjectDefinitionSchema = z.discriminatedUnion('kind', [
   PolarPointSchema,
   ImplicitCurveSchema,
   InequalityRegionSchema,
+  NumericalAnalysisSchema,
+  NumericalTangentSchema,
+  NumericalIntersectionSchema,
   RightAngleMarkerSchema,
   EqualLengthMarkerSchema,
   EqualAngleMarkerSchema,
@@ -732,6 +790,9 @@ export type PolarCurveObject = z.infer<typeof PolarCurveSchema>;
 export type PolarPointObject = z.infer<typeof PolarPointSchema>;
 export type ImplicitCurveObject = z.infer<typeof ImplicitCurveSchema>;
 export type InequalityRegionObject = z.infer<typeof InequalityRegionSchema>;
+export type NumericalAnalysisObject = z.infer<typeof NumericalAnalysisSchema>;
+export type NumericalTangentObject = z.infer<typeof NumericalTangentSchema>;
+export type NumericalIntersectionObject = z.infer<typeof NumericalIntersectionSchema>;
 export type RightAngleMarkerObject = z.infer<typeof RightAngleMarkerSchema>;
 export type EqualLengthMarkerObject = z.infer<typeof EqualLengthMarkerSchema>;
 export type EqualAngleMarkerObject = z.infer<typeof EqualAngleMarkerSchema>;
@@ -767,8 +828,8 @@ export const ObjectGroupSchema = z.object({
 });
 export type ObjectGroup = z.infer<typeof ObjectGroupSchema>;
 
-export const GeometryDocumentV8Schema = z.object({
-  schemaVersion: z.literal(8),
+export const GeometryDocumentV9Schema = z.object({
+  schemaVersion: z.literal(9),
   id: z.string().min(1),
   metadata: z.object({
     title: z.string(),
@@ -783,12 +844,13 @@ export const GeometryDocumentV8Schema = z.object({
 });
 
 // Keep exported aliases for compatibility
-export const GeometryDocumentV7Schema = GeometryDocumentV8Schema;
-export const GeometryDocumentV6Schema = GeometryDocumentV8Schema;
-export const GeometryDocumentV5Schema = GeometryDocumentV8Schema;
-export const GeometryDocumentV4Schema = GeometryDocumentV8Schema;
+export const GeometryDocumentV8Schema = GeometryDocumentV9Schema;
+export const GeometryDocumentV7Schema = GeometryDocumentV9Schema;
+export const GeometryDocumentV6Schema = GeometryDocumentV9Schema;
+export const GeometryDocumentV5Schema = GeometryDocumentV9Schema;
+export const GeometryDocumentV4Schema = GeometryDocumentV9Schema;
 
-export type GeometryDocument = z.infer<typeof GeometryDocumentV8Schema>;
+export type GeometryDocument = z.infer<typeof GeometryDocumentV9Schema>;
 
 // Legacy schemas for deterministic v1/v2/v3 -> v4 migrations
 const LegacyPointStyleV1Schema = z.object({
@@ -826,7 +888,7 @@ const GeometryDocumentV1Schema = z.object({
   constructionOrder: z.array(z.string()),
 });
 
-const GeometryDocumentV2ToV7Schema = z.object({
+const GeometryDocumentV2ToV8Schema = z.object({
   schemaVersion: z.union([
     z.literal(2),
     z.literal(3),
@@ -834,6 +896,7 @@ const GeometryDocumentV2ToV7Schema = z.object({
     z.literal(5),
     z.literal(6),
     z.literal(7),
+    z.literal(8),
   ]),
   id: z.string().min(1),
   metadata: z.object({
@@ -1046,7 +1109,8 @@ export function isPointKind(kind: GeoObjectKind): boolean {
     kind === 'orthogonal_projection' ||
     kind === 'tangent_point' ||
     kind === 'triangle_center' ||
-    kind === 'polar_point'
+    kind === 'polar_point' ||
+    kind === 'numerical_intersection'
   );
 }
 
@@ -1060,7 +1124,8 @@ export function isLinearKind(kind: GeoObjectKind): boolean {
     kind === 'parallel_line' ||
     kind === 'perpendicular_bisector' ||
     kind === 'angle_bisector' ||
-    kind === 'tangent_line'
+    kind === 'tangent_line' ||
+    kind === 'numerical_tangent'
   );
 }
 
@@ -1071,7 +1136,8 @@ export function isInfiniteLineKind(kind: GeoObjectKind): boolean {
     kind === 'parallel_line' ||
     kind === 'perpendicular_bisector' ||
     kind === 'angle_bisector' ||
-    kind === 'tangent_line'
+    kind === 'tangent_line' ||
+    kind === 'numerical_tangent'
   );
 }
 
@@ -1129,7 +1195,7 @@ export function isMarkerKind(kind: GeoObjectKind): boolean {
 export function createEmptyDocument(locale: 'th' | 'en' = 'th'): GeometryDocument {
   const now = new Date().toISOString();
   return {
-    schemaVersion: 8,
+    schemaVersion: 9,
     id: generateObjectId('doc'),
     metadata: {
       title: locale === 'th' ? 'งานเรขาคณิตใหม่' : 'Untitled Geometry',
@@ -1153,7 +1219,7 @@ export function createEmptyDocument(locale: 'th' | 'en' = 'th'): GeometryDocumen
   };
 }
 
-export function migrateV1ToV8(v1: z.infer<typeof GeometryDocumentV1Schema>): GeometryDocument {
+export function migrateV1ToV9(v1: z.infer<typeof GeometryDocumentV1Schema>): GeometryDocument {
   const objects: Record<ObjectId, GeoObjectDefinition> = {};
   for (const [id, pt] of Object.entries(v1.objects)) {
     objects[id] = {
@@ -1169,7 +1235,7 @@ export function migrateV1ToV8(v1: z.infer<typeof GeometryDocumentV1Schema>): Geo
     };
   }
   return {
-    schemaVersion: 8,
+    schemaVersion: 9,
     id: v1.id,
     metadata: { ...v1.metadata },
     viewport: { ...v1.viewport, boundingBox: [...v1.viewport.boundingBox] },
@@ -1178,11 +1244,11 @@ export function migrateV1ToV8(v1: z.infer<typeof GeometryDocumentV1Schema>): Geo
   };
 }
 
-export function migrateV2ToV7ToV8(
-  legacy: z.infer<typeof GeometryDocumentV2ToV7Schema>
+export function migrateV2ToV8ToV9(
+  legacy: z.infer<typeof GeometryDocumentV2ToV8Schema>
 ): GeometryDocument {
   return {
-    schemaVersion: 8,
+    schemaVersion: 9,
     id: legacy.id,
     metadata: { ...legacy.metadata },
     viewport: { ...legacy.viewport, boundingBox: [...legacy.viewport.boundingBox] },
@@ -1203,7 +1269,7 @@ export function parseDocument(raw: string): GeometryDocument {
   }
   const version = (parsed as { schemaVersion: unknown }).schemaVersion;
   if (version === 1) {
-    return migrateV1ToV8(GeometryDocumentV1Schema.parse(parsed));
+    return migrateV1ToV9(GeometryDocumentV1Schema.parse(parsed));
   }
   if (
     version === 2 ||
@@ -1211,12 +1277,13 @@ export function parseDocument(raw: string): GeometryDocument {
     version === 4 ||
     version === 5 ||
     version === 6 ||
-    version === 7
+    version === 7 ||
+    version === 8
   ) {
-    return migrateV2ToV7ToV8(GeometryDocumentV2ToV7Schema.parse(parsed));
+    return migrateV2ToV8ToV9(GeometryDocumentV2ToV8Schema.parse(parsed));
   }
-  if (version === 8) {
-    return GeometryDocumentV8Schema.parse(parsed);
+  if (version === 9) {
+    return GeometryDocumentV9Schema.parse(parsed);
   }
   throw new Error(`Unsupported GeometryDocument schemaVersion: ${String(version)}`);
 }

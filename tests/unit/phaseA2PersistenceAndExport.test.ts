@@ -91,7 +91,7 @@ describe('Phase A2G–A2L: Polar Commands, Dynamic Dependencies, Persistence & A
     const base = createEmptyDocument('th');
     const v5Raw = JSON.stringify({ ...base, schemaVersion: 5 });
     const migrated = parseDocument(v5Raw);
-    expect(migrated.schemaVersion).toBe(8);
+    expect(migrated.schemaVersion).toBe(9);
 
     const a2Demos = DEMO_PROJECTS.filter((d) => d.id.startsWith('demo-a2-'));
     expect(a2Demos).toHaveLength(12);
@@ -108,7 +108,7 @@ describe('Phase A2G–A2L: Polar Commands, Dynamic Dependencies, Persistence & A
       const parsed = parseAndValidateProjectFile(raw);
       expect(parsed.ok).toBe(true);
       if (parsed.ok) {
-        expect(parsed.project.document.schemaVersion).toBe(8);
+        expect(parsed.project.document.schemaVersion).toBe(9);
         expect(validateDocumentGraph(parsed.project.document).valid).toBe(true);
       }
     }

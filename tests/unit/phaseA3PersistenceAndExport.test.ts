@@ -72,7 +72,7 @@ describe('Phase A3K–A3S: Implicit Commands, Slider Topology, Persistence, Migr
     const base = createEmptyDocument('th');
     const v6Raw = JSON.stringify({ ...base, schemaVersion: 6 });
     const migrated = parseDocument(v6Raw);
-    expect(migrated.schemaVersion).toBe(8);
+    expect(migrated.schemaVersion).toBe(9);
 
     const a3Demos = DEMO_PROJECTS.filter((d) => d.id.startsWith('demo-a3-'));
     expect(a3Demos).toHaveLength(12);
@@ -89,7 +89,7 @@ describe('Phase A3K–A3S: Implicit Commands, Slider Topology, Persistence, Migr
       const parsed = parseAndValidateProjectFile(raw);
       expect(parsed.ok).toBe(true);
       if (parsed.ok) {
-        expect(parsed.project.document.schemaVersion).toBe(8);
+        expect(parsed.project.document.schemaVersion).toBe(9);
         expect(validateDocumentGraph(parsed.project.document).valid).toBe(true);
       }
     }

@@ -91,6 +91,15 @@ export function resolveObjectLabelContent(
   ev: EvaluatedObject | undefined
 ): ResolvedLabelContent {
   const mode = def.style.labelMode ?? 'name';
+
+  if (ev && def.kind === 'numerical_analysis' && ev.kind === 'numerical_analysis' && ev.value !== undefined) {
+    const prec = def.displayPrecision ?? 4;
+    const valStr = ev.value.toFixed(prec);
+    if (mode === 'value') return { text: `≈ ${valStr}`, contentType: 'plain', valid: true };
+    if (mode === 'name_value' || mode === 'name') {
+      return { text: `${def.name} ≈ ${valStr}`, contentType: 'plain', valid: true };
+    }
+  }
   if (mode === 'name') {
     return { text: def.name, contentType: 'plain', valid: true };
   }
