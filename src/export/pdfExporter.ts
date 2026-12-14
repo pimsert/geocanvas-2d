@@ -56,8 +56,11 @@ export function analyzeSceneTypography(scene: ExportScene): SceneTypographyAudit
 
   for (const pt of scene.points) {
     if (!pt.labelVisible) continue;
-    if (containsThaiCharacters(pt.name)) thaiLabels++;
-    else if (!ASCII_PRINTABLE_RE.test(pt.name)) mathOrUnicodeLabels++;
+    const raw = pt.labelText ?? pt.name;
+    if (containsThaiCharacters(raw)) thaiLabels++;
+    else if ((pt.labelContentType && pt.labelContentType !== 'plain') || !ASCII_PRINTABLE_RE.test(raw)) {
+      mathOrUnicodeLabels++;
+    }
   }
 
   return {
@@ -247,6 +250,61 @@ export function exportSceneToVectorPdf(
     }
   }
 
+  // Inequality & Boolean Vector Regions (Phase A4)
+  for (const reg of scene.regions) {
+    const [fr, fg, fb] = hexToRgb(reg.fillColor);
+    const [sr, sg, sb] = hexToRgb(reg.strokeColor);
+    if (reg.fillOpacity > 0 && reg.fillPolygons.length > 0) {
+      // Blend toward background for pure vector fill without external alpha graphics state
+      const a = Math.max(0.05, Math.min(0.6, reg.fillOpacity));
+      const [br, bg, bb] = hexToRgb(scene.preset.backgroundColor);
+      pdf.setFillColor(
+        Math.round(br * (1 - a) + fr * a),
+        Math.round(bg * (1 - a) + fg * a),
+        Math.round(bb * (1 - a) + fb * a)
+      );
+      for (const poly of reg.fillPolygons) {
+        if (poly.length < 3) continue;
+        const deltas: Array<[number, number]> = [];
+        for (let i = 1; i < poly.length; i++) {
+          deltas.push([
+            px(poly[i]![0]) - px(poly[i - 1]![0]),
+            py(poly[i]![1]) - py(poly[i - 1]![1]),
+          ]);
+        }
+        pdf.lines(deltas, px(poly[0]![0]), py(poly[0]![1]), [1, 1], 'F', true);
+      }
+      vectorPrimitiveCount++;
+    }
+    if (reg.hatchSegments.length > 0) {
+      pdf.setDrawColor(sr, sg, sb);
+      pdf.setLineWidth(0.18);
+      pdf.setLineDashPattern([], 0);
+      for (const [p1, p2] of reg.hatchSegments) {
+        pdf.line(px(p1[0]), py(p1[1]), px(p2[0]), py(p2[1]));
+      }
+      vectorPrimitiveCount++;
+    }
+    if (reg.showBoundary && reg.solidBoundarySegments.length > 0) {
+      pdf.setDrawColor(sr, sg, sb);
+      pdf.setLineWidth(reg.strokeWidth * 0.22);
+      pdf.setLineDashPattern([], 0);
+      for (const [p1, p2] of reg.solidBoundarySegments) {
+        pdf.line(px(p1[0]), py(p1[1]), px(p2[0]), py(p2[1]));
+      }
+      vectorPrimitiveCount++;
+    }
+    if (reg.showBoundary && reg.dashedBoundarySegments.length > 0) {
+      pdf.setDrawColor(sr, sg, sb);
+      pdf.setLineWidth(reg.strokeWidth * 0.22);
+      applyDash(pdf, 2);
+      for (const [p1, p2] of reg.dashedBoundarySegments) {
+        pdf.line(px(p1[0]), py(p1[1]), px(p2[0]), py(p2[1]));
+      }
+      vectorPrimitiveCount++;
+    }
+  }
+
   // Polygons
   for (const poly of scene.polygons) {
     const [sr, sg, sb] = hexToRgb(poly.strokeColor);
@@ -326,18 +384,50 @@ export function exportSceneToVectorPdf(
 
   // Points & Labels
   pdf.setLineDashPattern([], 0);
-  const [lr, lg, lb] = hexToRgb(scene.preset.labelColor);
   for (const pt of scene.points) {
     const [fr, fg, fb] = hexToRgb(pt.fillColor);
     pdf.setFillColor(fr, fg, fb);
     pdf.circle(px(pt.x), py(pt.y), Math.max(0.7, pt.radiusPt * 0.24), 'F');
     vectorPrimitiveCount++;
     if (pt.labelVisible) {
-      if (ASCII_PRINTABLE_RE.test(pt.name)) {
-        pdf.setTextColor(lr, lg, lb);
+      const rawLabel = pt.labelText ?? pt.name;
+      const isPlainAscii =
+        (!pt.labelContentType || pt.labelContentType === 'plain') &&
+        ASCII_PRINTABLE_RE.test(rawLabel) &&
+        !containsThaiCharacters(rawLabel);
+      const oxMm = pt.labelOffsetX * 0.264583 * scale;
+      const oyMm = pt.labelOffsetY * 0.264583 * scale;
+      const lx = px(pt.x) + oxMm;
+      const ly = py(pt.y) - oyMm;
+      if (isPlainAscii) {
+        const [clR, clG, clB] = hexToRgb(pt.labelColor ?? scene.preset.labelColor);
+        pdf.setTextColor(clR, clG, clB);
         pdf.setFontSize(9 * scene.preset.fontSizeScale);
-        pdf.text(pt.name, px(pt.x) + 1.8, py(pt.y) - 1.5);
+        pdf.text(rawLabel, lx, ly);
         embeddedAsciiTextCount++;
+      } else if (typographyMode === 'hybrid_labels') {
+        const patch = rasterizeLabelPatch(
+          {
+            id: `${pt.id}_lbl`,
+            name: pt.name,
+            x: pt.x,
+            y: pt.y,
+            text: rawLabel,
+            contentType: pt.labelContentType ?? 'plain',
+            displayMode: false,
+            fontSize: pt.labelFontSize ?? 13,
+            color: pt.labelColor ?? scene.preset.labelColor,
+            fontFamily: scene.preset.fontFamily,
+          },
+          scene.preset.fontSizeScale,
+          hybridDpi
+        );
+        if (patch) {
+          pdf.addImage(patch.dataUrl, 'PNG', lx, ly - patch.heightMm * 0.72, patch.widthMm, patch.heightMm);
+          rasterizedLabelCount++;
+        } else {
+          omittedNonAsciiLabelCount++;
+        }
       } else {
         omittedNonAsciiLabelCount++;
       }

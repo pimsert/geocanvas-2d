@@ -129,7 +129,7 @@ export function exportSceneToTikz(
   const [xMin, yMax, xMax, yMin] = scene.bounds;
 
   const hasThai =
-    scene.points.some((p) => containsThaiCharacters(p.name)) ||
+    scene.points.some((p) => containsThaiCharacters(p.labelText ?? p.name)) ||
     scene.texts.some((t) => containsThaiCharacters(t.text));
 
   const body: string[] = [];
@@ -163,6 +163,59 @@ export function exportSceneToTikz(
     usedIds.add(tid);
     pointNodeIds.set(pt.id, tid);
     body.push(`  \\coordinate (${tid}) at (${f(pt.x)},${f(pt.y)});`);
+  }
+
+  // Inequality & Boolean Vector Regions (Phase A4 — vector fills, vector hatch lines, solid/dashed boundaries)
+  for (const reg of scene.regions) {
+    const strokeCol = hexToTikzRgb(reg.strokeColor);
+    const fillCol = hexToTikzRgb(reg.fillColor);
+    const lw = (reg.strokeWidth * 0.45).toFixed(2);
+    if (reg.fillOpacity > 0 && reg.fillPolygons.length > 0) {
+      const polyPaths = reg.fillPolygons
+        .filter((poly) => poly.length >= 3)
+        .map((poly) => `${poly.map((v) => `(${f(v[0])},${f(v[1])})`).join(' -- ')} -- cycle`);
+      // Chunk fill paths to stay cleanly readable and within TeX token limits
+      const CHUNK = 40;
+      for (let i = 0; i < polyPaths.length; i += CHUNK) {
+        const slice = polyPaths.slice(i, i + CHUNK).join(' ');
+        body.push(
+          `  \\fill[color=${fillCol}, fill opacity=${reg.fillOpacity.toFixed(2)}] ${slice};`
+        );
+      }
+    }
+    if (reg.hatchSegments.length > 0) {
+      const hPaths = reg.hatchSegments.map(
+        ([p1, p2]) => `(${f(p1[0])},${f(p1[1])}) -- (${f(p2[0])},${f(p2[1])})`
+      );
+      const CHUNK = 40;
+      for (let i = 0; i < hPaths.length; i += CHUNK) {
+        body.push(
+          `  \\draw[color=${strokeCol}, line width=0.35pt, opacity=0.65] ${hPaths.slice(i, i + CHUNK).join(' ')};`
+        );
+      }
+    }
+    if (reg.showBoundary && reg.solidBoundarySegments.length > 0) {
+      const sPaths = reg.solidBoundarySegments.map(
+        ([p1, p2]) => `(${f(p1[0])},${f(p1[1])}) -- (${f(p2[0])},${f(p2[1])})`
+      );
+      const CHUNK = 40;
+      for (let i = 0; i < sPaths.length; i += CHUNK) {
+        body.push(
+          `  \\draw[color=${strokeCol}, line width=${lw}pt] ${sPaths.slice(i, i + CHUNK).join(' ')};`
+        );
+      }
+    }
+    if (reg.showBoundary && reg.dashedBoundarySegments.length > 0) {
+      const dPaths = reg.dashedBoundarySegments.map(
+        ([p1, p2]) => `(${f(p1[0])},${f(p1[1])}) -- (${f(p2[0])},${f(p2[1])})`
+      );
+      const CHUNK = 40;
+      for (let i = 0; i < dPaths.length; i += CHUNK) {
+        body.push(
+          `  \\draw[color=${strokeCol}, line width=${lw}pt, dashed] ${dPaths.slice(i, i + CHUNK).join(' ')};`
+        );
+      }
+    }
   }
 
   // Polygons
@@ -245,16 +298,26 @@ export function exportSceneToTikz(
     }
   }
 
-  // Points & Point Labels
+  // Points & Point Labels (preserves custom LaTeX captions and manual dragged offsets)
   for (const pt of scene.points) {
     const tid = pointNodeIds.get(pt.id)!;
     const col = hexToTikzRgb(pt.fillColor);
     body.push(`  \\fill[color=${col}] (${tid}) circle (${(pt.radiusPt * 0.42).toFixed(2)}pt);`);
     if (pt.labelVisible) {
-      const safeLabel = containsThaiCharacters(pt.name)
-        ? escapePlainTextForLatex(pt.name)
-        : `$${escapePlainTextForLatex(pt.name)}$`;
-      body.push(`  \\node[above right] at (${tid}) {${safeLabel}};`);
+      const rawText = pt.labelText ?? pt.name;
+      const contentType = pt.labelContentType ?? 'plain';
+      const formattedLabel =
+        contentType !== 'plain'
+          ? formatAnnotationForTikz(rawText, contentType)
+          : containsThaiCharacters(rawText)
+            ? escapePlainTextForLatex(rawText)
+            : `$${escapePlainTextForLatex(rawText)}$`;
+      const oxPt = (pt.labelOffsetX * 0.75).toFixed(1);
+      const oyPt = (pt.labelOffsetY * 0.75).toFixed(1);
+      const labelColOpt = pt.labelColor ? `, color=${hexToTikzRgb(pt.labelColor)}` : '';
+      body.push(
+        `  \\node[anchor=west, shift={(${oxPt}pt,${oyPt}pt)}${labelColOpt}] at (${tid}) {${formattedLabel}};`
+      );
     }
   }
 

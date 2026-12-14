@@ -145,6 +145,51 @@ export function exportSceneToSvg(scene: ExportScene): string {
     lines.push(`    </g>`);
   }
 
+  // Inequality & Boolean Vector Regions (Phase A4 — native vector fills, vector hatching, solid/dashed boundaries)
+  if (scene.regions.length > 0) {
+    lines.push(`    <g id="layer-regions">`);
+    for (const reg of scene.regions) {
+      if (reg.fillOpacity > 0 && reg.fillPolygons.length > 0) {
+        const dParts: string[] = [];
+        for (const poly of reg.fillPolygons) {
+          if (poly.length < 3) continue;
+          const cmds = poly.map((pt, idx) => `${idx === 0 ? 'M' : 'L'} ${f(sx(pt[0]))} ${f(sy(pt[1]))}`);
+          dParts.push(`${cmds.join(' ')} Z`);
+        }
+        if (dParts.length > 0) {
+          lines.push(
+            `      <path id="obj-${xmlEscape(reg.id)}-fill" d="${dParts.join(' ')}" fill="${xmlEscape(reg.fillColor)}" fill-opacity="${reg.fillOpacity.toFixed(2)}" stroke="none" />`
+          );
+        }
+      }
+      if (reg.hatchSegments.length > 0) {
+        const hParts = reg.hatchSegments.map(
+          ([p1, p2]) => `M ${f(sx(p1[0]))} ${f(sy(p1[1]))} L ${f(sx(p2[0]))} ${f(sy(p2[1]))}`
+        );
+        lines.push(
+          `      <path id="obj-${xmlEscape(reg.id)}-hatch" d="${hParts.join(' ')}" fill="none" stroke="${xmlEscape(reg.strokeColor)}" stroke-width="0.90" stroke-opacity="0.65" />`
+        );
+      }
+      if (reg.showBoundary && reg.solidBoundarySegments.length > 0) {
+        const sParts = reg.solidBoundarySegments.map(
+          ([p1, p2]) => `M ${f(sx(p1[0]))} ${f(sy(p1[1]))} L ${f(sx(p2[0]))} ${f(sy(p2[1]))}`
+        );
+        lines.push(
+          `      <path id="obj-${xmlEscape(reg.id)}-solid" d="${sParts.join(' ')}" fill="none" stroke="${xmlEscape(reg.strokeColor)}" stroke-width="${reg.strokeWidth.toFixed(2)}" stroke-linecap="round" />`
+        );
+      }
+      if (reg.showBoundary && reg.dashedBoundarySegments.length > 0) {
+        const dParts = reg.dashedBoundarySegments.map(
+          ([p1, p2]) => `M ${f(sx(p1[0]))} ${f(sy(p1[1]))} L ${f(sx(p2[0]))} ${f(sy(p2[1]))}`
+        );
+        lines.push(
+          `      <path id="obj-${xmlEscape(reg.id)}-dashed" d="${dParts.join(' ')}" fill="none" stroke="${xmlEscape(reg.strokeColor)}" stroke-width="${reg.strokeWidth.toFixed(2)}" stroke-dasharray="6,4" stroke-linecap="round" />`
+        );
+      }
+    }
+    lines.push(`    </g>`);
+  }
+
   // Polygons
   if (scene.polygons.length > 0) {
     lines.push(`    <g id="layer-polygons">`);
@@ -234,8 +279,14 @@ export function exportSceneToSvg(scene: ExportScene): string {
         `      <circle id="obj-${xmlEscape(pt.id)}" cx="${f(px)}" cy="${f(py)}" r="${pt.radiusPt.toFixed(2)}" fill="${xmlEscape(pt.fillColor)}" stroke="${xmlEscape(pt.strokeColor)}" stroke-width="1.4" />`
       );
       if (pt.labelVisible) {
+        const labelDisplay = formatReadableMathText(
+          pt.labelText ?? pt.name,
+          pt.labelContentType ?? 'plain'
+        );
+        const labelSize = pt.labelFontSize ?? 13 * scene.preset.fontSizeScale;
+        const labelFill = pt.labelColor ?? scene.preset.labelColor;
         lines.push(
-          `      <text x="${f(px + pt.labelOffsetX)}" y="${f(py - pt.labelOffsetY)}" font-family="${xmlEscape(scene.preset.fontFamily)}" font-size="${(13 * scene.preset.fontSizeScale).toFixed(1)}" font-weight="600" fill="${xmlEscape(scene.preset.labelColor)}">${xmlEscape(pt.name)}</text>`
+          `      <text x="${f(px + pt.labelOffsetX)}" y="${f(py - pt.labelOffsetY)}" font-family="${xmlEscape(scene.preset.fontFamily)}" font-size="${labelSize.toFixed(1)}" font-weight="600" fill="${xmlEscape(labelFill)}">${xmlEscape(labelDisplay)}</text>`
         );
       }
     }

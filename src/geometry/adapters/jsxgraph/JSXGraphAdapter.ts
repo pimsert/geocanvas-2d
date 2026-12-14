@@ -158,6 +158,47 @@ function flattenSegmentsToXY(segments: readonly PolylineSegment[] | undefined): 
   return { xs, ys };
 }
 
+function flattenClosedPolygonsToXY(polygons: readonly (readonly Vec2[])[] | undefined): {
+  xs: number[];
+  ys: number[];
+} {
+  const xs: number[] = [];
+  const ys: number[] = [];
+  if (!polygons) return { xs, ys };
+  for (const poly of polygons) {
+    if (poly.length < 3) continue;
+    if (xs.length > 0) {
+      xs.push(Number.NaN);
+      ys.push(Number.NaN);
+    }
+    for (const pt of poly) {
+      xs.push(pt[0]);
+      ys.push(pt[1]);
+    }
+    xs.push(poly[0]![0]);
+    ys.push(poly[0]![1]);
+  }
+  return { xs, ys };
+}
+
+function flattenLinePairsToXY(segments: readonly (readonly [Vec2, Vec2])[] | undefined): {
+  xs: number[];
+  ys: number[];
+} {
+  const xs: number[] = [];
+  const ys: number[] = [];
+  if (!segments) return { xs, ys };
+  for (const [p1, p2] of segments) {
+    if (xs.length > 0) {
+      xs.push(Number.NaN);
+      ys.push(Number.NaN);
+    }
+    xs.push(p1[0], p2[0]);
+    ys.push(p1[1], p2[1]);
+  }
+  return { xs, ys };
+}
+
 function buildAngleArcXY(
   ev: EvaluatedObject | undefined
 ): { xs: number[]; ys: number[]; labelPos: Vec2; labelText: string } {
@@ -1043,7 +1084,7 @@ export class JSXGraphAdapter implements GeometryEngine {
         highlightFillColor: def.style.fillColor,
         highlightStrokeColor: palette.selectedStroke,
         highlightStrokeWidth: 3,
-        withLabel: def.style.labelVisible,
+        withLabel: false,
         label: {
           color: palette.pointLabel,
           offset: [def.style.labelOffsetX, def.style.labelOffsetY],
@@ -1087,7 +1128,7 @@ export class JSXGraphAdapter implements GeometryEngine {
           highlightFillColor: def.style.fillColor,
           highlightStrokeColor: palette.selectedStroke,
           highlightStrokeWidth: 3,
-          withLabel: def.style.labelVisible,
+          withLabel: false,
           label: {
             color: palette.pointLabel,
             offset: [def.style.labelOffsetX, def.style.labelOffsetY],
@@ -1139,7 +1180,7 @@ export class JSXGraphAdapter implements GeometryEngine {
         strokeColor: isSelected ? palette.selectedStroke : def.style.strokeColor,
         strokeWidth: isSelected ? def.style.strokeWidth + 1.2 : def.style.strokeWidth,
         dash: def.style.dash,
-        withLabel: def.style.labelVisible,
+        withLabel: false,
         label: {
           color: palette.pointLabel,
           fontSize: def.style.fontSize,
@@ -1181,7 +1222,7 @@ export class JSXGraphAdapter implements GeometryEngine {
         dash: def.style.dash,
         fillColor: def.style.fillColor,
         fillOpacity: def.style.fillOpacity,
-        withLabel: def.style.labelVisible,
+        withLabel: false,
         label: {
           color: palette.pointLabel,
           fontSize: def.style.fontSize,
@@ -1245,7 +1286,7 @@ export class JSXGraphAdapter implements GeometryEngine {
           dash: def.style.dash,
           fixed: true,
         },
-        withLabel: def.style.labelVisible,
+        withLabel: false,
         label: {
           color: palette.pointLabel,
           fontSize: def.style.fontSize,
@@ -1373,7 +1414,7 @@ export class JSXGraphAdapter implements GeometryEngine {
             fillColor: def.style.fillColor,
             strokeColor: isSelected ? palette.selectedStroke : def.style.strokeColor,
             strokeWidth: isSelected ? def.style.strokeWidth + 1.2 : def.style.strokeWidth,
-            withLabel: def.style.labelVisible,
+            withLabel: false,
             label: {
               color: palette.pointLabel,
               offset: [def.style.labelOffsetX, def.style.labelOffsetY],
@@ -1427,7 +1468,7 @@ export class JSXGraphAdapter implements GeometryEngine {
           strokeColor: isSelected ? palette.selectedStroke : def.style.strokeColor,
           strokeWidth: isSelected ? def.style.strokeWidth + 1.2 : def.style.strokeWidth,
           dash: def.style.dash,
-          withLabel: def.style.labelVisible,
+          withLabel: false,
           label: { color: palette.pointLabel, fontSize: def.style.fontSize },
         });
         this.registry.set(def.id, {
@@ -1464,7 +1505,7 @@ export class JSXGraphAdapter implements GeometryEngine {
           dash: def.style.dash,
           fillColor: def.style.fillColor,
           fillOpacity: def.style.fillOpacity,
-          withLabel: def.style.labelVisible,
+          withLabel: false,
           label: { color: palette.pointLabel, fontSize: def.style.fontSize },
         });
         this.registry.set(def.id, {
@@ -1519,7 +1560,7 @@ export class JSXGraphAdapter implements GeometryEngine {
             dash: def.style.dash,
             fixed: true,
           },
-          withLabel: def.style.labelVisible,
+          withLabel: false,
           label: { color: palette.pointLabel, fontSize: def.style.fontSize },
         });
         this.registry.set(def.id, {
@@ -1572,7 +1613,7 @@ export class JSXGraphAdapter implements GeometryEngine {
           strokeColor: isSelected ? palette.selectedStroke : def.style.strokeColor,
           strokeWidth: isSelected ? def.style.strokeWidth + 1.2 : def.style.strokeWidth,
           dash: def.style.dash,
-          withLabel: def.style.labelVisible,
+          withLabel: false,
           label: { color: palette.pointLabel, fontSize: def.style.fontSize },
         });
         this.registry.set(def.id, {
@@ -1605,7 +1646,7 @@ export class JSXGraphAdapter implements GeometryEngine {
           fillColor: def.style.fillColor,
           strokeColor: isSelected ? palette.selectedStroke : def.style.strokeColor,
           strokeWidth: isSelected ? def.style.strokeWidth + 1.2 : def.style.strokeWidth,
-          withLabel: def.style.labelVisible,
+          withLabel: false,
           label: {
             color: palette.pointLabel,
             offset: [def.style.labelOffsetX, def.style.labelOffsetY],
@@ -1641,7 +1682,7 @@ export class JSXGraphAdapter implements GeometryEngine {
         strokeColor: isSelected ? palette.selectedStroke : def.style.strokeColor,
         strokeWidth: isSelected ? def.style.strokeWidth + 1.2 : def.style.strokeWidth,
         dash: def.style.dash,
-        withLabel: def.style.labelVisible,
+        withLabel: false,
         label: { color: palette.pointLabel, fontSize: def.style.fontSize },
       }) as unknown as JXG.GeometryElement;
 
@@ -1669,6 +1710,77 @@ export class JSXGraphAdapter implements GeometryEngine {
       return;
     }
 
+    // Phase A4: Inequality / Boolean Vector Regions (fill polygons + vector hatch + solid/dashed boundaries)
+    if (def.kind === 'inequality_region') {
+      const regData = ev && ev.kind === 'inequality_region' ? ev.regionData : undefined;
+      const fillXY = flattenClosedPolygonsToXY(regData?.fillPolygons);
+      const hatchXY = flattenLinePairsToXY(regData?.hatchSegments);
+      const solidXY = flattenLinePairsToXY(regData?.solidBoundarySegments);
+      const dashedXY = flattenLinePairsToXY(regData?.dashedBoundarySegments);
+      const hatchMode = def.hatchPattern ?? 'solid';
+      const showBoundary = def.showBoundary ?? true;
+      const effectiveFillOpacity =
+        hatchMode === 'none'
+          ? 0
+          : hatchMode === 'transparent'
+            ? Math.min(0.12, def.style.fillOpacity)
+            : hatchMode === 'solid'
+              ? def.style.fillOpacity
+              : Math.min(0.14, def.style.fillOpacity * 0.55);
+
+      const fillCurve = this.board.create('curve', [fillXY.xs, fillXY.ys], {
+        name: def.name,
+        visible: visible && fillXY.xs.length > 0 && effectiveFillOpacity > 0,
+        fixed: true,
+        strokeWidth: 0,
+        strokeOpacity: 0,
+        fillColor: def.style.fillColor,
+        fillOpacity: effectiveFillOpacity,
+        withLabel: false,
+        highlight: false,
+      }) as unknown as JXG.GeometryElement;
+
+      const hatchCurve = this.board.create('curve', [hatchXY.xs, hatchXY.ys], {
+        visible: visible && hatchXY.xs.length > 0,
+        fixed: true,
+        strokeColor: def.style.strokeColor,
+        strokeWidth: 0.9,
+        strokeOpacity: 0.65,
+        withLabel: false,
+        highlight: false,
+      }) as unknown as JXG.GeometryElement;
+
+      const solidCurve = this.board.create('curve', [solidXY.xs, solidXY.ys], {
+        visible: visible && showBoundary && solidXY.xs.length > 0,
+        fixed: true,
+        strokeColor: isSelected ? palette.selectedStroke : def.style.strokeColor,
+        strokeWidth: isSelected ? def.style.strokeWidth + 1.2 : def.style.strokeWidth,
+        dash: 0,
+        withLabel: false,
+        highlight: false,
+      }) as unknown as JXG.GeometryElement;
+
+      const dashedCurve = this.board.create('curve', [dashedXY.xs, dashedXY.ys], {
+        visible: visible && showBoundary && dashedXY.xs.length > 0,
+        fixed: true,
+        strokeColor: isSelected ? palette.selectedStroke : def.style.strokeColor,
+        strokeWidth: isSelected ? def.style.strokeWidth + 1.2 : def.style.strokeWidth,
+        dash: 2,
+        withLabel: false,
+        highlight: false,
+      }) as unknown as JXG.GeometryElement;
+
+      auxiliaries.push(hatchCurve, solidCurve, dashedCurve);
+      this.registry.set(def.id, {
+        kind: def.kind,
+        primary: fillCurve,
+        auxiliaries,
+        signature: this.objectSignature(def, ev),
+      });
+      this.runtimeToDoc.set(fillCurve.id, def.id);
+      return;
+    }
+
     // Phase 4 & A1: Function plots, parametric curves, and conics (discontinuity-aware NaN-separated polyline curve)
     if (
       def.kind === 'function_plot' ||
@@ -1686,7 +1798,7 @@ export class JSXGraphAdapter implements GeometryEngine {
         strokeColor: isSelected ? palette.selectedStroke : def.style.strokeColor,
         strokeWidth: isSelected ? def.style.strokeWidth + 1.2 : def.style.strokeWidth,
         dash: def.style.dash,
-        withLabel: def.style.labelVisible,
+        withLabel: false,
         label: { color: palette.pointLabel, fontSize: def.style.fontSize },
       }) as unknown as JXG.GeometryElement;
 
@@ -1791,7 +1903,7 @@ export class JSXGraphAdapter implements GeometryEngine {
         fillColor: def.style.fillColor,
         strokeColor: isSelected ? palette.selectedStroke : def.style.strokeColor,
         strokeWidth: isSelected ? def.style.strokeWidth + 1.2 : def.style.strokeWidth,
-        withLabel: def.style.labelVisible,
+        withLabel: false,
         label: {
           color: palette.pointLabel,
           offset: [def.style.labelOffsetX, def.style.labelOffsetY],
@@ -1809,7 +1921,7 @@ export class JSXGraphAdapter implements GeometryEngine {
         fillColor: def.style.fillColor,
         strokeColor: isSelected ? palette.selectedStroke : def.style.strokeColor,
         strokeWidth: isSelected ? def.style.strokeWidth + 1.2 : def.style.strokeWidth,
-        withLabel: def.style.labelVisible,
+        withLabel: false,
         label: {
           color: palette.pointLabel,
           offset: [def.style.labelOffsetX, def.style.labelOffsetY],
@@ -1826,7 +1938,7 @@ export class JSXGraphAdapter implements GeometryEngine {
         strokeColor: isSelected ? palette.selectedStroke : def.style.strokeColor,
         strokeWidth: isSelected ? def.style.strokeWidth + 1.2 : def.style.strokeWidth,
         dash: def.style.dash,
-        withLabel: def.style.labelVisible,
+        withLabel: false,
         label: { color: palette.pointLabel, fontSize: def.style.fontSize },
       });
       return;
@@ -1841,7 +1953,7 @@ export class JSXGraphAdapter implements GeometryEngine {
         dash: def.style.dash,
         fillColor: def.style.fillColor,
         fillOpacity: def.style.fillOpacity,
-        withLabel: def.style.labelVisible,
+        withLabel: false,
         label: { color: palette.pointLabel, fontSize: def.style.fontSize },
       });
       return;
@@ -1854,7 +1966,7 @@ export class JSXGraphAdapter implements GeometryEngine {
         visible,
         fillColor: def.style.fillColor,
         fillOpacity: def.style.fillOpacity,
-        withLabel: def.style.labelVisible,
+        withLabel: false,
         label: { color: palette.pointLabel, fontSize: def.style.fontSize },
       });
       if (poly.borders) {
@@ -1915,7 +2027,7 @@ export class JSXGraphAdapter implements GeometryEngine {
           fillColor: def.style.fillColor,
           strokeColor: isSelected ? palette.selectedStroke : def.style.strokeColor,
           strokeWidth: isSelected ? def.style.strokeWidth + 1.2 : def.style.strokeWidth,
-          withLabel: def.style.labelVisible,
+          withLabel: false,
         });
       } else if (ev.shapeKind === 'polygon') {
         const poly = entry.primary as unknown as RuntimeElement & { borders?: RuntimeElement[] };
@@ -1924,7 +2036,7 @@ export class JSXGraphAdapter implements GeometryEngine {
           visible,
           fillColor: def.style.fillColor,
           fillOpacity: def.style.fillOpacity,
-          withLabel: def.style.labelVisible,
+          withLabel: false,
         });
         if (poly.borders) {
           for (const b of poly.borders) {
@@ -1945,7 +2057,7 @@ export class JSXGraphAdapter implements GeometryEngine {
           dash: def.style.dash,
           fillColor: def.style.fillColor,
           fillOpacity: def.style.fillOpacity,
-          withLabel: def.style.labelVisible,
+          withLabel: false,
         });
       }
       return;
@@ -1967,7 +2079,7 @@ export class JSXGraphAdapter implements GeometryEngine {
         strokeColor: isSelected ? palette.selectedStroke : def.style.strokeColor,
         strokeWidth: isSelected ? def.style.strokeWidth + 1.2 : def.style.strokeWidth,
         dash: def.style.dash,
-        withLabel: def.style.labelVisible,
+        withLabel: false,
       });
       if (splitNeg && entry.auxiliaries[0]) {
         const negSegs = polarSegs.filter((s) => s.isNegativeRadius).map((s) => s.points);
@@ -1981,6 +2093,66 @@ export class JSXGraphAdapter implements GeometryEngine {
         negCurve.setAttribute({
           visible: visible && negXY.xs.length > 0,
           strokeColor: isSelected ? palette.selectedStroke : (def.negativeRadiusColor ?? '#e11d48'),
+          strokeWidth: isSelected ? def.style.strokeWidth + 1.2 : def.style.strokeWidth,
+        });
+      }
+      return;
+    }
+
+    if (def.kind === 'inequality_region') {
+      const regData = ev && ev.kind === 'inequality_region' ? ev.regionData : undefined;
+      const fillXY = flattenClosedPolygonsToXY(regData?.fillPolygons);
+      const hatchXY = flattenLinePairsToXY(regData?.hatchSegments);
+      const solidXY = flattenLinePairsToXY(regData?.solidBoundarySegments);
+      const dashedXY = flattenLinePairsToXY(regData?.dashedBoundarySegments);
+      const hatchMode = def.hatchPattern ?? 'solid';
+      const showBoundary = def.showBoundary ?? true;
+      const effectiveFillOpacity =
+        hatchMode === 'none'
+          ? 0
+          : hatchMode === 'transparent'
+            ? Math.min(0.12, def.style.fillOpacity)
+            : hatchMode === 'solid'
+              ? def.style.fillOpacity
+              : Math.min(0.14, def.style.fillOpacity * 0.55);
+
+      const fillCurve = entry.primary as unknown as RuntimeElement & { dataX: number[]; dataY: number[] };
+      fillCurve.dataX = fillXY.xs;
+      fillCurve.dataY = fillXY.ys;
+      fillCurve.setAttribute({
+        visible: visible && fillXY.xs.length > 0 && effectiveFillOpacity > 0,
+        fillColor: def.style.fillColor,
+        fillOpacity: effectiveFillOpacity,
+      });
+
+      const hatchCurve = entry.auxiliaries[0] as unknown as (RuntimeElement & { dataX: number[]; dataY: number[] }) | undefined;
+      if (hatchCurve) {
+        hatchCurve.dataX = hatchXY.xs;
+        hatchCurve.dataY = hatchXY.ys;
+        hatchCurve.setAttribute({
+          visible: visible && hatchXY.xs.length > 0,
+          strokeColor: def.style.strokeColor,
+        });
+      }
+
+      const solidCurve = entry.auxiliaries[1] as unknown as (RuntimeElement & { dataX: number[]; dataY: number[] }) | undefined;
+      if (solidCurve) {
+        solidCurve.dataX = solidXY.xs;
+        solidCurve.dataY = solidXY.ys;
+        solidCurve.setAttribute({
+          visible: visible && showBoundary && solidXY.xs.length > 0,
+          strokeColor: isSelected ? palette.selectedStroke : def.style.strokeColor,
+          strokeWidth: isSelected ? def.style.strokeWidth + 1.2 : def.style.strokeWidth,
+        });
+      }
+
+      const dashedCurve = entry.auxiliaries[2] as unknown as (RuntimeElement & { dataX: number[]; dataY: number[] }) | undefined;
+      if (dashedCurve) {
+        dashedCurve.dataX = dashedXY.xs;
+        dashedCurve.dataY = dashedXY.ys;
+        dashedCurve.setAttribute({
+          visible: visible && showBoundary && dashedXY.xs.length > 0,
+          strokeColor: isSelected ? palette.selectedStroke : def.style.strokeColor,
           strokeWidth: isSelected ? def.style.strokeWidth + 1.2 : def.style.strokeWidth,
         });
       }
@@ -2005,7 +2177,7 @@ export class JSXGraphAdapter implements GeometryEngine {
         strokeColor: isSelected ? palette.selectedStroke : def.style.strokeColor,
         strokeWidth: isSelected ? def.style.strokeWidth + 1.2 : def.style.strokeWidth,
         dash: def.style.dash,
-        withLabel: def.style.labelVisible,
+        withLabel: false,
       });
     }
   }
@@ -2329,7 +2501,8 @@ export class JSXGraphAdapter implements GeometryEngine {
           o.kind === 'conic_hyperbola' ||
           o.kind === 'general_conic' ||
           o.kind === 'polar_curve' ||
-          o.kind === 'implicit_curve'
+          o.kind === 'implicit_curve' ||
+          o.kind === 'inequality_region'
       );
       if (hasViewportCurves) {
         this.isUpdatingViewportCurves = true;
@@ -2349,7 +2522,8 @@ export class JSXGraphAdapter implements GeometryEngine {
               def.kind === 'conic_hyperbola' ||
               def.kind === 'general_conic' ||
               def.kind === 'polar_curve' ||
-              def.kind === 'implicit_curve'
+              def.kind === 'implicit_curve' ||
+              def.kind === 'inequality_region'
             ) {
               this.updateRuntimeEntry(
                 def,
