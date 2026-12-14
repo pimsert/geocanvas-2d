@@ -33,6 +33,31 @@ import {
   extractInequalityRegion,
   type EvaluatedInequalityRegionData,
 } from '../constructions/inequalityRegion';
+import { splitImplicitEquation } from '../../mathematics/implicitExpression';
+import {
+  measureCartesianArea,
+  measureCartesianArcLength,
+  measureImplicitPolylineLength,
+  measureInequalityRegionArea,
+  measureParametricArcLength,
+  measurePolarArea,
+  measurePolarArcLength,
+} from '../../mathematics/numerical/curveMeasurements';
+import { differentiate1D } from '../../mathematics/numerical/numericalDifferentiation';
+import {
+  computeFunctionTangentOrNormal,
+  computeImplicitTangentOrNormal,
+  computeParametricTangentOrNormal,
+  computePolarTangentOrNormal,
+} from '../../mathematics/numerical/tangentAndNormal';
+import {
+  intersectExplicitFunctions,
+  intersectImplicitSystems,
+  type AdvancedIntersectionResult,
+  type ImplicitCurveHandle,
+} from '../../mathematics/numerical/advancedIntersections';
+import type { NumericalStatus, QuadratureMethod } from '../../mathematics/numerical/numericalTypes';
+import { degToRad } from '../../mathematics/polar';
 import {
   sampleEllipse,
   sampleFunctionSegments,
@@ -246,6 +271,52 @@ export interface EvaluatedInequalityRegion extends EvaluatedBase {
   labelAnchor?: Vec2 | null;
 }
 
+export interface EvaluatedNumericalAnalysis extends EvaluatedBase {
+  kind: 'numerical_analysis';
+  value?: number;
+  numericalStatus?: NumericalStatus;
+  method?: QuadratureMethod | string;
+  interval?: readonly [number, number] | null;
+  evaluations?: number;
+  subdivisionsUsed?: number;
+  estimatedError?: number | null;
+  crossingRoots?: number[];
+  shadedPolygons?: Array<Array<Vec2>>;
+  vizPolygons?: Array<Array<Vec2>>;
+  evalPoint?: Vec2 | null;
+  touchesDomainBoundary?: boolean;
+  repeatedTraversalSuspected?: boolean;
+  warnings?: string[];
+  labelAnchor?: Vec2 | null;
+}
+
+export interface EvaluatedNumericalTangent extends EvaluatedBase {
+  kind: 'numerical_tangent';
+  p1?: Vec2;
+  p2?: Vec2;
+  stdform?: readonly [number, number, number];
+  contactPoint?: Vec2;
+  isVertical?: boolean;
+  slope?: number | null;
+  numericalStatus?: NumericalStatus;
+  evaluations?: number;
+  warnings?: string[];
+}
+
+export interface EvaluatedNumericalIntersection extends EvaluatedBase {
+  kind: 'numerical_intersection';
+  x?: number;
+  y?: number;
+  residual1?: number;
+  residual2?: number;
+  isTangential?: boolean;
+  totalFound?: number;
+  coincidentSuspected?: boolean;
+  numericalStatus?: NumericalStatus;
+  evaluations?: number;
+  warnings?: string[];
+}
+
 export type EvaluatedObject =
   | EvaluatedPoint
   | EvaluatedLinear
@@ -259,6 +330,9 @@ export type EvaluatedObject =
   | EvaluatedPolarCurve
   | EvaluatedImplicitCurve
   | EvaluatedInequalityRegion
+  | EvaluatedNumericalAnalysis
+  | EvaluatedNumericalTangent
+  | EvaluatedNumericalIntersection
   | EvaluatedText
   | EvaluatedMarker;
 
@@ -662,6 +736,7 @@ export function evaluateDocument(
   viewportOverride?: BoundingBox
 ): EvaluationMap {
   const result: EvaluationMap = new Map();
+  const numIntersectionCache = new Map<string, AdvancedIntersectionResult>();
   const numericVars: Record<string, number> = {};
   const userFunctions: Record<string, (x: number, callDepth: number) => ExprEvalResult> = {};
   const bbox = viewportOverride ?? doc.viewport.boundingBox;
@@ -2142,6 +2217,659 @@ export function evaluateDocument(
           status: 'defined',
           regionData: reg.data,
           labelAnchor: reg.data.labelAnchor,
+        });
+        break;
+      }
+
+      case 'numerical_analysis': {
+        const activeBBox = viewportOverride ?? doc.viewport.boundingBox;
+        const env = { variables: numericVars, functions: userFunctions };
+        const evalNumExpr = (raw: string | undefined): number | null => {
+          if (!raw || !raw.trim()) return null;
+          const r = evaluateExpressionString(raw, env);
+          return r.ok && Number.isFinite(r.value) ? r.value : null;
+        };
+        const targetDef = doc.objects[def.targetId];
+        const targetEv = result.get(def.targetId);
+        if (!targetDef || !targetEv || targetEv.status !== 'defined') {
+          result.set(id, {
+            id,
+            kind: def.kind,
+            status: 'undefined',
+            reason: 'parent_undefined',
+            numericalStatus: 'invalid_domain',
+            warnings: ['Target mathematical object is undefined.'],
+          });
+          break;
+        }
+
+        const makeScalarFromFnPlot = (fnObj: Extract<GeoObjectDefinition, { kind: 'function_plot' }>) => {
+          const parsed = parseExpression(fnObj.expression);
+          if (!parsed.ok) return null;
+          const ast = parsed.ast;
+          return (x: number): number | null => {
+            const ev = evaluateAst(ast, {
+              variables: { ...numericVars, [fnObj.paramName]: x },
+              functions: userFunctions,
+            });
+            return ev.ok && Number.isFinite(ev.value) ? ev.value : null;
+          };
+        };
+
+        if (
+          def.op === 'signed_integral' ||
+          def.op === 'geometric_area' ||
+          def.op === 'area_between'
+        ) {
+          if (targetDef.kind !== 'function_plot') {
+            result.set(id, {
+              id,
+              kind: def.kind,
+              status: 'undefined',
+              reason: 'unsupported_target',
+              numericalStatus: 'unsupported',
+              warnings: ['Cartesian integration requires an explicit function_plot target.'],
+            });
+            break;
+          }
+          const f = makeScalarFromFnPlot(targetDef);
+          const a = evalNumExpr(def.intervalMinExpr);
+          const b = evalNumExpr(def.intervalMaxExpr);
+          let g: ((x: number) => number | null) | undefined;
+          if (def.op === 'area_between' && def.secondaryId) {
+            const secDef = doc.objects[def.secondaryId];
+            if (!secDef || secDef.kind !== 'function_plot') {
+              result.set(id, {
+                id,
+                kind: def.kind,
+                status: 'undefined',
+                reason: 'secondary_unsupported',
+                numericalStatus: 'unsupported',
+                warnings: ['Secondary curve for AreaBetween must be a function_plot.'],
+              });
+              break;
+            }
+            g = makeScalarFromFnPlot(secDef) ?? undefined;
+          }
+          if (!f || a === null || b === null) {
+            result.set(id, {
+              id,
+              kind: def.kind,
+              status: 'undefined',
+              reason: 'invalid_bounds',
+              numericalStatus: 'invalid_domain',
+              warnings: ['Integration bounds or integrand expression are invalid.'],
+            });
+            break;
+          }
+          const res = measureCartesianArea({
+            f,
+            g,
+            a,
+            b,
+            mode: def.op,
+            method: def.method ?? 'adaptive_simpson',
+            subdivisions: def.subdivisions,
+            absTol: def.tolerance,
+            relTol: def.tolerance,
+            buildVizPolygons: Boolean(def.showMethodViz),
+          });
+          if (res.value !== null && Number.isFinite(res.value)) {
+            numericVars[def.name] = res.value;
+          }
+          const midX = 0.5 * (a + b);
+          const midY = (f(midX) ?? 0) * 0.5;
+          result.set(id, {
+            id,
+            kind: def.kind,
+            status: res.value !== null ? 'defined' : 'undefined',
+            reason: res.value === null ? res.status : undefined,
+            value: res.value ?? undefined,
+            numericalStatus: res.status,
+            method: res.method,
+            interval: res.interval,
+            evaluations: res.evaluations,
+            subdivisionsUsed: res.subdivisionsUsed,
+            estimatedError: res.estimatedError,
+            crossingRoots: res.crossingRoots,
+            shadedPolygons: def.showShading === false ? [] : res.shadedPolygons,
+            vizPolygons: res.vizPolygons,
+            warnings: res.warnings,
+            labelAnchor: [midX, midY],
+          });
+          break;
+        }
+
+        if (def.op === 'polar_area') {
+          if (targetDef.kind !== 'polar_curve') {
+            result.set(id, {
+              id,
+              kind: def.kind,
+              status: 'undefined',
+              reason: 'unsupported_target',
+              numericalStatus: 'unsupported',
+              warnings: ['PolarArea requires a polar_curve target.'],
+            });
+            break;
+          }
+          const parsed = parseExpression(targetDef.expression);
+          const aRaw = evalNumExpr(def.intervalMinExpr) ?? targetDef.thetaMin;
+          const bRaw = evalNumExpr(def.intervalMaxExpr) ?? targetDef.thetaMax;
+          const alphaRad = targetDef.angleUnit === 'deg' ? degToRad(aRaw) : aRaw;
+          const betaRad = targetDef.angleUnit === 'deg' ? degToRad(bRaw) : bRaw;
+          if (!parsed.ok) {
+            result.set(id, { id, kind: def.kind, status: 'undefined', reason: 'parse_error', numericalStatus: 'invalid_domain' });
+            break;
+          }
+          const rFn = (th: number): number | null => {
+            const ev = evaluateAst(parsed.ast, {
+              variables: { ...numericVars, theta: th, θ: th, t: th },
+              functions: userFunctions,
+            });
+            return ev.ok && Number.isFinite(ev.value) ? ev.value : null;
+          };
+          const res = measurePolarArea({
+            rFn,
+            variant: targetDef.variant,
+            alphaRad,
+            betaRad,
+            method: def.method ?? 'adaptive_simpson',
+            subdivisions: def.subdivisions,
+            absTol: def.tolerance,
+            relTol: def.tolerance,
+          });
+          if (res.value !== null && Number.isFinite(res.value)) {
+            numericVars[def.name] = res.value;
+          }
+          result.set(id, {
+            id,
+            kind: def.kind,
+            status: res.value !== null ? 'defined' : 'undefined',
+            reason: res.value === null ? res.status : undefined,
+            value: res.value ?? undefined,
+            numericalStatus: res.status,
+            method: res.method,
+            interval: res.intervalRad,
+            evaluations: res.evaluations,
+            estimatedError: res.estimatedError,
+            repeatedTraversalSuspected: res.repeatedTraversalSuspected,
+            shadedPolygons: def.showShading === false ? [] : res.shadedPolygons,
+            warnings: res.warnings,
+            labelAnchor: [0.5, 0.5],
+          });
+          break;
+        }
+
+        if (def.op === 'region_area') {
+          if (targetDef.kind !== 'inequality_region') {
+            result.set(id, {
+              id,
+              kind: def.kind,
+              status: 'undefined',
+              reason: 'unsupported_target',
+              numericalStatus: 'unsupported',
+              warnings: ['RegionArea requires an inequality_region target.'],
+            });
+            break;
+          }
+          const res = measureInequalityRegionArea({
+            constraints: targetDef.constraints,
+            combineMode: targetDef.combineMode,
+            domain: activeBBox,
+            env,
+            baseGrid: def.subdivisions ? Math.min(72, Math.max(24, def.subdivisions)) : 48,
+            maxSubdivisionDepth: 3,
+          });
+          if (res.value !== null && Number.isFinite(res.value)) {
+            numericVars[def.name] = res.value;
+          }
+          const anchor =
+            targetEv.kind === 'inequality_region' && targetEv.labelAnchor
+              ? targetEv.labelAnchor
+              : ([0, 0] as Vec2);
+          result.set(id, {
+            id,
+            kind: def.kind,
+            status: res.value !== null ? 'defined' : 'undefined',
+            reason: res.value === null ? res.status : undefined,
+            value: res.value ?? undefined,
+            numericalStatus: res.status,
+            method: res.method,
+            evaluations: res.evaluations,
+            estimatedError: res.empiricalConvergenceDiff,
+            touchesDomainBoundary: res.touchesDomainBoundary,
+            warnings: res.warnings,
+            labelAnchor: anchor,
+          });
+          break;
+        }
+
+        if (def.op === 'arc_length') {
+          if (targetDef.kind === 'function_plot') {
+            const f = makeScalarFromFnPlot(targetDef);
+            const a = evalNumExpr(def.intervalMinExpr);
+            const b = evalNumExpr(def.intervalMaxExpr);
+            if (!f || a === null || b === null) {
+              result.set(id, { id, kind: def.kind, status: 'undefined', reason: 'invalid_bounds', numericalStatus: 'invalid_domain' });
+              break;
+            }
+            const res = measureCartesianArcLength(f, a, b, { absTol: def.tolerance, relTol: def.tolerance });
+            if (res.value !== null) numericVars[def.name] = res.value;
+            const midX = 0.5 * (a + b);
+            result.set(id, {
+              id,
+              kind: def.kind,
+              status: res.value !== null ? 'defined' : 'undefined',
+              value: res.value ?? undefined,
+              numericalStatus: res.status,
+              method: 'adaptive_simpson',
+              interval: res.interval,
+              evaluations: res.evaluations,
+              estimatedError: res.estimatedError,
+              warnings: res.warnings,
+              labelAnchor: [midX, f(midX) ?? 0],
+            });
+            break;
+          }
+          if (targetDef.kind === 'parametric_curve') {
+            const px = parseExpression(targetDef.xExpr);
+            const py = parseExpression(targetDef.yExpr);
+            const t0 = evalNumExpr(def.intervalMinExpr) ?? targetDef.tMin;
+            const t1 = evalNumExpr(def.intervalMaxExpr) ?? targetDef.tMax;
+            if (!px.ok || !py.ok) {
+              result.set(id, { id, kind: def.kind, status: 'undefined', reason: 'parse_error', numericalStatus: 'invalid_domain' });
+              break;
+            }
+            const xFn = (t: number) => {
+              const e = evaluateAst(px.ast, { variables: { ...numericVars, [targetDef.paramName]: t }, functions: userFunctions });
+              return e.ok && Number.isFinite(e.value) ? e.value : null;
+            };
+            const yFn = (t: number) => {
+              const e = evaluateAst(py.ast, { variables: { ...numericVars, [targetDef.paramName]: t }, functions: userFunctions });
+              return e.ok && Number.isFinite(e.value) ? e.value : null;
+            };
+            const res = measureParametricArcLength(xFn, yFn, t0, t1, { absTol: def.tolerance, relTol: def.tolerance });
+            if (res.value !== null) numericVars[def.name] = res.value;
+            const tm = 0.5 * (t0 + t1);
+            result.set(id, {
+              id,
+              kind: def.kind,
+              status: res.value !== null ? 'defined' : 'undefined',
+              value: res.value ?? undefined,
+              numericalStatus: res.status,
+              method: 'adaptive_simpson',
+              interval: res.interval,
+              evaluations: res.evaluations,
+              estimatedError: res.estimatedError,
+              warnings: res.warnings,
+              labelAnchor: [xFn(tm) ?? 0, yFn(tm) ?? 0],
+            });
+            break;
+          }
+          if (targetDef.kind === 'polar_curve' && targetDef.variant === 'explicit') {
+            const p = parseExpression(targetDef.expression);
+            const aRaw = evalNumExpr(def.intervalMinExpr) ?? targetDef.thetaMin;
+            const bRaw = evalNumExpr(def.intervalMaxExpr) ?? targetDef.thetaMax;
+            const aRad = targetDef.angleUnit === 'deg' ? degToRad(aRaw) : aRaw;
+            const bRad = targetDef.angleUnit === 'deg' ? degToRad(bRaw) : bRaw;
+            if (!p.ok) {
+              result.set(id, { id, kind: def.kind, status: 'undefined', reason: 'parse_error', numericalStatus: 'invalid_domain' });
+              break;
+            }
+            const rFn = (th: number) => {
+              const e = evaluateAst(p.ast, { variables: { ...numericVars, theta: th, θ: th, t: th }, functions: userFunctions });
+              return e.ok && Number.isFinite(e.value) ? e.value : null;
+            };
+            const res = measurePolarArcLength(rFn, aRad, bRad, { absTol: def.tolerance, relTol: def.tolerance });
+            if (res.value !== null) numericVars[def.name] = res.value;
+            result.set(id, {
+              id,
+              kind: def.kind,
+              status: res.value !== null ? 'defined' : 'undefined',
+              value: res.value ?? undefined,
+              numericalStatus: res.status,
+              method: 'adaptive_simpson',
+              interval: res.interval,
+              evaluations: res.evaluations,
+              estimatedError: res.estimatedError,
+              warnings: res.warnings,
+              labelAnchor: [0, 0],
+            });
+            break;
+          }
+          if (targetDef.kind === 'implicit_curve' && targetEv.kind === 'implicit_curve') {
+            const res = measureImplicitPolylineLength(targetEv.segments ?? []);
+            if (res.value !== null) numericVars[def.name] = res.value;
+            result.set(id, {
+              id,
+              kind: def.kind,
+              status: res.value !== null ? 'defined' : 'undefined',
+              value: res.value ?? undefined,
+              numericalStatus: res.status,
+              method: 'implicit_polyline',
+              evaluations: res.evaluations,
+              estimatedError: null,
+              warnings: res.warnings,
+              labelAnchor: [0, 0],
+            });
+            break;
+          }
+          result.set(id, {
+            id,
+            kind: def.kind,
+            status: 'undefined',
+            reason: 'unsupported_target',
+            numericalStatus: 'unsupported',
+            warnings: ['ArcLength is supported for function_plot, parametric_curve, explicit polar_curve, and implicit_curve.'],
+          });
+          break;
+        }
+
+        if (def.op === 'derivative_at') {
+          if (targetDef.kind !== 'function_plot') {
+            result.set(id, {
+              id,
+              kind: def.kind,
+              status: 'undefined',
+              reason: 'unsupported_target',
+              numericalStatus: 'unsupported',
+              warnings: ['DerivativeAt requires a function_plot target.'],
+            });
+            break;
+          }
+          const f = makeScalarFromFnPlot(targetDef);
+          const x0 = evalNumExpr(def.evalPointExpr);
+          if (!f || x0 === null) {
+            result.set(id, { id, kind: def.kind, status: 'undefined', reason: 'invalid_point', numericalStatus: 'invalid_domain' });
+            break;
+          }
+          const d = differentiate1D(f, x0);
+          const y0 = f(x0);
+          if (d.value !== null && Number.isFinite(d.value)) {
+            numericVars[def.name] = d.value;
+          }
+          result.set(id, {
+            id,
+            kind: def.kind,
+            status: d.value !== null ? 'defined' : 'undefined',
+            reason: d.value === null ? d.classification : undefined,
+            value: d.value ?? undefined,
+            numericalStatus: d.status,
+            method: d.method,
+            evaluations: d.evaluations,
+            estimatedError: d.estimatedError,
+            evalPoint: y0 !== null ? [x0, y0] : null,
+            warnings: d.warnings,
+            labelAnchor: y0 !== null ? [x0, y0] : null,
+          });
+          break;
+        }
+        break;
+      }
+
+      case 'numerical_tangent': {
+        const env = { variables: numericVars, functions: userFunctions };
+        const curveDef = doc.objects[def.curveId];
+        const curveEv = result.get(def.curveId);
+        if (!curveDef || !curveEv || curveEv.status !== 'defined') {
+          result.set(id, { id, kind: def.kind, status: 'undefined', reason: 'parent_undefined', numericalStatus: 'invalid_domain' });
+          break;
+        }
+
+        let ptCoord: Vec2 | null = null;
+        if (def.pointId) {
+          const ptEv = result.get(def.pointId);
+          if (ptEv && ptEv.status === 'defined' && 'x' in ptEv && ptEv.x !== undefined && ptEv.y !== undefined) {
+            ptCoord = [ptEv.x, ptEv.y];
+          }
+        }
+        let atVal: number | null = null;
+        if (def.atExpr && def.atExpr.trim()) {
+          const evAt = evaluateExpressionString(def.atExpr, env);
+          if (evAt.ok && Number.isFinite(evAt.value)) atVal = evAt.value;
+        }
+
+        let tnRes = null;
+        if (curveDef.kind === 'function_plot') {
+          const parsed = parseExpression(curveDef.expression);
+          const x0 = atVal ?? ptCoord?.[0] ?? null;
+          if (parsed.ok && x0 !== null) {
+            const f = (x: number) => {
+              const e = evaluateAst(parsed.ast, { variables: { ...numericVars, [curveDef.paramName]: x }, functions: userFunctions });
+              return e.ok && Number.isFinite(e.value) ? e.value : null;
+            };
+            tnRes = computeFunctionTangentOrNormal(f, x0, def.lineKind);
+          }
+        } else if (curveDef.kind === 'parametric_curve') {
+          const px = parseExpression(curveDef.xExpr);
+          const py = parseExpression(curveDef.yExpr);
+          if (px.ok && py.ok && atVal !== null) {
+            const xFn = (t: number) => {
+              const e = evaluateAst(px.ast, { variables: { ...numericVars, [curveDef.paramName]: t }, functions: userFunctions });
+              return e.ok && Number.isFinite(e.value) ? e.value : null;
+            };
+            const yFn = (t: number) => {
+              const e = evaluateAst(py.ast, { variables: { ...numericVars, [curveDef.paramName]: t }, functions: userFunctions });
+              return e.ok && Number.isFinite(e.value) ? e.value : null;
+            };
+            tnRes = computeParametricTangentOrNormal(xFn, yFn, atVal, def.lineKind);
+          }
+        } else if (curveDef.kind === 'polar_curve' && curveDef.variant === 'explicit') {
+          const p = parseExpression(curveDef.expression);
+          if (p.ok && atVal !== null) {
+            const thRad = curveDef.angleUnit === 'deg' ? degToRad(atVal) : atVal;
+            const rFn = (th: number) => {
+              const e = evaluateAst(p.ast, { variables: { ...numericVars, theta: th, θ: th, t: th }, functions: userFunctions });
+              return e.ok && Number.isFinite(e.value) ? e.value : null;
+            };
+            tnRes = computePolarTangentOrNormal(rFn, thRad, def.lineKind);
+          }
+        } else if (curveDef.kind === 'implicit_curve' && ptCoord) {
+          const split = splitImplicitEquation(curveDef.equation);
+          if (split.ok) {
+            const lAst = parseExpression(split.lhs);
+            const rAst = split.rhs ? parseExpression(split.rhs) : null;
+            if (lAst.ok && (!rAst || rAst.ok)) {
+              const F = (x: number, y: number) => {
+                const l = evaluateAst(lAst.ast, { variables: { ...numericVars, x, y }, functions: userFunctions });
+                if (!l.ok || !Number.isFinite(l.value)) return null;
+                if (!rAst || !rAst.ok) return l.value;
+                const r = evaluateAst(rAst.ast, { variables: { ...numericVars, x, y }, functions: userFunctions });
+                return r.ok && Number.isFinite(r.value) ? l.value - r.value : null;
+              };
+              tnRes = computeImplicitTangentOrNormal(F, ptCoord[0], ptCoord[1], def.lineKind);
+            }
+          }
+        } else if (curveDef.kind === 'general_conic' && curveEv.kind === 'general_conic' && curveEv.analysis && ptCoord) {
+          const { A, B, C, D, E, F: Fc } = curveEv.analysis.normalizedCoefficients;
+          const F = (x: number, y: number) => A * x * x + B * x * y + C * y * y + D * x + E * y + Fc;
+          tnRes = computeImplicitTangentOrNormal(F, ptCoord[0], ptCoord[1], def.lineKind);
+        }
+
+        if (!tnRes || !tnRes.stdform || !tnRes.p1 || !tnRes.p2 || !tnRes.point) {
+          result.set(id, {
+            id,
+            kind: def.kind,
+            status: 'undefined',
+            reason: tnRes?.status ?? 'invalid_tangent',
+            numericalStatus: tnRes?.status ?? 'invalid_domain',
+            warnings: tnRes?.warnings ?? ['Could not construct tangent/normal line at the specified point.'],
+          });
+          break;
+        }
+
+        result.set(id, {
+          id,
+          kind: def.kind,
+          status: 'defined',
+          p1: tnRes.p1,
+          p2: tnRes.p2,
+          stdform: tnRes.stdform,
+          contactPoint: tnRes.point,
+          isVertical: tnRes.isVertical,
+          slope: tnRes.slope,
+          numericalStatus: tnRes.status,
+          evaluations: tnRes.evaluations,
+          warnings: tnRes.warnings,
+        });
+        break;
+      }
+
+      case 'numerical_intersection': {
+        const activeBBox = viewportOverride ?? doc.viewport.boundingBox;
+        const c1Def = doc.objects[def.curve1Id];
+        const c2Def = doc.objects[def.curve2Id];
+        const c1Ev = result.get(def.curve1Id);
+        const c2Ev = result.get(def.curve2Id);
+        if (!c1Def || !c2Def || !c1Ev || !c2Ev || c1Ev.status !== 'defined' || c2Ev.status !== 'defined') {
+          result.set(id, { id, kind: def.kind, status: 'undefined', reason: 'parent_undefined', numericalStatus: 'invalid_domain' });
+          break;
+        }
+
+        const pairKey = `${def.curve1Id}::${def.curve2Id}`;
+        let interRes = numIntersectionCache.get(pairKey);
+        if (!interRes) {
+          const [bxMin, , bxMax] = activeBBox;
+          const loX = Math.min(bxMin, bxMax);
+          const hiX = Math.max(bxMin, bxMax);
+
+          if (c1Def.kind === 'function_plot' && c2Def.kind === 'function_plot') {
+            const p1 = parseExpression(c1Def.expression);
+            const p2 = parseExpression(c2Def.expression);
+            if (p1.ok && p2.ok) {
+              const f1 = (x: number) => {
+                const e = evaluateAst(p1.ast, { variables: { ...numericVars, [c1Def.paramName]: x }, functions: userFunctions });
+                return e.ok && Number.isFinite(e.value) ? e.value : null;
+              };
+              const f2 = (x: number) => {
+                const e = evaluateAst(p2.ast, { variables: { ...numericVars, [c2Def.paramName]: x }, functions: userFunctions });
+                return e.ok && Number.isFinite(e.value) ? e.value : null;
+              };
+              interRes = intersectExplicitFunctions(f1, f2, loX, hiX);
+            }
+          }
+
+          if (!interRes) {
+            const buildHandle = (oDef: GeoObjectDefinition, oEv: EvaluatedObject): ImplicitCurveHandle | null => {
+              if (oDef.kind === 'function_plot' && oEv.kind === 'function_plot') {
+                const p = parseExpression(oDef.expression);
+                if (!p.ok) return null;
+                return {
+                  F: (x, y) => {
+                    const e = evaluateAst(p.ast, { variables: { ...numericVars, [oDef.paramName]: x }, functions: userFunctions });
+                    return e.ok && Number.isFinite(e.value) ? y - e.value : null;
+                  },
+                  segments: oEv.segments ?? [],
+                };
+              }
+              if (oDef.kind === 'implicit_curve' && oEv.kind === 'implicit_curve') {
+                const split = splitImplicitEquation(oDef.equation);
+                if (!split.ok) return null;
+                const l = parseExpression(split.lhs);
+                const r = split.rhs ? parseExpression(split.rhs) : null;
+                if (!l.ok || (r && !r.ok)) return null;
+                return {
+                  F: (x, y) => {
+                    const lv = evaluateAst(l.ast, { variables: { ...numericVars, x, y }, functions: userFunctions });
+                    if (!lv.ok || !Number.isFinite(lv.value)) return null;
+                    if (!r || !r.ok) return lv.value;
+                    const rv = evaluateAst(r.ast, { variables: { ...numericVars, x, y }, functions: userFunctions });
+                    return rv.ok && Number.isFinite(rv.value) ? lv.value - rv.value : null;
+                  },
+                  segments: oEv.segments ?? [],
+                };
+              }
+              if (oDef.kind === 'general_conic' && oEv.kind === 'general_conic' && oEv.analysis) {
+                const { A, B, C, D, E, F: Fc } = oEv.analysis.normalizedCoefficients;
+                return {
+                  F: (x, y) => A * x * x + B * x * y + C * y * y + D * x + E * y + Fc,
+                  segments: oEv.segments ?? [],
+                };
+              }
+              if ('stdform' in oEv && oEv.stdform && 'p1' in oEv && oEv.p1 && oEv.p2) {
+                const [c, a, b] = oEv.stdform;
+                return {
+                  F: (x, y) => c + a * x + b * y,
+                  segments: [[oEv.p1, oEv.p2]],
+                };
+              }
+              if ('center' in oEv && oEv.center && 'radius' in oEv && oEv.radius !== undefined) {
+                const [cx, cy] = oEv.center;
+                const rad = oEv.radius;
+                const seg: Vec2[] = [];
+                for (let k = 0; k <= 64; k++) {
+                  const ang = (2 * Math.PI * k) / 64;
+                  seg.push([cx + rad * Math.cos(ang), cy + rad * Math.sin(ang)]);
+                }
+                return {
+                  F: (x, y) => (x - cx) * (x - cx) + (y - cy) * (y - cy) - rad * rad,
+                  segments: [seg],
+                };
+              }
+              if (oDef.kind === 'polar_curve' && oDef.variant === 'explicit' && oEv.kind === 'polar_curve') {
+                const p = parseExpression(oDef.expression);
+                if (!p.ok) return null;
+                return {
+                  F: (x, y) => {
+                    const th = Math.atan2(y, x);
+                    const thNorm = th < 0 ? th + 2 * Math.PI : th;
+                    const e = evaluateAst(p.ast, { variables: { ...numericVars, theta: thNorm, θ: thNorm, t: thNorm }, functions: userFunctions });
+                    if (!e.ok || !Number.isFinite(e.value)) return null;
+                    return Math.hypot(x, y) - Math.abs(e.value);
+                  },
+                  segments: oEv.segments ?? [],
+                };
+              }
+              return null;
+            };
+
+            const h1 = buildHandle(c1Def, c1Ev);
+            const h2 = buildHandle(c2Def, c2Ev);
+            if (h1 && h2) {
+              interRes = intersectImplicitSystems(h1, h2, activeBBox);
+            } else {
+              interRes = {
+                points: [],
+                status: 'unsupported',
+                coincidentSuspected: false,
+                evaluations: 0,
+                warnings: ['Unsupported curve combination for NumericalIntersect.'],
+              };
+            }
+          }
+          numIntersectionCache.set(pairKey, interRes);
+        }
+
+        const slotPt = interRes.points[def.slotIndex];
+        if (!slotPt) {
+          result.set(id, {
+            id,
+            kind: def.kind,
+            status: 'undefined',
+            reason: interRes.coincidentSuspected ? 'coincident_curves' : 'slot_empty',
+            totalFound: interRes.points.length,
+            coincidentSuspected: interRes.coincidentSuspected,
+            numericalStatus: interRes.status,
+            evaluations: interRes.evaluations,
+            warnings: interRes.warnings,
+          });
+          break;
+        }
+
+        result.set(id, {
+          id,
+          kind: def.kind,
+          status: 'defined',
+          x: slotPt.x,
+          y: slotPt.y,
+          residual1: slotPt.residual1,
+          residual2: slotPt.residual2,
+          isTangential: slotPt.isTangential,
+          totalFound: interRes.points.length,
+          coincidentSuspected: interRes.coincidentSuspected,
+          numericalStatus: interRes.status,
+          evaluations: interRes.evaluations,
+          warnings: interRes.warnings,
         });
         break;
       }

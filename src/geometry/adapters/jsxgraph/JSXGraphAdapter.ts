@@ -1781,6 +1781,46 @@ export class JSXGraphAdapter implements GeometryEngine {
       return;
     }
 
+    // Phase A5: Numerical Analysis Shading & Quadrature Visualization Polygons
+    if (def.kind === 'numerical_analysis') {
+      const naEv = ev && ev.kind === 'numerical_analysis' ? ev : undefined;
+      const shadeXY = flattenClosedPolygonsToXY(naEv?.shadedPolygons);
+      const vizXY = flattenClosedPolygonsToXY(naEv?.vizPolygons);
+
+      const shadeCurve = this.board.create('curve', [shadeXY.xs, shadeXY.ys], {
+        name: def.name,
+        visible: visible && shadeXY.xs.length > 0,
+        fixed: true,
+        strokeWidth: 0,
+        strokeOpacity: 0,
+        fillColor: def.style.fillColor,
+        fillOpacity: def.style.fillOpacity,
+        withLabel: false,
+        highlight: false,
+      }) as unknown as JXG.GeometryElement;
+
+      const vizCurve = this.board.create('curve', [vizXY.xs, vizXY.ys], {
+        visible: visible && vizXY.xs.length > 0,
+        fixed: true,
+        strokeColor: isSelected ? palette.selectedStroke : def.style.strokeColor,
+        strokeWidth: 1.1,
+        fillColor: def.style.fillColor,
+        fillOpacity: Math.min(0.18, def.style.fillOpacity * 0.7),
+        withLabel: false,
+        highlight: false,
+      }) as unknown as JXG.GeometryElement;
+
+      auxiliaries.push(vizCurve);
+      this.registry.set(def.id, {
+        kind: def.kind,
+        primary: shadeCurve,
+        auxiliaries,
+        signature: this.objectSignature(def, ev),
+      });
+      this.runtimeToDoc.set(shadeCurve.id, def.id);
+      return;
+    }
+
     // Phase 4 & A1: Function plots, parametric curves, and conics (discontinuity-aware NaN-separated polyline curve)
     if (
       def.kind === 'function_plot' ||
@@ -2159,6 +2199,31 @@ export class JSXGraphAdapter implements GeometryEngine {
       return;
     }
 
+    if (def.kind === 'numerical_analysis') {
+      const naEv = ev && ev.kind === 'numerical_analysis' ? ev : undefined;
+      const shadeXY = flattenClosedPolygonsToXY(naEv?.shadedPolygons);
+      const vizXY = flattenClosedPolygonsToXY(naEv?.vizPolygons);
+      const shadeCurve = entry.primary as unknown as RuntimeElement & { dataX: number[]; dataY: number[] };
+      shadeCurve.dataX = shadeXY.xs;
+      shadeCurve.dataY = shadeXY.ys;
+      shadeCurve.setAttribute({
+        visible: visible && shadeXY.xs.length > 0,
+        fillColor: def.style.fillColor,
+        fillOpacity: def.style.fillOpacity,
+      });
+      const vizCurve = entry.auxiliaries[0] as unknown as (RuntimeElement & { dataX: number[]; dataY: number[] }) | undefined;
+      if (vizCurve) {
+        vizCurve.dataX = vizXY.xs;
+        vizCurve.dataY = vizXY.ys;
+        vizCurve.setAttribute({
+          visible: visible && vizXY.xs.length > 0,
+          strokeColor: isSelected ? palette.selectedStroke : def.style.strokeColor,
+          fillColor: def.style.fillColor,
+        });
+      }
+      return;
+    }
+
     if (
       def.kind === 'function_plot' ||
       def.kind === 'parametric_curve' ||
@@ -2502,7 +2567,9 @@ export class JSXGraphAdapter implements GeometryEngine {
           o.kind === 'general_conic' ||
           o.kind === 'polar_curve' ||
           o.kind === 'implicit_curve' ||
-          o.kind === 'inequality_region'
+          o.kind === 'inequality_region' ||
+          o.kind === 'numerical_analysis' ||
+          o.kind === 'numerical_intersection'
       );
       if (hasViewportCurves) {
         this.isUpdatingViewportCurves = true;
@@ -2523,7 +2590,9 @@ export class JSXGraphAdapter implements GeometryEngine {
               def.kind === 'general_conic' ||
               def.kind === 'polar_curve' ||
               def.kind === 'implicit_curve' ||
-              def.kind === 'inequality_region'
+              def.kind === 'inequality_region' ||
+              def.kind === 'numerical_analysis' ||
+              def.kind === 'numerical_intersection'
             ) {
               this.updateRuntimeEntry(
                 def,

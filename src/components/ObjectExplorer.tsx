@@ -210,6 +210,13 @@ export function formatEvaluatedSummary(
     const joiner = def.combineMode === 'union' ? ' ∨ ' : ' ∧ ';
     return def.constraints.join(joiner);
   }
+  if (def.kind === 'numerical_analysis') {
+    const prec = def.displayPrecision ?? 4;
+    if (ev && ev.kind === 'numerical_analysis' && ev.value !== null && ev.value !== undefined) {
+      return `${def.name} ≈ ${fmt(ev.value, prec)}`;
+    }
+    return `${def.op} (undefined)`;
+  }
   return '—';
 }
 

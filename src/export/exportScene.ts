@@ -953,6 +953,47 @@ export function buildExportScene(
       continue;
     }
 
+    if (def.kind === 'numerical_analysis' && ev.kind === 'numerical_analysis') {
+      const shadePolys = ev.shadedPolygons ?? [];
+      if (shadePolys.length > 0) {
+        regions.push({
+          id,
+          name: def.name,
+          fillPolygons: shadePolys,
+          hatchSegments: [],
+          solidBoundarySegments: [],
+          dashedBoundarySegments: [],
+          fillColor: resolveFill(def.style.fillColor),
+          fillOpacity: def.style.fillOpacity * preset.fillOpacityScale,
+          strokeColor: resolveStroke(def.style.strokeColor, def.auxiliary),
+          strokeWidth,
+          hatchPattern: 'solid',
+          showBoundary: false,
+          auxiliary: def.auxiliary,
+        });
+      }
+      if (ev.vizPolygons && ev.vizPolygons.length > 0) {
+        for (let vi = 0; vi < ev.vizPolygons.length; vi++) {
+          const vp = ev.vizPolygons[vi]!;
+          if (vp.length >= 3) {
+            polygons.push({
+              id: `${id}_viz_${vi}`,
+              name: `${def.name}_viz_${vi}`,
+              vertices: vp,
+              strokeColor: resolveStroke(def.style.strokeColor, def.auxiliary),
+              strokeWidth: Math.max(0.7, strokeWidth * 0.65),
+              dash: 0,
+              fillColor: resolveFill(def.style.fillColor),
+              fillOpacity: Math.min(0.14, def.style.fillOpacity * 0.5) * preset.fillOpacityScale,
+              auxiliary: def.auxiliary,
+            });
+          }
+        }
+      }
+      emitCustomNonPointLabel(def, ev);
+      continue;
+    }
+
     if (def.kind === 'text_annotation' && ev.kind === 'text_annotation' && ev.x !== undefined && ev.y !== undefined) {
       if (options.includeLabels) {
         texts.push({

@@ -17,6 +17,7 @@ import { ConicAnalysisSection } from './ConicAnalysisSection';
 import { ImplicitCurveSection } from './ImplicitCurveSection';
 import { InequalityRegionSection } from './InequalityRegionSection';
 import { MathematicalLabelEditor } from './MathematicalLabelEditor';
+import { NumericalMethodInspector } from './NumericalMethodInspector';
 import { formatEvaluatedSummary } from './ObjectExplorer';
 import { PolarCurveSection } from './PolarCurveSection';
 
@@ -279,6 +280,24 @@ export function PropertiesInspector() {
               key={`${selectedObj.id}:${selectedObj.constraints.join('|')}:${selectedObj.combineMode}:${selectedObj.hatchPattern ?? 'solid'}`}
               region={selectedObj}
               evaluation={evaluation?.kind === 'inequality_region' ? evaluation : undefined}
+            />
+          )}
+
+          {/* Type-specific parameters: Numerical Analysis / Tangent / Intersection (Phase A5) */}
+          {(selectedObj.kind === 'numerical_analysis' ||
+            selectedObj.kind === 'numerical_tangent' ||
+            selectedObj.kind === 'numerical_intersection') && (
+            <NumericalMethodInspector
+              key={`${selectedObj.id}:${selectedObj.kind}`}
+              obj={selectedObj}
+              evaluation={
+                evaluation &&
+                (evaluation.kind === 'numerical_analysis' ||
+                  evaluation.kind === 'numerical_tangent' ||
+                  evaluation.kind === 'numerical_intersection')
+                  ? evaluation
+                  : undefined
+              }
             />
           )}
 

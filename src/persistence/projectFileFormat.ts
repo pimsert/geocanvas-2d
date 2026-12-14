@@ -168,6 +168,12 @@ export function validateDocumentExpressions(
           };
         }
       }
+    } else if (obj.kind === 'numerical_analysis') {
+      if (obj.intervalMinExpr) exprs.push({ field: 'intervalMinExpr', value: obj.intervalMinExpr });
+      if (obj.intervalMaxExpr) exprs.push({ field: 'intervalMaxExpr', value: obj.intervalMaxExpr });
+      if (obj.evalPointExpr) exprs.push({ field: 'evalPointExpr', value: obj.evalPointExpr });
+    } else if (obj.kind === 'numerical_tangent') {
+      if (obj.atExpr) exprs.push({ field: 'atExpr', value: obj.atExpr });
     } else if (obj.kind === 'text_annotation') {
       // Subphase 7A hardening: validate LaTeX allowlist & dynamic {{expr}} placeholders on untrusted import
       const latexCheck = validateAnnotationContent(obj.text, obj.contentType ?? 'plain');
@@ -335,11 +341,11 @@ export function parseAndValidateProjectFile(rawJson: string): ProjectImportResul
       };
     }
     const rawSchemaVer = typeof rawDoc.schemaVersion === 'number' ? rawDoc.schemaVersion : 0;
-    if (rawSchemaVer > 8) {
+    if (rawSchemaVer > 9) {
       return {
         ok: false,
         code: 'future_version',
-        message: `GeometryDocument schemaVersion ${rawSchemaVer} is newer than supported v8.`,
+        message: `GeometryDocument schemaVersion ${rawSchemaVer} is newer than supported v9.`,
       };
     }
 
@@ -409,11 +415,11 @@ export function parseAndValidateProjectFile(rawJson: string): ProjectImportResul
 
   // Case 2: Historical raw GeometryDocument fixture (v1–v8)
   if ('schemaVersion' in rec && typeof rec.schemaVersion === 'number') {
-    if (rec.schemaVersion > 8) {
+    if (rec.schemaVersion > 9) {
       return {
         ok: false,
         code: 'future_version',
-        message: `GeometryDocument schemaVersion ${rec.schemaVersion} is newer than supported v5.`,
+        message: `GeometryDocument schemaVersion ${rec.schemaVersion} is newer than supported v9.`,
       };
     }
     let migratedDoc: GeometryDocument;

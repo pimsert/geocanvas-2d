@@ -355,6 +355,33 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => ({
         if (changed) {
           updated = { ...candidate, constraints: nextConstraints };
         }
+      } else if (candidate.kind === 'numerical_analysis') {
+        const nMin = candidate.intervalMinExpr
+          ? renameSymbolInExpression(candidate.intervalMinExpr, oldName, trimmed)
+          : undefined;
+        const nMax = candidate.intervalMaxExpr
+          ? renameSymbolInExpression(candidate.intervalMaxExpr, oldName, trimmed)
+          : undefined;
+        const nEval = candidate.evalPointExpr
+          ? renameSymbolInExpression(candidate.evalPointExpr, oldName, trimmed)
+          : undefined;
+        if (
+          nMin !== candidate.intervalMinExpr ||
+          nMax !== candidate.intervalMaxExpr ||
+          nEval !== candidate.evalPointExpr
+        ) {
+          updated = {
+            ...candidate,
+            ...(nMin !== undefined ? { intervalMinExpr: nMin } : {}),
+            ...(nMax !== undefined ? { intervalMaxExpr: nMax } : {}),
+            ...(nEval !== undefined ? { evalPointExpr: nEval } : {}),
+          };
+        }
+      } else if (candidate.kind === 'numerical_tangent' && candidate.atExpr) {
+        const nAt = renameSymbolInExpression(candidate.atExpr, oldName, trimmed);
+        if (nAt !== candidate.atExpr) {
+          updated = { ...candidate, atExpr: nAt };
+        }
       } else if (candidate.kind === 'point_expression') {
         const nx = renameSymbolInExpression(candidate.xExpr, oldName, trimmed);
         const ny = renameSymbolInExpression(candidate.yExpr, oldName, trimmed);
