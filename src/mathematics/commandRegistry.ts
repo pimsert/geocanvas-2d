@@ -20,11 +20,12 @@ import {
   generateNextNamedSeries,
   generateNextPointName,
   generateObjectId,
-  isCircleKind,
-  isLinearKind,
+  isEffectiveCircle,
+  isEffectiveLinear,
+  isEffectivePoint,
+  isEffectivePolygon,
   isNumericKind,
   isPointKind,
-  isPolygonKind,
   type GeoObjectDefinition,
   type GeometryDocument,
   type ObjectId,
@@ -85,6 +86,8 @@ export const COMMAND_CATALOG: CommandSignatureInfo[] = [
   { name: 'Ellipse', signatures: ['Ellipse(F1, F2, a)', 'Ellipse(F1, F2, P)'], descriptionTh: 'วงรีจากโฟกัส 2 จุดและค่า a หรือจุดผ่าน', descriptionEn: 'Ellipse from two foci and semi-major a or point' },
   { name: 'Hyperbola', signatures: ['Hyperbola(F1, F2, a)', 'Hyperbola(F1, F2, P)'], descriptionTh: 'ไฮเพอร์โบลาจากโฟกัส 2 จุดและค่า a หรือจุดผ่าน', descriptionEn: 'Hyperbola from two foci and semi-major a or point' },
   { name: 'Conic', signatures: ['Conic(A, B, C, D, E, F)', 'Conic(equation)'], descriptionTh: 'ภาคตัดกรวยทั่วไป Ax²+Bxy+Cy²+Dx+Ey+F=0', descriptionEn: 'General conic from coefficients A..F or quadratic equation' },
+  { name: 'ConicThrough5', signatures: ['ConicThrough5(A, B, C, D, E)'], descriptionTh: 'ภาคตัดกรวยผ่านจุด 5 จุดแบบพลวัต', descriptionEn: 'Dynamic general conic passing through 5 points' },
+  { name: 'ParabolaThrough4', signatures: ['ParabolaThrough4(A, B, C, D)', 'ParabolaThrough4(A, B, C, D, branchIndex)'], descriptionTh: 'พาราโบลาเอียงทั่วไปผ่านจุด 4 จุด (เลือกสาขา 0 หรือ 1)', descriptionEn: 'Dynamic general rotated parabola through 4 points (branch 0 or 1)' },
   { name: 'ConicFeature', signatures: ['ConicFeature(conic, role)'], descriptionTh: 'สร้างจุด/เส้นคุณสมบัติจากภาคตัดกรวยทั่วไป (center, focus_0, asymptote_0, ...)', descriptionEn: 'Create linked point/line feature from a general conic' },
   { name: 'Polar', signatures: ['Polar(expr)', 'Polar(expr, thetaMin, thetaMax)'], descriptionTh: 'สร้างกราฟพิกัดเชิงขั้ว r = f(theta)', descriptionEn: 'Create explicit polar curve r = f(theta)' },
   { name: 'PolarSquared', signatures: ['PolarSquared(expr)', 'PolarSquared(expr, thetaMin, thetaMax)'], descriptionTh: 'สร้างกราฟพิกัดเชิงขั้ว r² = g(theta)', descriptionEn: 'Create squared-radius polar curve r^2 = g(theta)' },
@@ -378,15 +381,15 @@ function compileNamedCommand(
   const reqObj = (arg: string) => findObjectByName(doc, arg);
   const reqPoint = (arg: string) => {
     const o = reqObj(arg);
-    return o && (isPointKind(o.kind) || o.kind === 'transformed_object') ? o : null;
+    return o && isEffectivePoint(doc, o) ? o : null;
   };
   const reqLinear = (arg: string) => {
     const o = reqObj(arg);
-    return o && (isLinearKind(o.kind) || o.kind === 'transformed_object') ? o : null;
+    return o && isEffectiveLinear(doc, o) ? o : null;
   };
   const reqCircle = (arg: string) => {
     const o = reqObj(arg);
-    return o && (isCircleKind(o.kind) || o.kind === 'transformed_object') ? o : null;
+    return o && isEffectiveCircle(doc, o) ? o : null;
   };
 
   switch (cmd) {
@@ -592,10 +595,12 @@ function compileNamedCommand(
       if (args.length !== 2) return { ok: false, error: 'Intersect(obj1, obj2) expects 2 arguments' };
       const o1 = reqObj(args[0]!);
       const o2 = reqObj(args[1]!);
-      if (!o1 || !o2 || (!isLinearKind(o1.kind) && !isCircleKind(o1.kind)) || (!isLinearKind(o2.kind) && !isCircleKind(o2.kind))) {
-        return { ok: false, error: 'Intersect requires two lines or circles' };
+      const o1Valid = Boolean(o1 && (isEffectiveLinear(doc, o1) || isEffectiveCircle(doc, o1)));
+      const o2Valid = Boolean(o2 && (isEffectiveLinear(doc, o2) || isEffectiveCircle(doc, o2)));
+      if (!o1 || !o2 || !o1Valid || !o2Valid) {
+        return { ok: false, error: 'Intersect requires two lines or circles (including transformed lines/circles)' };
       }
-      const bothLin = isLinearKind(o1.kind) && isLinearKind(o2.kind);
+      const bothLin = isEffectiveLinear(doc, o1) && isEffectiveLinear(doc, o2);
       const created: GeoObjectDefinition[] = [];
       const extra: string[] = [];
       for (let b = 0; b < (bothLin ? 1 : 2); b++) {
@@ -827,8 +832,8 @@ function compileNamedCommand(
       if (args.length !== 1) return { ok: false, error: `${cmd} expects 1 polygon or circle` };
       const target = reqObj(args[0]!);
       if (!target) return { ok: false, error: `Unknown object "${args[0]}"` };
-      const isPoly = isPolygonKind(target.kind) || target.kind === 'transformed_object';
-      const isCir = isCircleKind(target.kind);
+      const isPoly = isEffectivePolygon(doc, target);
+      const isCir = isEffectiveCircle(doc, target);
       if (!isPoly && !isCir) return { ok: false, error: `${cmd} requires a polygon or circle` };
       const metric = isCir
         ? cmd === 'Area'
@@ -1098,13 +1103,84 @@ function compileNamedCommand(
       return { ok: false, error: 'Conic expects 1 equation or 6 coefficients (A, B, C, D, E, F)' };
     }
 
+    case 'ConicThrough5': {
+      if (args.length !== 5) {
+        return { ok: false, error: 'ConicThrough5(A, B, C, D, E) expects 5 point arguments' };
+      }
+      const pts = args.map((a) => reqPoint(a));
+      if (pts.some((p) => !p)) {
+        return { ok: false, error: 'All 5 arguments of ConicThrough5 must be existing points' };
+      }
+      const ids = pts.map((p) => p!.id) as [ObjectId, ObjectId, ObjectId, ObjectId, ObjectId];
+      if (new Set(ids).size < 5) {
+        return { ok: false, error: 'ConicThrough5 requires 5 distinct points' };
+      }
+      const name = assignedName ?? generateNextNamedSeries('con', existingNames);
+      const obj: GeoObjectDefinition = {
+        id: generateObjectId('c5p'),
+        name,
+        kind: 'conic_five_points',
+        parents: [...ids],
+        points: ids,
+        visible: true,
+        auxiliary: false,
+        locked: false,
+        style: { ...DEFAULT_CONIC_STYLE },
+      };
+      return { ok: true, created: [obj], selectId: obj.id, message: `Created ${name}` };
+    }
+
+    case 'ParabolaThrough4': {
+      if (args.length !== 4 && args.length !== 5) {
+        return { ok: false, error: 'ParabolaThrough4(A, B, C, D[, branchIndex]) expects 4 or 5 arguments' };
+      }
+      const pts = args.slice(0, 4).map((a) => reqPoint(a));
+      if (pts.some((p) => !p)) {
+        return { ok: false, error: 'First 4 arguments of ParabolaThrough4 must be existing points' };
+      }
+      const ids = pts.map((p) => p!.id) as [ObjectId, ObjectId, ObjectId, ObjectId];
+      if (new Set(ids).size < 4) {
+        return { ok: false, error: 'ParabolaThrough4 requires 4 distinct points' };
+      }
+      let branchIndex: 0 | 1 = 0;
+      if (args.length === 5) {
+        const b = Number(args[4]!.trim());
+        if (b !== 0 && b !== 1) {
+          return { ok: false, error: 'ParabolaThrough4 branchIndex must be 0 or 1' };
+        }
+        branchIndex = b;
+      }
+      const name = assignedName ?? generateNextNamedSeries('parab', existingNames);
+      const obj: GeoObjectDefinition = {
+        id: generateObjectId('p4p'),
+        name,
+        kind: 'parabola_four_points',
+        parents: [...ids],
+        points: ids,
+        branchIndex,
+        visible: true,
+        auxiliary: false,
+        locked: false,
+        style: { ...DEFAULT_CONIC_STYLE, strokeColor: '#ea580c' },
+      };
+      return { ok: true, created: [obj], selectId: obj.id, message: `Created ${name}` };
+    }
+
     case 'ConicFeature': {
       if (args.length !== 2) {
         return { ok: false, error: 'ConicFeature(conic, role) expects 2 arguments' };
       }
       const conic = reqObj(args[0]!);
-      if (!conic || conic.kind !== 'general_conic') {
-        return { ok: false, error: 'First argument of ConicFeature must be a general_conic object' };
+      if (
+        !conic ||
+        (conic.kind !== 'general_conic' &&
+          conic.kind !== 'conic_five_points' &&
+          conic.kind !== 'parabola_four_points')
+      ) {
+        return {
+          ok: false,
+          error: 'First argument of ConicFeature must be a general_conic, conic_five_points, or parabola_four_points object',
+        };
       }
       let rawRole = args[1]!.trim();
       if ((rawRole.startsWith('"') && rawRole.endsWith('"')) || (rawRole.startsWith("'") && rawRole.endsWith("'"))) {

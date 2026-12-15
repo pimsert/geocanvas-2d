@@ -45,6 +45,8 @@ export type ActiveTool =
   | 'ellipse'
   | 'hyperbola'
   | 'general_conic'
+  | 'conic_five_points'
+  | 'parabola_four_points'
   | 'polar_curve'
   | 'implicit_curve'
   | 'inequality_region'
