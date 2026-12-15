@@ -2,6 +2,22 @@
 
 All notable changes to **ThaiGeo Studio** are documented in this file.
 
+## [1.1.0-rc.1] — 2026-12-15 (Advanced Graphing & Analytic Geometry Release Candidate)
+
+### Added
+- **General Conic Analysis & Conics Through Points (A1, A5.1A, A5.1B)**: Full quadratic equation analysis ($Ax^2+Bxy+Cy^2+Dx+Ey+F=0$), `Conic`, `ConicFeature`, `ConicThrough5(A,B,C,D,E)` (Hartley normalization + Householder QR with column pivoting, scale-invariant across $10^{-4}$ to $10^5$), and `ParabolaThrough4(A,B,C,D[, branchIndex])` with projective $[s:t]$ discriminant solver and Inspector Branch 1/2 switcher.
+- **Polar Coordinates & Polar Curves (A2)**: `Polar`, `PolarSquared`, `PolarPoint`, polar grids, and negative-radius styling.
+- **General Implicit Curves (A3)**: Bounded Marching Squares contour extraction for $F(x,y)=0$ (`Implicit`) with saddle disambiguation, pole rejection, and unresolved-zero-set warnings.
+- **2D Inequalities, Vector Regions & Draggable LaTeX Labels (A4)**: `Inequality`, `Region` (intersection/union, holes, 10 vector hatch presets), and directly draggable KaTeX/Thai mathematical labels.
+- **Numerical Calculus & Advanced Intersections (A5)**: `Integral`, `AreaBetween`, `PolarArea`, `RegionArea`, `ArcLength`, `DerivativeAt`, `TangentAt`, `NormalAt`, and `NumericalIntersect` with explicit singularity/clipping/multiplicity disclosures.
+- **Categorized Grouped Toolbar (A5.1D)**: Single-row 12-category dropdown toolbar with last-used tool memory, Thai/English tool search, Escape focus restoration, and right-edge viewport containment.
+- **Schema & Demos**: `GeometryDocument` schema `v10` (deterministic `v1–v9 → v10` migration), 52 object kinds, 55 commands, 79 interactive demos.
+
+### Fixed
+- **Transformation Interoperability (A5.1C)**: Recursive `resolveEffectiveShapeKind` / `isEffective*` resolvers enable `Intersect` and geometric tools/commands on dilated, translated, rotated, reflected, and nested transformed objects, preserving segment/ray domains and zero-scale degeneracy.
+- **Square Cartesian Grid (A5.1E)**: Unified `computeSharedSquareGridStep` (`{1,2,5} × 10^k`) applied identically to X and Y axes and JSXGraph `majorStep` across all 8 tested viewports, zoom/pan/reset, sidebar collapse/expand, and SVG/PDF/TikZ exports.
+- **Scale-Invariant Conic Analysis (A6.1 Hardening)**: Analyzing 5-point/4-point conics in Hartley-normalized coordinates prevents misclassification at extreme coordinate magnitudes ($10^5$).
+
 ## [1.0.0] — 2026-12-13 (Final Release Preparation)
 
 ### Added

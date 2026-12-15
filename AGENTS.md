@@ -56,3 +56,9 @@ This document is the authoritative engineering contract for all AI agents and hu
 5. `npm.cmd run build` (Vite production build) succeeds.
 6. Manual visual verification in browser (including dragging parent points to confirm dynamic updates).
 7. `docs/PHASE_STATUS.md` updated.
+
+
+## v1.1.0-rc.1 Baseline & Guardrails
+- Single authoritative version source: `package.json` → `src/version.ts` (`1.1.0-rc.1`).
+- Schema: `GeometryDocument` schema `v10` (deterministic migrations `v1–v9 → v10`); `.thaigeo` `fileFormatVersion 1`; IndexedDB `schemaVersion 1`.
+- Mandatory invariants: square Cartesian grid (`computeSharedSquareGridStep` / `syncSquareGrid`), recursive `resolveEffectiveShapeKind` for transformed-object interoperability, Hartley-normalized conic analysis in `conicThroughPoints.ts`, zero `eval`/`Function`, and preserved `THIRD_PARTY_NOTICES.md`.

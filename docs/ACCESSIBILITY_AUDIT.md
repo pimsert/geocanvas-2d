@@ -16,3 +16,8 @@
 ## Remaining Limitations
 - Geometry canvas point dragging remains primarily pointer/touch-driven; full keyboard-only coordinate nudging of selected points is recommended for a post-v1.0 accessibility enhancement (object coordinates can already be edited via keyboard in the Properties Inspector and Command Bar).
 - Automated `axe-core` scan was not bundled as a dev dependency; manual/Playwright ARIA checks were executed instead.
+
+
+## Phase A6 Accessibility Hardening (`v1.1.0-rc.1`)
+- **Grouped Toolbar (`Toolbar.tsx`)**: Added `role="menu"` / `role="menuitem"`, `aria-haspopup="menu"`, `aria-expanded`, `aria-pressed`, keyboard `Escape` dismissal with automatic focus restoration back to the opening `tool-group-*` button, and right-edge alignment (`right-0`, `max-w-[90vw]`) preventing menu overflow on narrow viewports (verified in `tests/e2e/phaseA6ReleaseAudit.spec.ts`).
+- **Diagnostics**: Numerical and conic warnings are rendered visibly in `PropertiesInspector` (`inspector-conic-warnings`, `numerical-status-badge`).

@@ -1,12 +1,15 @@
-# Release Blockers Assessment (End of Phase 7)
+# Release Blockers Assessment (`v1.1.0-rc.1` — End of Phase A6)
 
 ## Critical Blockers
 - **None (0 Critical)**
 
 ## High Blockers
-- **None (0 High)** — Both High security findings from Subphase 7A (LaTeX command allowlist & untrusted `.thaigeo` `text_annotation` validation) were resolved and verified on `phase-6-academic-export` (`b9f717b`).
+- **None (0 High)** — All mandatory A5.1/A6 blockers are resolved and independently verified:
+  - Dilation & transformed-object intersection interoperability (`A5.1C`, `A6.2`): **RESOLVED**
+  - Square Cartesian grid across all 8 viewports, zoom/pan/reset, sidebar collapse, and exports (`A5.1E`, `A6.3`): **RESOLVED**
+  - Extreme-scale ($10^5$) 5-point conic misclassification (`A6.1` Hardening `ab7a1d4`): **RESOLVED**
 
-## Pre-Release Recommendations for Phase 8 (Before v1.0 Production Merge)
-1. **Cross-Browser Matrix**: Run Playwright E2E on Firefox and WebKit (in addition to Chromium) in CI before tagging v1.0.
-2. **Stacked PR Merge Strategy**: Consolidate or sequentially merge Draft PRs #1–#8 into `main` only after explicit human approval in Phase 8.
-3. **Thai Font Packaging (Optional)**: Evaluate bundling WOFF2 open-source `Sarabun` locally if offline Thai typography consistency is required on systems without Thai system fonts.
+## Remaining Low / Informational Limitations
+- **Physical mobile device testing**: Verified across 8 emulated viewports on Chromium/Firefox/WebKit; physical iOS/Android hardware testing remains manual.
+- **4-point parabola branch identity**: Sorted by canonical axis angle in $[0, \pi)$ with explicit near-merging branch warning (`inspector-conic-warnings`); topological homotopy tracking across continuous drag is not guaranteed.
+- **Pure Vector ASCII PDF**: Non-ASCII Thai/LaTeX labels require Hybrid Publication PDF or XeLaTeX TikZ export.

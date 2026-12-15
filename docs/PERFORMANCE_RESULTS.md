@@ -15,3 +15,10 @@ Measured via `tests/unit/phase7Benchmarks.test.ts` on realistic mixed constructi
 - **IndexedDB 500-object project load**: `28.63 ms`
 - **50× consecutive DAG + evaluation cycles (200 objects)**: `37.83 ms` total (`0.76 ms/cycle`, linear scaling, zero memory growth)
 - **60 FPS Budget Check**: Even at the `MAX_OBJECTS_PER_DOCUMENT` cap of **2,000 objects**, pure evaluation P95 is **`3.88 ms`** (well below the `16.67 ms` 60 FPS frame budget).
+
+
+## Phase A6 Browser Performance Measurements (`v1.1.0-rc.1`, Chromium 1280×720)
+- **Board Initialization (`goto('/')` → visible SVG board)**: `361 ms`
+- **12-Command Workload (5-pt conic, 4-pt parabola, dilated circle intersection, function plot)**: median = `52 ms`, p95 = `77 ms`, page errors = `0`
+- **Vitest Full Suite (33 files, 136 tests, 1,960+ seeded scenarios)**: ~`10 s`
+- **Production Bundle (`vite build`)**: `index-*.js` = `617.35 kB` raw (`146.12 kB` gzip); `vendor-jsxgraph` = `1,037.31 kB` raw (`259.14 kB` gzip); `vendor-pdf` lazy-loaded.

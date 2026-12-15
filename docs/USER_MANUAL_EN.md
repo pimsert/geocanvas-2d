@@ -49,3 +49,14 @@
 ## 39–41. Shortcuts, Troubleshooting & Limitations
 - **Shortcuts**: `Ctrl/⌘+Z` (Undo), `Ctrl/⌘+Y` (Redo), `Esc` (Cancel step / Close dialog), `Enter` (Finish polygon / Run command).
 - **Known Limitations**: Client-side 2D only (no 3D, CAS, or cloud sync); IndexedDB is origin-scoped (export `.thaigeo` backups before switching domains/devices).
+
+
+---
+
+## New in `v1.1.0-rc.1` (Advanced Graphing & Analytic Geometry)
+- **12-Category Grouped Toolbar & Search**: Single-row categorized dropdown toolbar with last-used tool memory per group, Thai/English tool search (`toolbar-search-input`), and `Escape` dismissal with focus restoration.
+- **5-Point General Conic & 4-Point Rotated Parabola**: Available in the **Conics** category or via `ConicThrough5(A, B, C, D, E)` and `ParabolaThrough4(A, B, C, D[, branchIndex])`, with Inspector Branch 1/2 switching.
+- **Transformed-Object Interoperability**: Directly intersect, measure, or construct on dilated, translated, rotated, reflected, and nested transformed circles, lines, segments, and rays.
+- **Square Cartesian Grid (1:1)**: Shared `{1, 2, 5} × 10^k` grid spacing on both X and Y axes across zoom, pan, resize, sidebar collapse/expand, mobile viewports, and SVG/PNG/PDF/TikZ exports.
+- **Draggable LaTeX Labels**: Drag object labels directly and edit KaTeX formulas (`$a_1$`, `$f(x)=x^2+3x+5$`, `$\frac{ax+b}{\sin x}$`) and mixed Thai/English captions.
+- **Polar, Implicit, Inequalities & Numerical Calculus**: Full command & UI support for `Polar`, `PolarSquared`, `Implicit`, `Inequality`, `Region`, `Integral`, `AreaBetween`, `PolarArea`, `RegionArea`, `ArcLength`, `DerivativeAt`, `TangentAt`, `NormalAt`, and `NumericalIntersect`.

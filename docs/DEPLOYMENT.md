@@ -43,3 +43,15 @@
   - `npm.cmd run test` — Vitest unit & math invariant tests
   - `npm.cmd run test:e2e` — Playwright E2E tests
   - `npm.cmd run build` — production build (`dist/`)
+
+
+## v1.1.0-rc.1 Local Preview & Vercel Trigger Policy
+- **Local Preview**:
+  ```bash
+  git checkout feat/v1.1-a6-release-candidate
+  npm ci
+  npm run build
+  npx vite preview --port 4173
+  ```
+  Then open `http://localhost:4173` in your browser.
+- **Vercel Preview**: Pushing `feat/v1.1-a6-release-candidate` triggers an isolated Vercel Preview deployment without modifying Production (`https://geocanvas-2d.vercel.app`, which tracks `main` only).
