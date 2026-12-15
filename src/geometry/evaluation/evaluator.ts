@@ -17,6 +17,10 @@ import {
   type GeneralConicAnalysis,
 } from '../constructions/generalConic';
 import {
+  solveConicThrough5Points,
+  solveParabolaThrough4Points,
+} from '../constructions/conicThroughPoints';
+import {
   evaluatePolarPointFromAst,
   samplePolarCurve,
   type PolarCurveMetadata,
@@ -233,9 +237,12 @@ export interface EvaluatedMarker extends EvaluatedBase {
 }
 
 export interface EvaluatedGeneralConic extends EvaluatedBase {
-  kind: 'general_conic';
+  kind: 'general_conic' | 'conic_five_points' | 'parabola_four_points';
   analysis?: GeneralConicAnalysis;
   segments?: PolylineSegment[];
+  maxPointResidual?: number;
+  solutionCount?: number;
+  warnings?: string[];
 }
 
 export interface EvaluatedConicFeature extends EvaluatedBase {
@@ -1495,7 +1502,10 @@ export function evaluateDocument(
             ? evaluateExpressionString(def.factorExpr, { variables: numericVars, functions: userFunctions })
             : null;
           if (!cen || !fac || !fac.ok) paramInvalid = true;
-          else {
+          else if (Math.abs(fac.value) < 1e-12 && src.kind !== 'free_point' && !isPointKind(src.kind)) {
+            result.set(id, { id, kind: def.kind, status: 'degenerate', reason: 'zero_scale_dilation' });
+            break;
+          } else {
             params.center = cen;
             params.factor = fac.value;
           }
@@ -1796,7 +1806,14 @@ export function evaluateDocument(
 
       case 'conic_feature': {
         const parentEv = result.get(def.conicId);
-        if (!parentEv || parentEv.status !== 'defined' || parentEv.kind !== 'general_conic' || !parentEv.analysis) {
+        if (
+          !parentEv ||
+          parentEv.status !== 'defined' ||
+          (parentEv.kind !== 'general_conic' &&
+            parentEv.kind !== 'conic_five_points' &&
+            parentEv.kind !== 'parabola_four_points') ||
+          !parentEv.analysis
+        ) {
           result.set(id, { id, kind: def.kind, status: 'undefined', reason: 'parent_undefined' });
           break;
         }
@@ -2074,6 +2091,81 @@ export function evaluateDocument(
           status: 'defined',
           anchor: [mx, my],
           segments,
+        });
+        break;
+      }
+
+      case 'conic_five_points': {
+        const pts: Vec2[] = [];
+        for (const pid of def.points) {
+          const p = getDefinedPoint(result, pid);
+          if (!p) break;
+          pts.push(p);
+        }
+        if (pts.length !== 5) {
+          result.set(id, { id, kind: def.kind, status: 'undefined', reason: 'parent_undefined' });
+          break;
+        }
+        const solved = solveConicThrough5Points(pts as [Vec2, Vec2, Vec2, Vec2, Vec2]);
+        if (!solved.ok || !solved.analysis) {
+          result.set(id, {
+            id,
+            kind: def.kind,
+            status: 'undefined',
+            reason: solved.status,
+            warnings: solved.warnings,
+          });
+          break;
+        }
+        const activeBBox = viewportOverride ?? doc.viewport.boundingBox;
+        const segments = sampleGeneralConic(solved.analysis, activeBBox);
+        result.set(id, {
+          id,
+          kind: def.kind,
+          status: 'defined',
+          analysis: solved.analysis,
+          segments,
+          maxPointResidual: solved.maxPointResidual,
+          warnings: solved.warnings,
+        });
+        break;
+      }
+
+      case 'parabola_four_points': {
+        const pts: Vec2[] = [];
+        for (const pid of def.points) {
+          const p = getDefinedPoint(result, pid);
+          if (!p) break;
+          pts.push(p);
+        }
+        if (pts.length !== 4) {
+          result.set(id, { id, kind: def.kind, status: 'undefined', reason: 'parent_undefined' });
+          break;
+        }
+        const solved = solveParabolaThrough4Points(pts as [Vec2, Vec2, Vec2, Vec2]);
+        const branch = solved.solutions[def.branchIndex ?? 0];
+        if (!solved.ok || !branch) {
+          result.set(id, {
+            id,
+            kind: def.kind,
+            status: 'undefined',
+            reason: solved.status,
+            solutionCount: solved.solutions.length,
+            warnings: solved.warnings,
+          });
+          break;
+        }
+        const activeBBox = viewportOverride ?? doc.viewport.boundingBox;
+        const segments = sampleGeneralConic(branch.analysis, activeBBox);
+        result.set(id, {
+          id,
+          kind: def.kind,
+          status: 'defined',
+          analysis: branch.analysis,
+          segments,
+          maxPointResidual: branch.maxPointResidual,
+          solutionCount: solved.solutions.length,
+          warnings: solved.warnings,
         });
         break;
       }
@@ -2779,7 +2871,15 @@ export function evaluateDocument(
                   segments: oEv.segments ?? [],
                 };
               }
-              if (oDef.kind === 'general_conic' && oEv.kind === 'general_conic' && oEv.analysis) {
+              if (
+                (oDef.kind === 'general_conic' ||
+                  oDef.kind === 'conic_five_points' ||
+                  oDef.kind === 'parabola_four_points') &&
+                (oEv.kind === 'general_conic' ||
+                  oEv.kind === 'conic_five_points' ||
+                  oEv.kind === 'parabola_four_points') &&
+                oEv.analysis
+              ) {
                 const { A, B, C, D, E, F: Fc } = oEv.analysis.normalizedCoefficients;
                 return {
                   F: (x, y) => A * x * x + B * x * y + C * y * y + D * x + E * y + Fc,

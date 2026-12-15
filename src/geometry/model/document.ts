@@ -694,6 +694,32 @@ export const NumericalIntersectionSchema = z.object({
   slotIndex: z.number().int().min(0).max(23),
 });
 
+export const ConicFivePointsSchema = z.object({
+  ...BaseObjectFields,
+  kind: z.literal('conic_five_points'),
+  parents: z.array(z.string().min(1)).length(5),
+  points: z.tuple([
+    z.string().min(1),
+    z.string().min(1),
+    z.string().min(1),
+    z.string().min(1),
+    z.string().min(1),
+  ]),
+});
+
+export const ParabolaFourPointsSchema = z.object({
+  ...BaseObjectFields,
+  kind: z.literal('parabola_four_points'),
+  parents: z.array(z.string().min(1)).length(4),
+  points: z.tuple([
+    z.string().min(1),
+    z.string().min(1),
+    z.string().min(1),
+    z.string().min(1),
+  ]),
+  branchIndex: z.union([z.literal(0), z.literal(1)]).default(0),
+});
+
 export const GeoObjectDefinitionSchema = z.discriminatedUnion('kind', [
   FreePointObjectSchema,
   PointOnObjectSchema,
@@ -734,6 +760,8 @@ export const GeoObjectDefinitionSchema = z.discriminatedUnion('kind', [
   ConicHyperbolaSchema,
   GeneralConicSchema,
   ConicFeatureSchema,
+  ConicFivePointsSchema,
+  ParabolaFourPointsSchema,
   PolarCurveSchema,
   PolarPointSchema,
   ImplicitCurveSchema,
@@ -786,6 +814,8 @@ export type ConicEllipseObject = z.infer<typeof ConicEllipseSchema>;
 export type ConicHyperbolaObject = z.infer<typeof ConicHyperbolaSchema>;
 export type GeneralConicObject = z.infer<typeof GeneralConicSchema>;
 export type ConicFeatureObject = z.infer<typeof ConicFeatureSchema>;
+export type ConicFivePointsObject = z.infer<typeof ConicFivePointsSchema>;
+export type ParabolaFourPointsObject = z.infer<typeof ParabolaFourPointsSchema>;
 export type PolarCurveObject = z.infer<typeof PolarCurveSchema>;
 export type PolarPointObject = z.infer<typeof PolarPointSchema>;
 export type ImplicitCurveObject = z.infer<typeof ImplicitCurveSchema>;
@@ -828,8 +858,8 @@ export const ObjectGroupSchema = z.object({
 });
 export type ObjectGroup = z.infer<typeof ObjectGroupSchema>;
 
-export const GeometryDocumentV9Schema = z.object({
-  schemaVersion: z.literal(9),
+export const GeometryDocumentV10Schema = z.object({
+  schemaVersion: z.literal(10),
   id: z.string().min(1),
   metadata: z.object({
     title: z.string(),
@@ -844,13 +874,14 @@ export const GeometryDocumentV9Schema = z.object({
 });
 
 // Keep exported aliases for compatibility
-export const GeometryDocumentV8Schema = GeometryDocumentV9Schema;
-export const GeometryDocumentV7Schema = GeometryDocumentV9Schema;
-export const GeometryDocumentV6Schema = GeometryDocumentV9Schema;
-export const GeometryDocumentV5Schema = GeometryDocumentV9Schema;
-export const GeometryDocumentV4Schema = GeometryDocumentV9Schema;
+export const GeometryDocumentV9Schema = GeometryDocumentV10Schema;
+export const GeometryDocumentV8Schema = GeometryDocumentV10Schema;
+export const GeometryDocumentV7Schema = GeometryDocumentV10Schema;
+export const GeometryDocumentV6Schema = GeometryDocumentV10Schema;
+export const GeometryDocumentV5Schema = GeometryDocumentV10Schema;
+export const GeometryDocumentV4Schema = GeometryDocumentV10Schema;
 
-export type GeometryDocument = z.infer<typeof GeometryDocumentV9Schema>;
+export type GeometryDocument = z.infer<typeof GeometryDocumentV10Schema>;
 
 // Legacy schemas for deterministic v1/v2/v3 -> v4 migrations
 const LegacyPointStyleV1Schema = z.object({
@@ -888,7 +919,7 @@ const GeometryDocumentV1Schema = z.object({
   constructionOrder: z.array(z.string()),
 });
 
-const GeometryDocumentV2ToV8Schema = z.object({
+const GeometryDocumentV2ToV9Schema = z.object({
   schemaVersion: z.union([
     z.literal(2),
     z.literal(3),
@@ -897,6 +928,7 @@ const GeometryDocumentV2ToV8Schema = z.object({
     z.literal(6),
     z.literal(7),
     z.literal(8),
+    z.literal(9),
   ]),
   id: z.string().min(1),
   metadata: z.object({
@@ -1157,6 +1189,8 @@ export function isConicKind(kind: GeoObjectKind): boolean {
     kind === 'conic_ellipse' ||
     kind === 'conic_hyperbola' ||
     kind === 'general_conic' ||
+    kind === 'conic_five_points' ||
+    kind === 'parabola_four_points' ||
     kind === 'polar_curve' ||
     kind === 'implicit_curve'
   );
@@ -1178,9 +1212,63 @@ export function isCurveOrConicKind(kind: GeoObjectKind): boolean {
     kind === 'conic_ellipse' ||
     kind === 'conic_hyperbola' ||
     kind === 'general_conic' ||
+    kind === 'conic_five_points' ||
+    kind === 'parabola_four_points' ||
     kind === 'polar_curve' ||
     kind === 'implicit_curve'
   );
+}
+
+export type EffectiveShapeKind =
+  | 'point'
+  | 'line'
+  | 'segment'
+  | 'ray'
+  | 'vector'
+  | 'circle'
+  | 'polygon'
+  | 'curve'
+  | null;
+
+/**
+ * Resolve the effective geometric shape capability of an object, transparently unwrapping
+ * arbitrarily nested `transformed_object` chains (Dilation, Translation, Rotation, Reflection).
+ */
+export function resolveEffectiveShapeKind(
+  doc: GeometryDocument,
+  obj: GeoObjectDefinition | undefined,
+  depth = 0
+): EffectiveShapeKind {
+  if (!obj || depth > 16) return null;
+  if (obj.kind === 'transformed_object') {
+    return resolveEffectiveShapeKind(doc, doc.objects[obj.sourceId], depth + 1);
+  }
+  if (isPointKind(obj.kind)) return 'point';
+  if (obj.kind === 'segment_two_points') return 'segment';
+  if (obj.kind === 'ray_two_points') return 'ray';
+  if (obj.kind === 'vector_two_points') return 'vector';
+  if (isLinearKind(obj.kind)) return 'line';
+  if (isCircleKind(obj.kind)) return 'circle';
+  if (isPolygonKind(obj.kind)) return 'polygon';
+  if (isCurveOrConicKind(obj.kind)) return 'curve';
+  return null;
+}
+
+export function isEffectiveLinear(doc: GeometryDocument, obj: GeoObjectDefinition | undefined): boolean {
+  const s = resolveEffectiveShapeKind(doc, obj);
+  return s === 'line' || s === 'segment' || s === 'ray' || s === 'vector';
+}
+
+export function isEffectiveCircle(doc: GeometryDocument, obj: GeoObjectDefinition | undefined): boolean {
+  return resolveEffectiveShapeKind(doc, obj) === 'circle';
+}
+
+export function isEffectivePoint(doc: GeometryDocument, obj: GeoObjectDefinition | undefined): boolean {
+  return resolveEffectiveShapeKind(doc, obj) === 'point';
+}
+
+export function isEffectivePolygon(doc: GeometryDocument, obj: GeoObjectDefinition | undefined): boolean {
+  return resolveEffectiveShapeKind(doc, obj) === 'polygon';
 }
 
 export function isMarkerKind(kind: GeoObjectKind): boolean {
@@ -1195,7 +1283,7 @@ export function isMarkerKind(kind: GeoObjectKind): boolean {
 export function createEmptyDocument(locale: 'th' | 'en' = 'th'): GeometryDocument {
   const now = new Date().toISOString();
   return {
-    schemaVersion: 9,
+    schemaVersion: 10,
     id: generateObjectId('doc'),
     metadata: {
       title: locale === 'th' ? 'งานเรขาคณิตใหม่' : 'Untitled Geometry',
@@ -1219,7 +1307,7 @@ export function createEmptyDocument(locale: 'th' | 'en' = 'th'): GeometryDocumen
   };
 }
 
-export function migrateV1ToV9(v1: z.infer<typeof GeometryDocumentV1Schema>): GeometryDocument {
+export function migrateV1ToV10(v1: z.infer<typeof GeometryDocumentV1Schema>): GeometryDocument {
   const objects: Record<ObjectId, GeoObjectDefinition> = {};
   for (const [id, pt] of Object.entries(v1.objects)) {
     objects[id] = {
@@ -1235,7 +1323,7 @@ export function migrateV1ToV9(v1: z.infer<typeof GeometryDocumentV1Schema>): Geo
     };
   }
   return {
-    schemaVersion: 9,
+    schemaVersion: 10,
     id: v1.id,
     metadata: { ...v1.metadata },
     viewport: { ...v1.viewport, boundingBox: [...v1.viewport.boundingBox] },
@@ -1244,11 +1332,11 @@ export function migrateV1ToV9(v1: z.infer<typeof GeometryDocumentV1Schema>): Geo
   };
 }
 
-export function migrateV2ToV8ToV9(
-  legacy: z.infer<typeof GeometryDocumentV2ToV8Schema>
+export function migrateV2ToV9ToV10(
+  legacy: z.infer<typeof GeometryDocumentV2ToV9Schema>
 ): GeometryDocument {
   return {
-    schemaVersion: 9,
+    schemaVersion: 10,
     id: legacy.id,
     metadata: { ...legacy.metadata },
     viewport: { ...legacy.viewport, boundingBox: [...legacy.viewport.boundingBox] },
@@ -1269,7 +1357,7 @@ export function parseDocument(raw: string): GeometryDocument {
   }
   const version = (parsed as { schemaVersion: unknown }).schemaVersion;
   if (version === 1) {
-    return migrateV1ToV9(GeometryDocumentV1Schema.parse(parsed));
+    return migrateV1ToV10(GeometryDocumentV1Schema.parse(parsed));
   }
   if (
     version === 2 ||
@@ -1278,12 +1366,13 @@ export function parseDocument(raw: string): GeometryDocument {
     version === 5 ||
     version === 6 ||
     version === 7 ||
-    version === 8
+    version === 8 ||
+    version === 9
   ) {
-    return migrateV2ToV8ToV9(GeometryDocumentV2ToV8Schema.parse(parsed));
+    return migrateV2ToV9ToV10(GeometryDocumentV2ToV9Schema.parse(parsed));
   }
-  if (version === 9) {
-    return GeometryDocumentV9Schema.parse(parsed);
+  if (version === 10) {
+    return GeometryDocumentV10Schema.parse(parsed);
   }
   throw new Error(`Unsupported GeometryDocument schemaVersion: ${String(version)}`);
 }
