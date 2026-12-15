@@ -491,6 +491,76 @@ export function PropertiesInspector() {
             </div>
           )}
 
+          {/* Type-specific parameters: Conic Through 5 Points & Parabola Through 4 Points (Phase A5.1) */}
+          {(selectedObj.kind === 'conic_five_points' || selectedObj.kind === 'parabola_four_points') && (
+            <div className="p-2.5 rounded-lg border border-orange-200 dark:border-orange-900 bg-orange-50/50 dark:bg-orange-950/30 space-y-2">
+              <div className="text-[11px] font-semibold text-orange-800 dark:text-orange-300">
+                {selectedObj.kind === 'conic_five_points'
+                  ? locale === 'th'
+                    ? 'ภาคตัดกรวยผ่าน 5 จุด (5-Point Conic)'
+                    : '5-Point Dynamic Conic'
+                  : locale === 'th'
+                    ? 'พาราโบลาผ่าน 4 จุด (4-Point Parabola)'
+                    : '4-Point Dynamic Parabola'}
+              </div>
+              {evaluation &&
+                (evaluation.kind === 'conic_five_points' ||
+                  evaluation.kind === 'parabola_four_points') &&
+                evaluation.analysis && (
+                  <div className="text-[11px] font-mono-math text-slate-700 dark:text-slate-200 space-y-0.5">
+                    <div>
+                      {locale === 'th' ? 'ชนิด' : 'Type'}:{' '}
+                      <span className="font-semibold" data-testid="inspector-conic-classification">
+                        {evaluation.analysis.classification}
+                      </span>
+                    </div>
+                    {evaluation.maxPointResidual !== undefined && (
+                      <div>
+                        {locale === 'th' ? 'ค่าคลาดเคลื่อนสูงสุด' : 'Max residual'}:{' '}
+                        {evaluation.maxPointResidual.toExponential(2)}
+                      </div>
+                    )}
+                    {evaluation.kind === 'parabola_four_points' &&
+                      evaluation.solutionCount !== undefined && (
+                        <div>
+                          {locale === 'th' ? 'จำนวนคำตอบพาราโบลา' : 'Real parabola branches'}:{' '}
+                          <span data-testid="inspector-parabola-solutions">
+                            {evaluation.solutionCount}
+                          </span>
+                        </div>
+                      )}
+                  </div>
+                )}
+
+              {selectedObj.kind === 'parabola_four_points' && (
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[11px] text-slate-600 dark:text-slate-300">
+                    {locale === 'th' ? 'สาขา:' : 'Branch:'}
+                  </span>
+                  {([0, 1] as const).map((bIdx) => (
+                    <button
+                      key={bIdx}
+                      type="button"
+                      data-testid={`inspector-parabola-branch-${bIdx}`}
+                      onClick={() =>
+                        updateObject(selectedObj.id, (o) =>
+                          o.kind === 'parabola_four_points' ? { ...o, branchIndex: bIdx } : o
+                        )
+                      }
+                      className={`px-2 py-0.5 rounded text-[11px] font-medium border cursor-pointer ${
+                        selectedObj.branchIndex === bIdx
+                          ? 'bg-orange-600 text-white border-orange-600'
+                          : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-700'
+                      }`}
+                    >
+                      {locale === 'th' ? `สาขา ${bIdx + 1}` : `Branch ${bIdx + 1}`}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
           {/* Type-specific parameters: Text Annotation */}
           {isTxt && (
             <div>
