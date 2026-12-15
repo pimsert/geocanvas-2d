@@ -259,6 +259,67 @@ function computeNullspaceQR(rows: readonly (readonly number[])[]): {
   return { rank, nullBasis, conditionEstimate };
 }
 
+function unnormalizePoint(p: Vec2, cx: number, cy: number, s: number): Vec2 {
+  return [cx + p[0] / s, cy + p[1] / s];
+}
+
+function unnormalizeLine(
+  line: { p1: Vec2; p2: Vec2; stdform: [number, number, number] },
+  cx: number,
+  cy: number,
+  s: number
+): { p1: Vec2; p2: Vec2; stdform: [number, number, number] } {
+  const p1 = unnormalizePoint(line.p1, cx, cy, s);
+  const p2 = unnormalizePoint(line.p2, cx, cy, s);
+  const a = p1[1] - p2[1];
+  const b = p2[0] - p1[0];
+  const norm = Math.hypot(a, b) || 1;
+  const an = a / norm;
+  const bn = b / norm;
+  const cn = -(an * p1[0] + bn * p1[1]);
+  return { p1, p2, stdform: [an, bn, cn] };
+}
+
+/**
+ * Analyze a conic in Hartley-normalized coordinates (O(1) coefficients) and map all geometric
+ * features back to original world coordinates via the exact inverse similarity transform.
+ * This preserves classification and metric accuracy across extreme coordinate magnitudes (1e-5 to 1e6).
+ */
+function analyzeNormalizedConicInWorld(
+  qNorm: readonly [number, number, number, number, number, number],
+  cx: number,
+  cy: number,
+  s: number,
+  worldCoeffs: QuadraticCoefficients
+): GeneralConicAnalysis {
+  const normAnalysis = analyzeGeneralConic({
+    A: qNorm[0],
+    B: qNorm[1],
+    C: qNorm[2],
+    D: qNorm[3],
+    E: qNorm[4],
+    F: qNorm[5],
+  });
+  const invS = 1 / s;
+  return {
+    ...normAnalysis,
+    originalCoefficients: worldCoeffs,
+    center: normAnalysis.center ? unnormalizePoint(normAnalysis.center, cx, cy, s) : null,
+    vertex: normAnalysis.vertex ? unnormalizePoint(normAnalysis.vertex, cx, cy, s) : null,
+    vertices: normAnalysis.vertices.map((v) => unnormalizePoint(v, cx, cy, s)),
+    foci: normAnalysis.foci.map((f) => unnormalizePoint(f, cx, cy, s)),
+    principalAxes: normAnalysis.principalAxes.map((l) => unnormalizeLine(l, cx, cy, s)),
+    directrices: normAnalysis.directrices.map((l) => unnormalizeLine(l, cx, cy, s)),
+    asymptotes: normAnalysis.asymptotes.map((l) => unnormalizeLine(l, cx, cy, s)),
+    degenerateLines: normAnalysis.degenerateLines.map((l) => unnormalizeLine(l, cx, cy, s)),
+    semiMajor: normAnalysis.semiMajor !== null ? normAnalysis.semiMajor * invS : null,
+    semiMinor: normAnalysis.semiMinor !== null ? normAnalysis.semiMinor * invS : null,
+    radius: normAnalysis.radius !== null ? normAnalysis.radius * invS : null,
+    focalParameter:
+      normAnalysis.focalParameter !== null ? normAnalysis.focalParameter * invS : null,
+  };
+}
+
 /**
  * Construct a general conic through 5 points (Phase A5.1A).
  */
@@ -326,7 +387,13 @@ export function solveConicThrough5Points(
     if (r > maxPointResidual) maxPointResidual = r;
   }
 
-  const analysis = analyzeGeneralConic(coeffs);
+  const analysis = analyzeNormalizedConicInWorld(
+    qr.nullBasis[0]!,
+    norm.cx,
+    norm.cy,
+    norm.scale,
+    coeffs
+  );
   return {
     ok: true,
     status: 'defined',
@@ -384,6 +451,12 @@ export function solveParabolaThrough4Points(
         `Design matrix rank is ${qr.rank} < 4 (points are underdetermined); infinitely many conics exist.`,
       ],
     };
+  }
+
+  if (qr.conditionEstimate > 1e6) {
+    warnings.push(
+      `Near-degenerate 4-point configuration (estimated condition number ${qr.conditionEstimate.toExponential(2)}); numerical parabola classification may be sensitive to small perturbations.`
+    );
   }
 
   const q1 = qr.nullBasis[0]!;
@@ -477,7 +550,7 @@ export function solveParabolaThrough4Points(
       s * q1[5] + t * q2[5],
     ];
     const coeffs = unnormalizeConicCoeffs(qNorm, norm.cx, norm.cy, norm.scale);
-    const analysis = analyzeGeneralConic(coeffs);
+    const analysis = analyzeNormalizedConicInWorld(qNorm, norm.cx, norm.cy, norm.scale, coeffs);
 
     if (analysis.classification !== 'parabola') {
       rejectedDegenerate++;
@@ -507,6 +580,18 @@ export function solveParabolaThrough4Points(
   }
 
   solutions.sort((a, b) => a.axisAngleRad - b.axisAngleRad);
+
+  if (
+    solutions.length === 2 &&
+    Math.min(
+      Math.abs(solutions[1]!.axisAngleRad - solutions[0]!.axisAngleRad),
+      Math.PI - Math.abs(solutions[1]!.axisAngleRad - solutions[0]!.axisAngleRad)
+    ) < 0.08
+  ) {
+    warnings.push(
+      'Two parabola branches are nearly merging; branchIndex ordering by canonical axis angle in [0, π) may swap under small point movements.'
+    );
+  }
 
   if (solutions.length === 0) {
     const status: ParabolaThrough4Status =

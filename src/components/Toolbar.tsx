@@ -244,6 +244,7 @@ export function Toolbar() {
     return initial;
   });
   const toolbarRef = useRef<HTMLDivElement>(null);
+  const groupTriggerRefs = useRef<Record<string, HTMLButtonElement | null>>({});
 
   useEffect(() => {
     const handleOutsideClick = (e: MouseEvent) => {
@@ -253,7 +254,15 @@ export function Toolbar() {
     };
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        setOpenGroupId(null);
+        setOpenGroupId((currentOpen) => {
+          if (currentOpen) {
+            const trigger = groupTriggerRefs.current[currentOpen];
+            if (trigger) {
+              requestAnimationFrame(() => trigger.focus());
+            }
+          }
+          return null;
+        });
         setToolSearch('');
       }
     };
@@ -443,6 +452,9 @@ export function Toolbar() {
                   <span>{primaryLabel}</span>
                 </button>
                 <button
+                  ref={(el) => {
+                    groupTriggerRefs.current[group.groupId] = el;
+                  }}
                   type="button"
                   aria-label={`${groupLabel} menu`}
                   aria-haspopup="menu"
@@ -464,7 +476,13 @@ export function Toolbar() {
                   role="menu"
                   aria-label={groupLabel}
                   data-testid={`tool-menu-${group.groupId}`}
-                  className="absolute left-0 top-full mt-1 min-w-[185px] py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-lg z-40"
+                  className={`absolute ${
+                    group.groupId === 'transform' ||
+                    group.groupId === 'measure' ||
+                    group.groupId === 'annotate'
+                      ? 'right-0'
+                      : 'left-0'
+                  } top-full mt-1 min-w-[185px] max-w-[90vw] py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-lg z-40`}
                 >
                   <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide text-slate-400 dark:text-slate-500 border-b border-slate-100 dark:border-slate-800">
                     {groupLabel}

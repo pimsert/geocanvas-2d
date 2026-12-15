@@ -529,6 +529,14 @@ export function PropertiesInspector() {
                           </span>
                         </div>
                       )}
+                    {evaluation.warnings && evaluation.warnings.length > 0 && (
+                      <div
+                        data-testid="inspector-conic-warnings"
+                        className="mt-1 text-[10px] text-amber-700 dark:text-amber-300 leading-snug"
+                      >
+                        {evaluation.warnings.join(' ')}
+                      </div>
+                    )}
                   </div>
                 )}
 
