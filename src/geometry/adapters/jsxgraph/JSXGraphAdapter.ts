@@ -31,6 +31,7 @@ import {
   approxEqual,
   distance2D,
 } from '../../validation/tolerances';
+import { computeSharedSquareGridStep } from '../../validation/gridMetrics';
 import type { ToolPreview } from '../../../stores/runtimeStore';
 import type { ActiveTool, ThemeMode } from '../../../stores/uiStore';
 import type { EngineCallbacks, GeometryEngine } from '../../engine/GeometryEngine';
@@ -323,7 +324,9 @@ export class JSXGraphAdapter implements GeometryEngine {
           ticks: {
             strokeColor: palette.tickStroke,
             majorHeight: -1,
-            minorTicks: 1,
+            insertTicks: false,
+            ticksDistance: 2,
+            minorTicks: 0,
             label: {
               color: palette.tickLabel,
               offset: [-4, -14],
@@ -336,7 +339,9 @@ export class JSXGraphAdapter implements GeometryEngine {
           ticks: {
             strokeColor: palette.tickStroke,
             majorHeight: -1,
-            minorTicks: 1,
+            insertTicks: false,
+            ticksDistance: 2,
+            minorTicks: 0,
             label: {
               color: palette.tickLabel,
               offset: [10, 0],
@@ -347,6 +352,7 @@ export class JSXGraphAdapter implements GeometryEngine {
     });
 
     this.applyThemeColors();
+    this.syncSquareGrid();
     this.setAxesVisible(initialDoc.viewport.showAxes);
     this.setGridVisible(initialDoc.viewport.showGrid);
     this.bindBoardEvents();
@@ -1886,12 +1892,12 @@ export class JSXGraphAdapter implements GeometryEngine {
             addOverlayLine(dir.p1, dir.p2, '#d97706', 1, 1.2);
           }
         }
-        if (def.showAsymptotes) {
+        if ('showAsymptotes' in def && def.showAsymptotes) {
           for (const asym of a.asymptotes) {
             addOverlayLine(asym.p1, asym.p2, '#e11d48', 2, 1.3);
           }
         }
-        if (def.showCenter && (a.center || a.vertex)) {
+        if ('showCenter' in def && def.showCenter && (a.center || a.vertex)) {
           addOverlayPoint(a.center ?? a.vertex!, '#0f172a', a.vertex ? 'V' : 'C', 3.5);
         }
         if (def.showVertices) {
@@ -2538,8 +2544,58 @@ export class JSXGraphAdapter implements GeometryEngine {
     }
   }
 
+  private syncSquareGrid(): number {
+    if (!this.board) return 1;
+    const raw = this.board.getBoundingBox();
+    const bbox: BoundingBox = [
+      raw[0] ?? DEFAULT_BOUNDING_BOX[0],
+      raw[1] ?? DEFAULT_BOUNDING_BOX[1],
+      raw[2] ?? DEFAULT_BOUNDING_BOX[2],
+      raw[3] ?? DEFAULT_BOUNDING_BOX[3],
+    ];
+    const widthPx = Math.max(1, this.board.canvasWidth || this.container?.clientWidth || 800);
+    const heightPx = Math.max(1, this.board.canvasHeight || this.container?.clientHeight || 600);
+    const step = computeSharedSquareGridStep(bbox, widthPx, heightPx, 64);
+
+    const axes = this.board.defaultAxes as unknown as { x?: RuntimeAxis; y?: RuntimeAxis } | undefined;
+    if (axes?.x?.defaultTicks) {
+      axes.x.defaultTicks.setAttribute({
+        insertTicks: false,
+        ticksDistance: step,
+        minorTicks: 0,
+      });
+    }
+    if (axes?.y?.defaultTicks) {
+      axes.y.defaultTicks.setAttribute({
+        insertTicks: false,
+        ticksDistance: step,
+        minorTicks: 0,
+      });
+    }
+    const grids = this.board.grids as unknown as RuntimeElement[] | undefined;
+    if (grids) {
+      for (const grid of grids) {
+        grid.setAttribute({
+          majorStep: [step, step],
+        });
+      }
+    }
+    if (this.container) {
+      const unitX = Number.isFinite(this.board.unitX) ? this.board.unitX : 0;
+      const unitY = Number.isFinite(this.board.unitY) ? this.board.unitY : 0;
+      this.container.dataset.gridStepX = String(step);
+      this.container.dataset.gridStepY = String(step);
+      this.container.dataset.unitX = unitX.toFixed(6);
+      this.container.dataset.unitY = unitY.toFixed(6);
+      this.container.dataset.gridCellWidthPx = (step * unitX).toFixed(4);
+      this.container.dataset.gridCellHeightPx = (step * unitY).toFixed(4);
+    }
+    return step;
+  }
+
   private emitViewportMetrics(): void {
     if (!this.board) return;
+    this.syncSquareGrid();
     const raw = this.board.getBoundingBox();
     const bbox: BoundingBox = [
       raw[0] ?? DEFAULT_BOUNDING_BOX[0],
@@ -2565,6 +2621,8 @@ export class JSXGraphAdapter implements GeometryEngine {
           o.kind === 'conic_parabola' ||
           o.kind === 'conic_hyperbola' ||
           o.kind === 'general_conic' ||
+          o.kind === 'conic_five_points' ||
+          o.kind === 'parabola_four_points' ||
           o.kind === 'polar_curve' ||
           o.kind === 'implicit_curve' ||
           o.kind === 'inequality_region' ||
@@ -2588,6 +2646,8 @@ export class JSXGraphAdapter implements GeometryEngine {
               def.kind === 'conic_parabola' ||
               def.kind === 'conic_hyperbola' ||
               def.kind === 'general_conic' ||
+              def.kind === 'conic_five_points' ||
+              def.kind === 'parabola_four_points' ||
               def.kind === 'polar_curve' ||
               def.kind === 'implicit_curve' ||
               def.kind === 'inequality_region' ||

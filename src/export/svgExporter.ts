@@ -1,4 +1,5 @@
 import type { ExportScene } from './exportScene';
+import { computeSharedSquareGridStep } from '../geometry/validation/gridMetrics';
 
 function xmlEscape(raw: string): string {
   return raw
@@ -116,9 +117,9 @@ export function exportSceneToSvg(scene: ExportScene): string {
 
   lines.push(`  <g clip-path="url(#tg-clip)">`);
 
-  // Grid
+  // Grid (strictly square cells with shared X/Y step)
   if (scene.options.showGrid) {
-    const step = Math.max(0.5, Math.pow(10, Math.floor(Math.log10(spanX / 8))));
+    const step = computeSharedSquareGridStep(scene.bounds, W, H, 48);
     lines.push(`    <g id="layer-grid" stroke="${xmlEscape(scene.preset.gridColor)}" stroke-width="0.8">`);
     for (let x = Math.ceil(xMin / step) * step; x <= xMax; x += step) {
       const px = f(sx(x));

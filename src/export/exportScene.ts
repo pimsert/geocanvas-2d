@@ -692,6 +692,8 @@ export function buildExportScene(
         def.kind === 'conic_ellipse' ||
         def.kind === 'conic_hyperbola' ||
         def.kind === 'general_conic' ||
+        def.kind === 'conic_five_points' ||
+        def.kind === 'parabola_four_points' ||
         def.kind === 'implicit_curve') &&
       'segments' in ev &&
       ev.segments
@@ -700,7 +702,10 @@ export function buildExportScene(
         curves.push({
           id,
           name: def.name,
-          kind: def.kind,
+          kind:
+            def.kind === 'conic_five_points' || def.kind === 'parabola_four_points'
+              ? 'general_conic'
+              : def.kind,
           segments: ev.segments,
           strokeColor: resolveStroke(def.style.strokeColor, def.auxiliary),
           strokeWidth,
@@ -776,10 +781,10 @@ export function buildExportScene(
         if (def.showDirectrices) {
           a.directrices.forEach((dr, i) => pushOverlayLine(`dir${i}`, dr, '#d97706', 1));
         }
-        if (def.showAsymptotes) {
+        if ('showAsymptotes' in def && def.showAsymptotes) {
           a.asymptotes.forEach((as, i) => pushOverlayLine(`asym${i}`, as, '#e11d48', 2));
         }
-        if (def.showCenter && (a.center || a.vertex)) {
+        if ('showCenter' in def && def.showCenter && (a.center || a.vertex)) {
           const cPt = a.center ?? a.vertex!;
           points.push({
             id: `${id}_center`,

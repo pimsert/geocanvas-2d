@@ -1,6 +1,7 @@
 import { jsPDF } from 'jspdf';
 import { containsThaiCharacters } from '../mathematics/latexSafety';
 import type { ExportScene, SceneText } from './exportScene';
+import { computeSharedSquareGridStep } from '../geometry/validation/gridMetrics';
 import { formatReadableMathText } from './svgExporter';
 
 export type PdfPageMode = 'figure' | 'a4_portrait' | 'a4_landscape';
@@ -217,13 +218,13 @@ export function exportSceneToVectorPdf(
     pdf.rect(offsetX, offsetY, drawW, drawH, 'F');
   }
 
-  // Grid
+  // Grid (strictly square cells with shared X/Y step)
   if (scene.options.showGrid) {
     const [gr, gg, gb] = hexToRgb(scene.preset.gridColor);
     pdf.setDrawColor(gr, gg, gb);
     pdf.setLineWidth(0.18);
     pdf.setLineDashPattern([], 0);
-    const step = Math.max(0.5, Math.pow(10, Math.floor(Math.log10(spanX / 8))));
+    const step = computeSharedSquareGridStep(scene.bounds, drawW * (96 / 25.4), drawH * (96 / 25.4), 48);
     for (let x = Math.ceil(xMin / step) * step; x <= xMax; x += step) {
       pdf.line(px(x), offsetY, px(x), offsetY + drawH);
       vectorPrimitiveCount++;

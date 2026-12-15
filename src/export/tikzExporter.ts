@@ -6,6 +6,7 @@ import {
   formatAnnotationForTikz,
 } from '../mathematics/latexSafety';
 import type { ExportScene } from './exportScene';
+import { computeSharedSquareGridStep } from '../geometry/validation/gridMetrics';
 
 /** Exact CSS pixel (1/96 in) to TeX point (1/72.27 in) conversion factor */
 export const CSS_PX_TO_TEX_PT = 72.27 / 96;
@@ -140,8 +141,14 @@ export function exportSceneToTikz(
   body.push(`  \\clip (${f(xMin)},${f(yMin)}) rectangle (${f(xMax)},${f(yMax)});`);
 
   if (scene.options.showGrid) {
+    const step = computeSharedSquareGridStep(
+      scene.bounds,
+      scene.widthMm * (96 / 25.4),
+      scene.heightMm * (96 / 25.4),
+      48
+    );
     body.push(
-      `  \\draw[help lines, color=${hexToTikzRgb(scene.preset.gridColor)}, very thin] (${f(xMin)},${f(yMin)}) grid (${f(xMax)},${f(yMax)});`
+      `  \\draw[help lines, color=${hexToTikzRgb(scene.preset.gridColor)}, very thin, step=${f(step)}] (${f(xMin)},${f(yMin)}) grid (${f(xMax)},${f(yMax)});`
     );
   }
   if (scene.options.showAxes) {
