@@ -79,7 +79,7 @@ describe('Phase A5O–A5R: Numerical Commands, Dynamic Slider Rename, Schema v9 
     const base = createEmptyDocument('th');
     const v8Raw = JSON.stringify({ ...base, schemaVersion: 8 });
     const migrated = parseDocument(v8Raw);
-    expect(migrated.schemaVersion).toBe(9);
+    expect(migrated.schemaVersion).toBe(10);
 
     const v99Raw = JSON.stringify({ ...base, schemaVersion: 99 });
     expect(() => parseDocument(v99Raw)).toThrow();
@@ -99,7 +99,7 @@ describe('Phase A5O–A5R: Numerical Commands, Dynamic Slider Rename, Schema v9 
       const parsed = parseAndValidateProjectFile(raw);
       expect(parsed.ok).toBe(true);
       if (parsed.ok) {
-        expect(parsed.project.document.schemaVersion).toBe(9);
+        expect(parsed.project.document.schemaVersion).toBe(10);
         const evals = evaluateDocument(parsed.project.document);
         for (const id of parsed.project.document.constructionOrder) {
           expect(evals.get(id)?.status).toBe('defined');

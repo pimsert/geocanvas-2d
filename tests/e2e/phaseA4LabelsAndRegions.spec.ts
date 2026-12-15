@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { selectTool } from './helpers/selectTool';
 
 test.describe('Phase A4: Draggable LaTeX Labels, Inequalities & Vector Regions', () => {
   test('Workflow A4.1–A4.2: Draggable LaTeX labels preserve parent coords, support single-transaction Undo/Redo, and render KaTeX + Thai', async ({
@@ -87,7 +88,7 @@ test.describe('Phase A4: Draggable LaTeX Labels, Inequalities & Vector Regions',
     await expect(page.getByTestId('geometry-board')).toBeVisible();
 
     // Create chained annulus via Inequality toolbar strip
-    await page.getByTestId('tool-inequality_region').click();
+    await selectTool(page, 'inequality_region');
     await expect(page.getByTestId('tool-params-inequality')).toBeVisible();
     await page.getByTestId('param-ineq-input').fill('1 <= x^2 + y^2 <= 4');
     await page.getByTestId('param-ineq-create-btn').click();

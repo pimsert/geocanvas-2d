@@ -188,6 +188,20 @@ export function formatEvaluatedSummary(
     }
     return def.inputMode === 'equation' ? (def.equation ?? 'Conic') : 'General Conic';
   }
+  if (def.kind === 'conic_five_points' || def.kind === 'parabola_four_points') {
+    if (
+      ev &&
+      (ev.kind === 'conic_five_points' || ev.kind === 'parabola_four_points') &&
+      ev.analysis
+    ) {
+      const cls = ev.analysis.classification.replace(/_/g, ' ');
+      if (def.kind === 'parabola_four_points') {
+        return `${cls} (#${def.branchIndex + 1}/${ev.solutionCount ?? 1})`;
+      }
+      return cls;
+    }
+    return def.kind === 'conic_five_points' ? '5-pt conic' : '4-pt parabola';
+  }
   if (def.kind === 'conic_feature') {
     if (ev && ev.kind === 'conic_feature') {
       if (ev.shapeKind === 'point' && ev.x !== undefined && ev.y !== undefined) {

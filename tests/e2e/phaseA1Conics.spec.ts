@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { selectTool } from './helpers/selectTool';
 
 test.describe('Phase A1: General Conic Analysis, Rotated Conics & Dynamic Analytic Geometry', () => {
   test('creates and edits general conic via toolbar & inspector, validates invalid cubic, and supports Undo/Redo', async ({
@@ -11,7 +12,7 @@ test.describe('Phase A1: General Conic Analysis, Rotated Conics & Dynamic Analyt
     await page.goto('/');
 
     // 1. Open General Conic tool in toolbar and create default rotated ellipse 5x^2 + 6xy + 5y^2 = 8
-    await page.getByTestId('tool-general_conic').click();
+    await selectTool(page, 'general_conic');
     await expect(page.getByTestId('tool-params-general-conic')).toBeVisible();
     await page.getByTestId('param-conic-create-btn').click();
 

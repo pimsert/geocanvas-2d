@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { selectTool } from './helpers/selectTool';
 
 test.describe('Phase A3: General Implicit Curves, Marching Squares & Numerical Topology', () => {
   test('creates implicit curve via toolbar, changes quality, detects unresolved zero set, rejects inequality, and supports Undo/Redo', async ({
@@ -11,7 +12,7 @@ test.describe('Phase A3: General Implicit Curves, Marching Squares & Numerical T
     await page.goto('/');
 
     // 1. Open Implicit Curve tool in toolbar and create default Folium x^3 + y^3 = 3*x*y
-    await page.getByTestId('tool-implicit_curve').click();
+    await selectTool(page, 'implicit_curve');
     await expect(page.getByTestId('tool-params-implicit')).toBeVisible();
     await page.getByTestId('param-implicit-create-btn').click();
 

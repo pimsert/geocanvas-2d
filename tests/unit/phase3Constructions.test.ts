@@ -27,7 +27,7 @@ describe('Subphases 3A-A4, 3B, 3C, 3D: Schema v3 Migrations, Intersections, Tang
       schemaVersion: 2,
     };
     const migratedFromV2 = parseDocument(JSON.stringify(v2));
-    expect(migratedFromV2.schemaVersion).toBe(9);
+    expect(migratedFromV2.schemaVersion).toBe(10);
     expect(validateDocumentGraph(migratedFromV2).valid).toBe(true);
 
     const roundTrip = parseDocument(serializeDocument(migratedFromV2));
@@ -198,10 +198,10 @@ describe('Subphases 3A-A4, 3B, 3C, 3D: Schema v3 Migrations, Intersections, Tang
   });
 
   it('validates all 76 demonstration projects cleanly', () => {
-    expect(DEMO_PROJECTS).toHaveLength(76);
+    expect(DEMO_PROJECTS).toHaveLength(79);
     for (const demo of DEMO_PROJECTS) {
       const doc = demo.build();
-      expect(doc.schemaVersion).toBe(9);
+      expect(doc.schemaVersion).toBe(10);
       expect(validateDocumentGraph(doc).valid).toBe(true);
       const evals = evaluateDocument(doc);
       for (const id of doc.constructionOrder) {

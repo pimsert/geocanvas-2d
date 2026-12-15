@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { selectTool } from './helpers/selectTool';
 
 test.describe('ThaiGeo Studio — Phase 2 Core Geometry E2E Suite', () => {
   test('Workflows 1–3 & 10: line, segment, ray, vector, parent drag, and Escape cancellation without orphans', async ({
@@ -16,7 +17,7 @@ test.describe('ThaiGeo Studio — Phase 2 Core Geometry E2E Suite', () => {
     const box = (await board.boundingBox())!;
 
     // 1. Construct 2 points and a Line through them
-    await page.getByTestId('tool-line').click();
+    await selectTool(page, 'line');
     const ax = box.x + box.width * 0.35;
     const ay = box.y + box.height * 0.45;
     const bx = box.x + box.width * 0.6;
@@ -30,7 +31,7 @@ test.describe('ThaiGeo Studio — Phase 2 Core Geometry E2E Suite', () => {
     const initialLineEq = await page.getByTestId('inspector-coords').textContent();
 
     // 2. Drag Point A and verify Line equation updates dynamically
-    await page.getByTestId('tool-select').click();
+    await selectTool(page, 'select');
     await page.mouse.move(ax, ay);
     await page.mouse.down();
     await page.mouse.move(ax, ay + 90, { steps: 6 });
@@ -43,24 +44,24 @@ test.describe('ThaiGeo Studio — Phase 2 Core Geometry E2E Suite', () => {
     expect(updatedLineEq).not.toBe(initialLineEq);
 
     // 3. Construct Segment, Ray, Vector using real clicks
-    await page.getByTestId('tool-segment').click();
+    await selectTool(page, 'segment');
     await page.mouse.click(box.x + box.width * 0.25, box.y + box.height * 0.7);
     await page.mouse.click(box.x + box.width * 0.42, box.y + box.height * 0.7);
     await expect(page.getByTestId('explorer-count')).toHaveText('6');
 
-    await page.getByTestId('tool-ray').click();
+    await selectTool(page, 'ray');
     await page.mouse.click(box.x + box.width * 0.55, box.y + box.height * 0.7);
     await page.mouse.click(box.x + box.width * 0.68, box.y + box.height * 0.65);
     await expect(page.getByTestId('explorer-count')).toHaveText('9');
 
-    await page.getByTestId('tool-vector').click();
+    await selectTool(page, 'vector');
     await page.mouse.click(box.x + box.width * 0.72, box.y + box.height * 0.75);
     await page.mouse.click(box.x + box.width * 0.82, box.y + box.height * 0.62);
     await expect(page.getByTestId('explorer-count')).toHaveText('12');
 
     // 10. Start an unfinished line construction and press Escape -> zero orphans & zero new history
     const histBeforeCancel = await page.getByTestId('status-history').textContent();
-    await page.getByTestId('tool-line').click();
+    await selectTool(page, 'line');
     await page.mouse.click(box.x + box.width * 0.2, box.y + box.height * 0.2);
     await expect(page.getByTestId('btn-cancel-step')).toBeVisible();
     await page.keyboard.press('Escape');
@@ -84,7 +85,7 @@ test.describe('ThaiGeo Studio — Phase 2 Core Geometry E2E Suite', () => {
     const box = (await board.boundingBox())!;
 
     // 4. Construct circle (center + point) then place constrained point on circle
-    await page.getByTestId('tool-circle_center_point').click();
+    await selectTool(page, 'circle_center_point');
     const cx = box.x + box.width * 0.5;
     const cy = box.y + box.height * 0.5;
     const rx = box.x + box.width * 0.64;
@@ -95,13 +96,13 @@ test.describe('ThaiGeo Studio — Phase 2 Core Geometry E2E Suite', () => {
 
     // Place constrained point on top of the circle (same radius above center)
     const radiusPx = rx - cx;
-    await page.getByTestId('tool-point_on_object').click();
+    await selectTool(page, 'point_on_object');
     await page.mouse.click(cx, cy - radiusPx);
     await expect(page.getByTestId('explorer-count')).toHaveText('4');
     const pOnCoordsBefore = await page.getByTestId('inspector-coords').textContent();
 
     // Drag the constrained point along the circle
-    await page.getByTestId('tool-select').click();
+    await selectTool(page, 'select');
     await page.mouse.move(cx, cy - radiusPx);
     await page.mouse.down();
     await page.mouse.move(cx - radiusPx * 0.7, cy - radiusPx * 0.7, { steps: 6 });
@@ -126,7 +127,7 @@ test.describe('ThaiGeo Studio — Phase 2 Core Geometry E2E Suite', () => {
 
     // Construct a fresh 3-point circle with real clicks
     await page.getByTestId('btn-new-canvas').click();
-    await page.getByTestId('tool-circle_three_points').click();
+    await selectTool(page, 'circle_three_points');
     await page.mouse.click(box.x + box.width * 0.35, box.y + box.height * 0.55);
     await page.mouse.click(box.x + box.width * 0.62, box.y + box.height * 0.55);
     await page.mouse.click(box.x + box.width * 0.48, box.y + box.height * 0.3);
@@ -147,7 +148,7 @@ test.describe('ThaiGeo Studio — Phase 2 Core Geometry E2E Suite', () => {
     const box = (await board.boundingBox())!;
 
     // 8a. Create Triangle (3 points + triangle = 4 objects, 1 atomic transaction)
-    await page.getByTestId('tool-triangle').click();
+    await selectTool(page, 'triangle');
     await page.mouse.click(box.x + box.width * 0.2, box.y + box.height * 0.6);
     await page.mouse.click(box.x + box.width * 0.35, box.y + box.height * 0.6);
     await page.mouse.click(box.x + box.width * 0.28, box.y + box.height * 0.4);
@@ -161,7 +162,7 @@ test.describe('ThaiGeo Studio — Phase 2 Core Geometry E2E Suite', () => {
     await expect(page.getByTestId('explorer-count')).toHaveText('4');
 
     // 8b. Create Arbitrary Polygon (4 vertices) completed via Finish button
-    await page.getByTestId('tool-polygon').click();
+    await selectTool(page, 'polygon');
     await page.mouse.click(box.x + box.width * 0.45, box.y + box.height * 0.6);
     await page.mouse.click(box.x + box.width * 0.58, box.y + box.height * 0.6);
     await page.mouse.click(box.x + box.width * 0.58, box.y + box.height * 0.42);
@@ -170,7 +171,7 @@ test.describe('ThaiGeo Studio — Phase 2 Core Geometry E2E Suite', () => {
     await expect(page.getByTestId('explorer-count')).toHaveText('9');
 
     // 9. Create Regular Pentagon (5 sides: 2 auto pts + regular_polygon + 3 polygon_vertex = +6 -> 15 objects)
-    await page.getByTestId('tool-regular_polygon').click();
+    await selectTool(page, 'regular_polygon');
     await page.getByTestId('param-sides-input').fill('5');
     await page.mouse.click(box.x + box.width * 0.7, box.y + box.height * 0.6);
     await page.mouse.click(box.x + box.width * 0.8, box.y + box.height * 0.6);

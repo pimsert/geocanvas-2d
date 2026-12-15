@@ -341,11 +341,11 @@ export function parseAndValidateProjectFile(rawJson: string): ProjectImportResul
       };
     }
     const rawSchemaVer = typeof rawDoc.schemaVersion === 'number' ? rawDoc.schemaVersion : 0;
-    if (rawSchemaVer > 9) {
+    if (rawSchemaVer > 10) {
       return {
         ok: false,
         code: 'future_version',
-        message: `GeometryDocument schemaVersion ${rawSchemaVer} is newer than supported v9.`,
+        message: `GeometryDocument schemaVersion ${rawSchemaVer} is newer than supported v10.`,
       };
     }
 
@@ -415,11 +415,11 @@ export function parseAndValidateProjectFile(rawJson: string): ProjectImportResul
 
   // Case 2: Historical raw GeometryDocument fixture (v1–v8)
   if ('schemaVersion' in rec && typeof rec.schemaVersion === 'number') {
-    if (rec.schemaVersion > 9) {
+    if (rec.schemaVersion > 10) {
       return {
         ok: false,
         code: 'future_version',
-        message: `GeometryDocument schemaVersion ${rec.schemaVersion} is newer than supported v9.`,
+        message: `GeometryDocument schemaVersion ${rec.schemaVersion} is newer than supported v10.`,
       };
     }
     let migratedDoc: GeometryDocument;

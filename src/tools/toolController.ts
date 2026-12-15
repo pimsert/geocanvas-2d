@@ -23,6 +23,10 @@ import {
   generateNextPointName,
   generateObjectId,
   isCircleKind,
+  isEffectiveCircle,
+  isEffectiveLinear,
+  isEffectivePoint,
+  isEffectivePolygon,
   isLinearKind,
   isPointKind,
   isPolygonKind,
@@ -114,8 +118,13 @@ export class ToolController {
     const staged = this.stagedPoints.find((p) => p.id === id);
     if (staged) return [staged.x, staged.y];
     const ev = evals.get(id);
-    if (ev && ev.status === 'defined' && isPointKind(ev.kind) && 'x' in ev && ev.x !== undefined && ev.y !== undefined) {
-      return [ev.x, ev.y];
+    if (ev && ev.status === 'defined') {
+      if (isPointKind(ev.kind) && 'x' in ev && ev.x !== undefined && ev.y !== undefined) {
+        return [ev.x, ev.y];
+      }
+      if (ev.kind === 'transformed_object' && ev.shapeKind === 'point' && ev.x !== undefined && ev.y !== undefined) {
+        return [ev.x, ev.y];
+      }
     }
     return null;
   }
@@ -137,7 +146,7 @@ export class ToolController {
   private resolveOrStagePoint(ctx: ToolClickContext): { id: ObjectId; coords: Vec2 } {
     if (ctx.hitObjectId) {
       const hitDef = ctx.doc.objects[ctx.hitObjectId];
-      if (hitDef && isPointKind(hitDef.kind)) {
+      if (hitDef && isEffectivePoint(ctx.doc, hitDef)) {
         const evals = evaluateDocument(ctx.doc);
         const coords = this.getPointCoords(hitDef.id, evals);
         if (coords) return { id: hitDef.id, coords };
@@ -222,7 +231,9 @@ export class ToolController {
       const targetDef = ctx.hitObjectId ? doc.objects[ctx.hitObjectId] : undefined;
       if (
         !targetDef ||
-        (!isLinearKind(targetDef.kind) && !isCircleKind(targetDef.kind) && !isPolygonKind(targetDef.kind))
+        (!isEffectiveLinear(doc, targetDef) &&
+          !isEffectiveCircle(doc, targetDef) &&
+          !isEffectivePolygon(doc, targetDef))
       ) {
         return {
           preview: null,
@@ -281,10 +292,10 @@ export class ToolController {
       };
     }
 
-    // --- Phase 3: Intersect ---
+    // --- Phase 3 / A5.1C: Intersect (supports transformed lines & circles) ---
     if (this.tool === 'intersect') {
       const hitDef = ctx.hitObjectId ? doc.objects[ctx.hitObjectId] : undefined;
-      if (!hitDef || (!isLinearKind(hitDef.kind) && !isCircleKind(hitDef.kind))) {
+      if (!hitDef || (!isEffectiveLinear(doc, hitDef) && !isEffectiveCircle(doc, hitDef))) {
         return {
           preview: null,
           hint: this.stepHint(doc, locale),
@@ -317,7 +328,7 @@ export class ToolController {
         };
       }
       const firstDef = doc.objects[firstId]!;
-      const bothLinear = isLinearKind(firstDef.kind) && isLinearKind(hitDef.kind);
+      const bothLinear = isEffectiveLinear(doc, firstDef) && isEffectiveLinear(doc, hitDef);
       const created: GeoObjectDefinition[] = [];
       const takenNames: string[] = [];
 
@@ -455,12 +466,12 @@ export class ToolController {
     if (this.tool === 'perpendicular' || this.tool === 'parallel' || this.tool === 'projection') {
       const hitDef = ctx.hitObjectId ? doc.objects[ctx.hitObjectId] : undefined;
 
-      if (hitDef && isLinearKind(hitDef.kind) && this.pickedRefIds.length === 0) {
+      if (hitDef && isEffectiveLinear(doc, hitDef) && this.pickedRefIds.length === 0) {
         this.pickedRefIds.push(hitDef.id);
       } else if (this.pickedPointIds.length === 0) {
         const pick = this.resolveOrStagePoint(ctx);
         this.pickedPointIds.push(pick.id);
-      } else if (hitDef && isLinearKind(hitDef.kind)) {
+      } else if (hitDef && isEffectiveLinear(doc, hitDef)) {
         this.pickedRefIds = [hitDef.id];
       } else {
         return {
@@ -538,12 +549,12 @@ export class ToolController {
     // --- Phase 3: Circle Tangents (Point + Circle in EITHER order -> creates 2 tangent points + 2 tangent lines atomically) ---
     if (this.tool === 'tangent') {
       const hitDef = ctx.hitObjectId ? doc.objects[ctx.hitObjectId] : undefined;
-      if (hitDef && isCircleKind(hitDef.kind) && this.pickedRefIds.length === 0) {
+      if (hitDef && isEffectiveCircle(doc, hitDef) && this.pickedRefIds.length === 0) {
         this.pickedRefIds.push(hitDef.id);
       } else if (this.pickedPointIds.length === 0) {
         const pick = this.resolveOrStagePoint(ctx);
         this.pickedPointIds.push(pick.id);
-      } else if (hitDef && isCircleKind(hitDef.kind)) {
+      } else if (hitDef && isEffectiveCircle(doc, hitDef)) {
         this.pickedRefIds = [hitDef.id];
       } else {
         return {
@@ -1015,10 +1026,10 @@ export class ToolController {
       };
     }
 
-    // --- Phase 4: Area measurement ---
+    // --- Phase 4 / A5.1C: Area measurement ---
     if (this.tool === 'area') {
       const hitObj = ctx.hitObjectId ? doc.objects[ctx.hitObjectId] : undefined;
-      if (!hitObj || (!isPolygonKind(hitObj.kind) && !isCircleKind(hitObj.kind))) {
+      if (!hitObj || (!isEffectivePolygon(doc, hitObj) && !isEffectiveCircle(doc, hitObj))) {
         return {
           preview: null,
           hint: null,
@@ -1031,7 +1042,7 @@ export class ToolController {
       }
       const existingNames = this.allExistingNames(doc);
       const name = generateNextNamedSeries('area', existingNames);
-      const metric = isCircleKind(hitObj.kind) ? 'circle_area' : 'polygon_area';
+      const metric = isEffectiveCircle(doc, hitObj) ? 'circle_area' : 'polygon_area';
       const meas: GeoObjectDefinition = {
         id: generateObjectId('meas'),
         name,
@@ -1054,10 +1065,10 @@ export class ToolController {
       };
     }
 
-    // --- Phase 4: Slope measurement ---
+    // --- Phase 4 / A5.1C: Slope measurement ---
     if (this.tool === 'slope') {
       const hitObj = ctx.hitObjectId ? doc.objects[ctx.hitObjectId] : undefined;
-      if (!hitObj || !isLinearKind(hitObj.kind)) {
+      if (!hitObj || !isEffectiveLinear(doc, hitObj)) {
         return {
           preview: null,
           hint: null,
@@ -1118,7 +1129,7 @@ export class ToolController {
           hasInProgressStep: false,
         };
       }
-      if (!hitObj || (!isPointKind(hitObj.kind) && !isLinearKind(hitObj.kind))) {
+      if (!hitObj || (!isEffectivePoint(doc, hitObj) && !isEffectiveLinear(doc, hitObj))) {
         return {
           preview: null,
           hint: null,
@@ -1153,13 +1164,13 @@ export class ToolController {
       const name = generateNextNamedSeries('d', this.allExistingNames(doc));
       let metric: 'distance_points' | 'distance_point_line';
       let targetIds: [ObjectId, ObjectId];
-      if (isPointKind(o1.kind) && isPointKind(o2.kind)) {
+      if (isEffectivePoint(doc, o1) && isEffectivePoint(doc, o2)) {
         metric = 'distance_points';
         targetIds = [id1, id2];
-      } else if (isPointKind(o1.kind) && isLinearKind(o2.kind)) {
+      } else if (isEffectivePoint(doc, o1) && isEffectiveLinear(doc, o2)) {
         metric = 'distance_point_line';
         targetIds = [id1, id2];
-      } else if (isLinearKind(o1.kind) && isPointKind(o2.kind)) {
+      } else if (isEffectiveLinear(doc, o1) && isEffectivePoint(doc, o2)) {
         metric = 'distance_point_line';
         targetIds = [id2, id1];
       } else {
@@ -1359,7 +1370,7 @@ export class ToolController {
       }
 
       if (this.tool === 'reflect_line') {
-        if (!isLinearKind(hitObj.kind)) {
+        if (!isEffectiveLinear(doc, hitObj)) {
           return {
             preview: null,
             hint: null,
@@ -1393,7 +1404,7 @@ export class ToolController {
         };
       }
 
-      if (!isPointKind(hitObj.kind)) {
+      if (!isEffectivePoint(doc, hitObj)) {
         return {
           preview: null,
           hint: null,
@@ -1508,7 +1519,7 @@ export class ToolController {
     // --- Phase 4: Parabola (focus point + directrix line) ---
     if (this.tool === 'parabola') {
       const hitObj = ctx.hitObjectId ? doc.objects[ctx.hitObjectId] : undefined;
-      if (!hitObj || (!isPointKind(hitObj.kind) && !isLinearKind(hitObj.kind))) {
+      if (!hitObj || (!isEffectivePoint(doc, hitObj) && !isEffectiveLinear(doc, hitObj))) {
         return {
           preview: null,
           hint: null,
@@ -1621,6 +1632,84 @@ export class ToolController {
         commitItems: items,
         commitDescription: `Create ${this.tool} ${name}`,
         selectId: conic.id,
+        preview: null,
+        hint: null,
+        canFinishPolygon: false,
+        hasInProgressStep: false,
+      };
+    }
+
+    // --- Phase A5.1A & A5.1B: Conic Through 5 Points & Rotated Parabola Through 4 Points ---
+    if (this.tool === 'conic_five_points' || this.tool === 'parabola_four_points') {
+      const needed = this.tool === 'conic_five_points' ? 5 : 4;
+      const pick = this.resolveOrStagePoint(ctx);
+      if (this.pickedPointIds.includes(pick.id)) {
+        return {
+          preview: this.buildPreview(ctx.world, ctx),
+          hint: this.stepHint(doc, locale),
+          canFinishPolygon: false,
+          hasInProgressStep: true,
+          invalidMessage: isTh
+            ? `กรุณาเลือกจุด ${needed} จุดที่แตกต่างกัน`
+            : `Select ${needed} distinct points`,
+        };
+      }
+      this.pickedPointIds.push(pick.id);
+      if (this.pickedPointIds.length < needed) {
+        return {
+          preview: this.buildPreview(ctx.world, ctx),
+          hint: this.stepHint(doc, locale),
+          canFinishPolygon: false,
+          hasInProgressStep: true,
+        };
+      }
+      const existingNames = this.allExistingNames(doc);
+      if (this.tool === 'conic_five_points') {
+        const ids = this.pickedPointIds as [ObjectId, ObjectId, ObjectId, ObjectId, ObjectId];
+        const name = generateNextNamedSeries('con', existingNames);
+        const obj: GeoObjectDefinition = {
+          id: generateObjectId('c5p'),
+          name,
+          kind: 'conic_five_points',
+          parents: [...ids],
+          points: ids,
+          visible: true,
+          auxiliary: false,
+          locked: false,
+          style: { ...DEFAULT_CONIC_STYLE },
+        };
+        const items: GeoObjectDefinition[] = [...this.stagedPoints, obj];
+        this.cancel();
+        return {
+          commitItems: items,
+          commitDescription: `Create 5-point conic ${name}`,
+          selectId: obj.id,
+          preview: null,
+          hint: null,
+          canFinishPolygon: false,
+          hasInProgressStep: false,
+        };
+      }
+      const ids = this.pickedPointIds as [ObjectId, ObjectId, ObjectId, ObjectId];
+      const name = generateNextNamedSeries('parab', existingNames);
+      const obj: GeoObjectDefinition = {
+        id: generateObjectId('p4p'),
+        name,
+        kind: 'parabola_four_points',
+        parents: [...ids],
+        points: ids,
+        branchIndex: 0,
+        visible: true,
+        auxiliary: false,
+        locked: false,
+        style: { ...DEFAULT_CONIC_STYLE, strokeColor: '#ea580c' },
+      };
+      const items: GeoObjectDefinition[] = [...this.stagedPoints, obj];
+      this.cancel();
+      return {
+        commitItems: items,
+        commitDescription: `Create 4-point parabola ${name}`,
+        selectId: obj.id,
         preview: null,
         hint: null,
         canFinishPolygon: false,
@@ -2123,6 +2212,14 @@ export class ToolController {
       case 'incircle':
       case 'circumcircle':
         return isTh ? `เลือกแล้ว ${n}/3 จุด (หรือคลิกสามเหลี่ยมโดยตรง)` : `Selected ${n}/3 points (or click a triangle)`;
+      case 'conic_five_points':
+        return isTh
+          ? `เลือกแล้ว ${n}/5 จุดสำหรับภาคตัดกรวยผ่าน 5 จุด`
+          : `Selected ${n}/5 points for 5-point conic`;
+      case 'parabola_four_points':
+        return isTh
+          ? `เลือกแล้ว ${n}/4 จุดสำหรับพาราโบลาผ่าน 4 จุด`
+          : `Selected ${n}/4 points for 4-point parabola`;
       default:
         return '';
     }
