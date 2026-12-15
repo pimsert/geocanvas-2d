@@ -49,6 +49,8 @@ Derived directly from `src/mathematics/commandRegistry.ts`. ThaiGeo Studio suppo
 | | `Ellipse` | `Ellipse(F1, F2, semiMajorExpr)` | `el = Ellipse(F1, F2, 4)` |
 | | `Hyperbola` | `Hyperbola(F1, F2, semiMajorExpr)` | `hy = Hyperbola(F1, F2, 2)` |
 | | `Conic` | `Conic(A, B, C, D, E, F)` or `Conic("equation")` | `E1 = Conic("5*x^2 + 6*x*y + 5*y^2 = 8")` |
+| | `ConicThrough5` | `ConicThrough5(A, B, C, D, E)` (dynamic general conic through 5 distinct points) | `con5 = ConicThrough5(A, B, C, D, E)` |
+| | `ParabolaThrough4` | `ParabolaThrough4(A, B, C, D[, branchIndex])` (dynamic rotated parabola through 4 points; `branchIndex` `0` or `1`) | `par = ParabolaThrough4(A, B, C, D, 0)` |
 | | `ConicFeature` | `ConicFeature(conic, role)` (`center`, `vertex_0`, `vertex_1`, `focus_0`, `focus_1`, `major_axis`, `minor_axis`, `directrix_0`, `directrix_1`, `asymptote_0`, `asymptote_1`) | `F1 = ConicFeature(E1, "focus_0")` |
 | **Polar** | `Polar` | `Polar(expr)` or `Polar(expr, thetaMin, thetaMax)` | `rose = Polar("3*cos(5*theta)", 0, pi)` |
 | | `PolarSquared` | `PolarSquared(expr)` or `PolarSquared(expr, thetaMin, thetaMax)` | `lem = PolarSquared("9*cos(2*theta)")` |
