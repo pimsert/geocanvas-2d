@@ -309,11 +309,23 @@ export function exportSceneToTikz(
     }
   }
 
-  // Points & Point Labels (preserves custom LaTeX captions and manual dragged offsets)
+  // Label Leader Lines (Presentation-only, never part of mathematical geometry)
+  if (scene.leaders && scene.leaders.length > 0) {
+    for (const ldr of scene.leaders) {
+      const col = hexToTikzRgb(ldr.color);
+      const styleOpt =
+        ldr.style === 'dotted' ? ', dotted' : ldr.style === 'dashed' ? ', dashed' : '';
+      body.push(
+        `  \\draw[color=${col}, line width=${(ldr.width * 0.45).toFixed(2)}pt, opacity=${ldr.opacity.toFixed(2)}${styleOpt}, line cap=round] (${f(ldr.p1[0])},${f(ldr.p1[1])}) -- (${f(ldr.p2[0])},${f(ldr.p2[1])});`
+      );
+    }
+  }
+
+  // Points & Point Labels (preserves custom LaTeX captions, inherited colors and manual dragged offsets)
   for (const pt of scene.points) {
     const tid = pointNodeIds.get(pt.id)!;
     const col = hexToTikzRgb(pt.fillColor);
-    body.push(`  \\fill[color=${col}] (${tid}) circle (${(pt.radiusPt * 0.42).toFixed(2)}pt);`);
+    body.push(`  \\fill[color=${col}] (${tid}) circle (${(pt.radiusPt * 0.45).toFixed(2)}pt);`);
     if (pt.labelVisible) {
       const rawText = pt.labelText ?? pt.name;
       const contentType = pt.labelContentType ?? 'plain';
@@ -327,7 +339,7 @@ export function exportSceneToTikz(
       const oyPt = (pt.labelOffsetY * CSS_PX_TO_TEX_PT).toFixed(2);
       const labelColOpt = pt.labelColor ? `, color=${hexToTikzRgb(pt.labelColor)}` : '';
       body.push(
-        `  \\node[anchor=west, shift={(${oxPt}pt,${oyPt}pt)}${labelColOpt}] at (${tid}) {${formattedLabel}};`
+        `  \\node[anchor=west, inner sep=1.5pt, font=\\small, shift={(${oxPt}pt,${oyPt}pt)}${labelColOpt}] at (${tid}) {${formattedLabel}};`
       );
     }
   }
@@ -336,7 +348,9 @@ export function exportSceneToTikz(
   for (const txt of scene.texts) {
     const col = hexToTikzRgb(txt.color);
     const formatted = formatAnnotationForTikz(txt.text, txt.contentType);
-    body.push(`  \\node[color=${col}, anchor=west] at (${f(txt.x)},${f(txt.y)}) {${formatted}};`);
+    body.push(
+      `  \\node[color=${col}, anchor=west, inner sep=1.5pt, font=\\small] at (${f(txt.x)},${f(txt.y)}) {${formatted}};`
+    );
   }
 
   if (opts.mode === 'fragment') {
@@ -382,11 +396,34 @@ export function exportSceneToTikz(
   ];
 
   if (hasThai) {
-    preamble.push(`% Thai typography via XeLaTeX (requires user-installed font: ${fontName})`);
+    // Chained Thai font fallback cascade so Thai text before/around math NEVER vanishes
+    // when the preferred font is absent on Windows/macOS/Linux XeLaTeX installations.
+    const thaiFallbacks = Array.from(
+      new Set([
+        fontName,
+        'TH Sarabun New',
+        'Sarabun',
+        'Noto Sans Thai',
+        'Leelawadee UI',
+        'Tahoma',
+        'Angsana New',
+        'Loma',
+        'Garuda',
+        'Norasi',
+      ])
+    ).filter((f) => f !== 'Latin Modern Roman' && f !== 'Euclid');
+
+    const buildFallbackChain = (fonts: string[]): string => {
+      if (fonts.length === 0) return '';
+      const [head, ...rest] = fonts;
+      return `\\IfFontExistsTF{${head}}{\\setmainfont[Scale=MatchLowercase]{${head}}}{${buildFallbackChain(rest)}}`;
+    };
+
+    preamble.push(`% Thai typography via XeLaTeX with automatic cross-platform font fallback (preferred: ${fontName})`);
     preamble.push(`\\usepackage{fontspec}`);
     preamble.push(`\\XeTeXlinebreaklocale "th"`);
     preamble.push(`\\XeTeXlinebreakskip = 0pt plus 1pt`);
-    preamble.push(`\\IfFontExistsTF{${fontName}}{\\setmainfont{${fontName}}}{}`);
+    preamble.push(buildFallbackChain(thaiFallbacks));
   }
 
   return [
