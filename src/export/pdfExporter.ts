@@ -1,8 +1,10 @@
 import { jsPDF } from 'jspdf';
 import { containsThaiCharacters } from '../mathematics/latexSafety';
 import type { ExportScene, SceneText } from './exportScene';
+import type { CompiledExportLabel } from './mathSvgRenderer';
+import { makeMathLabelCacheKey, prepareSceneMathLabels } from './mathSvgLoader';
 import { computeSharedSquareGridStep } from '../geometry/validation/gridMetrics';
-import { formatReadableMathText } from './svgExporter';
+import { formatReadableMathText, renderCompiledLabelToSvgMarkup } from './svgExporter';
 
 export type PdfPageMode = 'figure' | 'a4_portrait' | 'a4_landscape';
 export type PdfTypographyMode = 'vector_ascii' | 'hybrid_labels';
@@ -99,16 +101,85 @@ function applyDash(pdf: jsPDF, dash: 0 | 1 | 2 | 3): void {
   else pdf.setLineDashPattern([], 0);
 }
 
+export interface RasterizedPatch {
+  dataUrl: string;
+  widthMm: number;
+  heightMm: number;
+  baselineRatio: number;
+}
+
 /**
- * Rasterize a single Thai/Unicode/Math label onto a tight transparent PNG patch using the
- * browser's native text shaper (HarfBuzz/DirectWrite/CoreText) for Hybrid Publication PDF.
- * Geometry paths remain 100% vector; only the individual label patch is rasterized.
+ * Rasterize a MathJax-compiled label (SVG vector glyph paths + shaped Thai <text>)
+ * onto a crisp transparent high-DPI PNG patch (300 or 600 DPI) for Hybrid Publication PDF.
+ * Retires the old handwritten single-fraction Canvas approximation (Phase A6.2G).
  */
-function rasterizeLabelPatch(
+async function rasterizeCompiledLabelPatchAsync(
+  compiled: CompiledExportLabel,
+  color: string,
+  fontSizePx: number,
+  fontFamily: string,
+  dpi = 300
+): Promise<RasterizedPatch | null> {
+  if (typeof document === 'undefined' || typeof Image === 'undefined') return null;
+  try {
+    const padPx = Math.ceil(fontSizePx * 0.28);
+    const cssW = Math.ceil(compiled.totalWidthPx + padPx * 2);
+    const cssH = Math.ceil(compiled.totalHeightPx + padPx * 2);
+    const baselineY = padPx + compiled.ascentPx;
+    const inner = renderCompiledLabelToSvgMarkup({
+      compiled,
+      x: padPx,
+      baselineY,
+      color,
+      fontSize: fontSizePx,
+      fontFamily,
+    });
+    const svgDoc = `<?xml version="1.0" encoding="UTF-8"?><svg xmlns="http://www.w3.org/2000/svg" width="${cssW}" height="${cssH}" viewBox="0 0 ${cssW} ${cssH}">${inner}</svg>`;
+    const blob = new Blob([svgDoc], { type: 'image/svg+xml;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    try {
+      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const el = new Image();
+        el.onload = () => resolve(el);
+        el.onerror = () => reject(new Error('Failed to load MathJax SVG label patch'));
+        el.src = url;
+      });
+      const scale = dpi / 96;
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(8, Math.ceil(cssW * scale));
+      canvas.height = Math.max(8, Math.ceil(cssH * scale));
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return null;
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      const dataUrl = canvas.toDataURL('image/png');
+      if (!dataUrl.startsWith('data:image/png')) return null;
+      const pxPerMm = dpi / 25.4;
+      return {
+        dataUrl,
+        widthMm: canvas.width / pxPerMm,
+        heightMm: canvas.height / pxPerMm,
+        baselineRatio: baselineY / cssH,
+      };
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Fallback synchronous Canvas text patch for plain Thai/Unicode labels (non-LaTeX)
+ * when called from synchronous `exportSceneToVectorPdf`.
+ */
+function rasterizePlainThaiPatch(
   txt: SceneText,
   fontScale: number,
   dpi = 300
-): { dataUrl: string; widthMm: number; heightMm: number } | null {
+): RasterizedPatch | null {
   if (typeof document === 'undefined') return null;
   try {
     const canvas = document.createElement('canvas');
@@ -120,62 +191,12 @@ function rasterizeLabelPatch(
     const fontSizePx = Math.round((fontSizePt / 72) * dpi);
     const fontFamily =
       '"Sarabun", "TH Sarabun New", "Noto Sans Thai", "Segoe UI", "DejaVu Sans", sans-serif';
-    const mathFontFamily = '"Cambria Math", "Times New Roman", Georgia, serif';
-
-    // Render pure LaTeX fractions (e.g. \frac{A}{B}) as genuine stacked visual fractions
-    const fracMatch =
-      txt.contentType === 'latex'
-        ? /^\s*\$?\s*\\d?frac\{([^{}]+)\}\{([^{}]+)\}\s*\$?\s*$/.exec(txt.text)
-        : null;
-
-    if (fracMatch) {
-      const numText = formatReadableMathText(fracMatch[1]!, 'latex');
-      const denText = formatReadableMathText(fracMatch[2]!, 'latex');
-      const subFontPx = Math.max(10, Math.round(fontSizePx * 0.82));
-      ctx.font = `italic ${subFontPx}px ${mathFontFamily}`;
-      const numW = ctx.measureText(numText).width;
-      const denW = ctx.measureText(denText).width;
-      const barW = Math.ceil(Math.max(numW, denW) + subFontPx * 0.4);
-      const padPx = Math.ceil(fontSizePx * 0.25);
-      const widthPx = Math.max(12, barW + padPx * 2);
-      const heightPx = Math.max(18, Math.ceil(subFontPx * 2.55) + padPx * 2);
-
-      canvas.width = widthPx;
-      canvas.height = heightPx;
-      const ctx2 = canvas.getContext('2d');
-      if (!ctx2) return null;
-      ctx2.clearRect(0, 0, widthPx, heightPx);
-      ctx2.fillStyle = txt.color || '#0f172a';
-      ctx2.strokeStyle = txt.color || '#0f172a';
-      ctx2.font = `italic ${subFontPx}px ${mathFontFamily}`;
-      ctx2.textAlign = 'center';
-      ctx2.textBaseline = 'alphabetic';
-      const midX = widthPx / 2;
-      const barY = Math.round(heightPx * 0.52);
-      ctx2.fillText(numText, midX, barY - Math.round(subFontPx * 0.22));
-      ctx2.lineWidth = Math.max(1.5, subFontPx * 0.065);
-      ctx2.beginPath();
-      ctx2.moveTo(padPx, barY);
-      ctx2.lineTo(widthPx - padPx, barY);
-      ctx2.stroke();
-      ctx2.fillText(denText, midX, barY + Math.round(subFontPx * 0.96));
-
-      const dataUrl = canvas.toDataURL('image/png');
-      if (!dataUrl.startsWith('data:image/png')) return null;
-      return {
-        dataUrl,
-        widthMm: widthPx / pxPerMm,
-        heightMm: heightPx / pxPerMm,
-      };
-    }
-
     const displayText = formatReadableMathText(txt.text, txt.contentType);
     ctx.font = `${fontSizePx}px ${fontFamily}`;
 
     const metrics = ctx.measureText(displayText);
     const padPx = Math.ceil(fontSizePx * 0.35);
     const widthPx = Math.max(8, Math.ceil(metrics.width) + padPx * 2);
-    // Extra vertical headroom for Thai above-line vowels & tone marks (Sara I, Mai Ek, etc.)
     const heightPx = Math.max(12, Math.ceil(fontSizePx * 1.9) + padPx);
 
     canvas.width = widthPx;
@@ -196,10 +217,76 @@ function rasterizeLabelPatch(
       dataUrl,
       widthMm: widthPx / pxPerMm,
       heightMm: heightPx / pxPerMm,
+      baselineRatio: 0.68,
     };
   } catch {
     return null;
   }
+}
+
+/**
+ * Asynchronous publication PDF export (Phase A6.2G):
+ * Lazy-loads MathJax SVG glyph paths and pre-rasterizes all Hybrid Publication PDF
+ * math & Thai labels at 300/600 DPI while keeping all geometry 100% native vector.
+ */
+export async function exportSceneToVectorPdfAsync(
+  scene: ExportScene,
+  opts: PdfExportOptions = { pageMode: 'figure', marginMm: 10, typographyMode: 'hybrid_labels' }
+): Promise<PdfExportResult> {
+  const typographyMode: PdfTypographyMode = opts.typographyMode ?? 'hybrid_labels';
+  const hybridDpi = opts.hybridLabelDpi ?? 300;
+  const preRenderedPatches = new Map<string, RasterizedPatch>();
+
+  if (typographyMode === 'hybrid_labels') {
+    await prepareSceneMathLabels(scene);
+    if (typeof document !== 'undefined' && 'fonts' in document) {
+      try {
+        await document.fonts.ready;
+      } catch {
+        // Proceed if font API unavailable
+      }
+    }
+    const fontFamily =
+      '"Sarabun", "TH Sarabun New", "Noto Sans Thai", "Segoe UI", "DejaVu Sans", sans-serif';
+
+    for (const pt of scene.points) {
+      if (!pt.labelVisible) continue;
+      const raw = pt.labelText ?? pt.name;
+      const contentType = pt.labelContentType ?? 'plain';
+      if (contentType === 'plain') continue;
+      const fontSize = pt.labelFontSize ?? 13 * scene.preset.fontSizeScale;
+      const key = makeMathLabelCacheKey(raw, contentType, fontSize);
+      const compiled = scene.compiledLabels?.[key];
+      if (compiled) {
+        const patch = await rasterizeCompiledLabelPatchAsync(
+          compiled,
+          pt.labelColor ?? scene.preset.labelColor,
+          fontSize,
+          fontFamily,
+          hybridDpi
+        );
+        if (patch) preRenderedPatches.set(`pt:${pt.id}`, patch);
+      }
+    }
+
+    for (const txt of scene.texts) {
+      if (txt.contentType === 'plain') continue;
+      const key = makeMathLabelCacheKey(txt.text, txt.contentType, txt.fontSize);
+      const compiled = scene.compiledLabels?.[key];
+      if (compiled) {
+        const patch = await rasterizeCompiledLabelPatchAsync(
+          compiled,
+          txt.color,
+          txt.fontSize,
+          fontFamily,
+          hybridDpi
+        );
+        if (patch) preRenderedPatches.set(`txt:${txt.id}`, patch);
+      }
+    }
+  }
+
+  return exportSceneToVectorPdfInternal(scene, opts, preRenderedPatches);
 }
 
 /**
@@ -212,6 +299,14 @@ function rasterizeLabelPatch(
 export function exportSceneToVectorPdf(
   scene: ExportScene,
   opts: PdfExportOptions = { pageMode: 'figure', marginMm: 10, typographyMode: 'vector_ascii' }
+): PdfExportResult {
+  return exportSceneToVectorPdfInternal(scene, opts, new Map());
+}
+
+function exportSceneToVectorPdfInternal(
+  scene: ExportScene,
+  opts: PdfExportOptions,
+  preRenderedPatches: Map<string, RasterizedPatch>
 ): PdfExportResult {
   const typographyMode: PdfTypographyMode = opts.typographyMode ?? 'vector_ascii';
   const hybridDpi = opts.hybridLabelDpi ?? 300;
@@ -432,6 +527,18 @@ export function exportSceneToVectorPdf(
     }
   }
 
+  // Label Leader Lines (Presentation-only vector lines)
+  if (scene.leaders && scene.leaders.length > 0) {
+    for (const ldr of scene.leaders) {
+      const [lr, lg, lb] = hexToRgb(ldr.color);
+      pdf.setDrawColor(lr, lg, lb);
+      pdf.setLineWidth(Math.max(0.15, ldr.width * 0.24));
+      applyDash(pdf, ldr.style === 'dotted' ? 1 : ldr.style === 'dashed' ? 2 : 0);
+      pdf.line(px(ldr.p1[0]), py(ldr.p1[1]), px(ldr.p2[0]), py(ldr.p2[1]));
+      vectorPrimitiveCount++;
+    }
+  }
+
   // Points & Labels
   pdf.setLineDashPattern([], 0);
   for (const pt of scene.points) {
@@ -456,24 +563,33 @@ export function exportSceneToVectorPdf(
         pdf.text(rawLabel, lx, ly);
         embeddedAsciiTextCount++;
       } else if (typographyMode === 'hybrid_labels') {
-        const patch = rasterizeLabelPatch(
-          {
-            id: `${pt.id}_lbl`,
-            name: pt.name,
-            x: pt.x,
-            y: pt.y,
-            text: rawLabel,
-            contentType: pt.labelContentType ?? 'plain',
-            displayMode: false,
-            fontSize: pt.labelFontSize ?? 13,
-            color: pt.labelColor ?? scene.preset.labelColor,
-            fontFamily: scene.preset.fontFamily,
-          },
-          scene.preset.fontSizeScale,
-          hybridDpi
-        );
+        const patch =
+          preRenderedPatches.get(`pt:${pt.id}`) ??
+          rasterizePlainThaiPatch(
+            {
+              id: `${pt.id}_lbl`,
+              name: pt.name,
+              x: pt.x,
+              y: pt.y,
+              text: rawLabel,
+              contentType: pt.labelContentType ?? 'plain',
+              displayMode: false,
+              fontSize: pt.labelFontSize ?? 13,
+              color: pt.labelColor ?? scene.preset.labelColor,
+              fontFamily: scene.preset.fontFamily,
+            },
+            scene.preset.fontSizeScale,
+            hybridDpi
+          );
         if (patch) {
-          pdf.addImage(patch.dataUrl, 'PNG', lx, ly - patch.heightMm * 0.72, patch.widthMm, patch.heightMm);
+          pdf.addImage(
+            patch.dataUrl,
+            'PNG',
+            lx,
+            ly - patch.heightMm * patch.baselineRatio,
+            patch.widthMm,
+            patch.heightMm
+          );
           rasterizedLabelCount++;
         } else {
           omittedNonAsciiLabelCount++;
@@ -497,13 +613,15 @@ export function exportSceneToVectorPdf(
     }
 
     if (typographyMode === 'hybrid_labels') {
-      const patch = rasterizeLabelPatch(txt, scene.preset.fontSizeScale, hybridDpi);
+      const patch =
+        preRenderedPatches.get(`txt:${txt.id}`) ??
+        rasterizePlainThaiPatch(txt, scene.preset.fontSizeScale, hybridDpi);
       if (patch) {
         pdf.addImage(
           patch.dataUrl,
           'PNG',
           px(txt.x),
-          py(txt.y) - patch.heightMm * 0.68,
+          py(txt.y) - patch.heightMm * patch.baselineRatio,
           patch.widthMm,
           patch.heightMm
         );
