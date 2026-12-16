@@ -32,6 +32,7 @@ test.describe('Phase A4: Draggable LaTeX Labels, Inequalities & Vector Regions',
     await labelA1.click();
     await expect(page.getByTestId('inspector-coords')).toContainText('(2.000, 0.000)');
     await expect(page.getByTestId('math-label-editor')).toBeVisible();
+    await page.getByTestId('label-advanced-toggle').click();
     const oxBefore = Number(await page.getByTestId('label-offset-x').inputValue());
     const oyBefore = Number(await page.getByTestId('label-offset-y').inputValue());
 
