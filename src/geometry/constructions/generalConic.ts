@@ -684,38 +684,188 @@ export function clipLineToBBox(line: ConicLineFeature, bbox: BoundingBox): [Vec2
   ];
 }
 
+export interface ConicSamplingOptions {
+  /** Target maximum chord deviation from exact analytic curve in CSS pixels (default 0.45; export 0.2). */
+  chordTolPx?: number;
+  /** Reference viewport width in pixels for converting chordTolPx to world units (default 1000). */
+  viewportWidthPx?: number;
+  /** Maximum adaptive subdivision depth per seed interval (default 11). */
+  maxDepth?: number;
+  /** Maximum total vertices emitted per branch (default 900). */
+  maxPoints?: number;
+}
+
+function pointToSegmentDistSq(p: Vec2, a: Vec2, b: Vec2): number {
+  const dx = b[0] - a[0];
+  const dy = b[1] - a[1];
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq <= 1e-24) {
+    const px = p[0] - a[0];
+    const py = p[1] - a[1];
+    return px * px + py * py;
+  }
+  const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / lenSq));
+  const projX = a[0] + t * dx;
+  const projY = a[1] + t * dy;
+  const ex = p[0] - projX;
+  const ey = p[1] - projY;
+  return ex * ex + ey * ey;
+}
+
+function pointInBox(p: Vec2, box: BoundingBox): boolean {
+  return p[0] >= box[0] && p[0] <= box[2] && p[1] >= box[3] && p[1] <= box[1];
+}
+
+function segmentMayEnterBox(a: Vec2, b: Vec2, box: BoundingBox): boolean {
+  const minX = Math.min(a[0], b[0]);
+  const maxX = Math.max(a[0], b[0]);
+  const minY = Math.min(a[1], b[1]);
+  const maxY = Math.max(a[1], b[1]);
+  return maxX >= box[0] && minX <= box[2] && maxY >= box[3] && minY <= box[1];
+}
+
 /**
- * Generate viewport-clipped canonical polyline branches for rendering in JSXGraph and ExportScene.
- * - Circle/Ellipse: 1 closed curve
+ * Adaptive recursive midpoint-chord subdivision for an exact analytic curve P(t).
+ * Refines wherever the exact analytic midpoint (or quarter-points) deviate from the chord by > worldTol.
+ */
+function adaptiveSampleParametric(
+  evalPt: (t: number) => Vec2,
+  seedParams: readonly number[],
+  extBox: BoundingBox,
+  worldTol: number,
+  maxDepth: number,
+  maxPoints: number,
+  clipToExtBox: boolean
+): PolylineSegment[] {
+  const tolSq = worldTol * worldTol;
+  const rawPts: Vec2[] = [];
+
+  const subdivide = (t0: number, p0: Vec2, t1: number, p1: Vec2, depth: number): void => {
+    if (rawPts.length >= maxPoints) {
+      rawPts.push(p1);
+      return;
+    }
+    const tm = 0.5 * (t0 + t1);
+    const pm = evalPt(tm);
+
+    // Skip deep refinement for segments completely outside the extended viewport
+    const relevant =
+      !clipToExtBox ||
+      pointInBox(p0, extBox) ||
+      pointInBox(p1, extBox) ||
+      pointInBox(pm, extBox) ||
+      segmentMayEnterBox(p0, p1, extBox);
+
+    if (relevant && depth < maxDepth) {
+      const distSq = pointToSegmentDistSq(pm, p0, p1);
+      if (distSq > tolSq) {
+        subdivide(t0, p0, tm, pm, depth + 1);
+        subdivide(tm, pm, t1, p1, depth + 1);
+        return;
+      }
+      // Guard against inflection/high-curvature asymmetry by checking one quarter-point when chord is long
+      const chordSq = (p1[0] - p0[0]) ** 2 + (p1[1] - p0[1]) ** 2;
+      if (chordSq > 16 * tolSq && depth < maxDepth - 1) {
+        const pq = evalPt(0.25 * t0 + 0.75 * t1);
+        if (pointToSegmentDistSq(pq, p0, p1) > tolSq) {
+          subdivide(t0, p0, tm, pm, depth + 1);
+          subdivide(tm, pm, t1, p1, depth + 1);
+          return;
+        }
+      }
+    }
+    rawPts.push(p1);
+  };
+
+  if (seedParams.length < 2) return [];
+  const firstPt = evalPt(seedParams[0]!);
+  rawPts.push(firstPt);
+  let prevT = seedParams[0]!;
+  let prevP = firstPt;
+  for (let i = 1; i < seedParams.length; i++) {
+    const nextT = seedParams[i]!;
+    const nextP = evalPt(nextT);
+    subdivide(prevT, prevP, nextT, nextP, 0);
+    prevT = nextT;
+    prevP = nextP;
+  }
+
+  if (!clipToExtBox) {
+    return rawPts.length >= 2 ? [rawPts] : [];
+  }
+
+  // Split into viewport-clipped continuous branches without connecting separate excursions
+  const branches: PolylineSegment[] = [];
+  let cur: Vec2[] = [];
+  for (let i = 0; i < rawPts.length; i++) {
+    const pt = rawPts[i]!;
+    const inside = pointInBox(pt, extBox);
+    if (inside) {
+      if (cur.length === 0 && i > 0) {
+        // Include one outside anchor point so the clipped curve cleanly crosses the viewport boundary
+        cur.push(rawPts[i - 1]!);
+      }
+      cur.push(pt);
+    } else if (cur.length > 0) {
+      cur.push(pt);
+      if (cur.length >= 2) branches.push(cur);
+      cur = [];
+    }
+  }
+  if (cur.length >= 2) branches.push(cur);
+  return branches;
+}
+
+/**
+ * Generate viewport-aware, curvature-adaptive canonical polyline branches for rendering
+ * in JSXGraph and ExportScene (Phase A6.1A).
+ * - Circle/Ellipse: 1 closed adaptively refined curve
  * - Hyperbola: 2 separate disjoint branches (never joined across asymptotes)
- * - Parabola: 1 continuous branch clipped to viewport
+ * - Parabola: tight viewport-projected parameter interval + adaptive chord-error refinement
  * - Degenerate lines: clipped line segments
  * - Single point / Empty set / Entire plane: empty segments (handled explicitly by renderer/export)
  */
 export function sampleGeneralConic(
   analysis: GeneralConicAnalysis,
   bbox: BoundingBox,
-  sampleCount = 180
+  sampleCountOrOpts: number | ConicSamplingOptions = 180
 ): PolylineSegment[] {
-  const [xMin, yMax, xMax, yMin] = bbox;
-  const padX = (xMax - xMin) * 0.25;
-  const padY = (yMax - yMin) * 0.25;
-  const extBox: BoundingBox = [xMin - padX, yMax + padY, xMax + padX, yMin - padY];
-  const diag = Math.hypot(xMax - xMin, yMax - yMin);
-  const cxBox = 0.5 * (xMin + xMax);
-  const cyBox = 0.5 * (yMin + yMax);
+  const opts: ConicSamplingOptions =
+    typeof sampleCountOrOpts === 'number' ? {} : sampleCountOrOpts;
+  const chordTolPx = opts.chordTolPx ?? 0.25;
+  const viewportWidthPx = opts.viewportWidthPx ?? 1000;
+  const maxDepth = opts.maxDepth ?? 11;
+  const maxPoints = opts.maxPoints ?? 900;
 
-  const n = Math.max(32, Math.min(360, Math.round(sampleCount)));
+  const [xMin, yMax, xMax, yMin] = bbox;
+  const spanX = Math.max(1e-9, Math.abs(xMax - xMin));
+  const spanY = Math.max(1e-9, Math.abs(yMax - yMin));
+  const worldPerPx = spanX / Math.max(100, viewportWidthPx);
+  const worldTol = Math.max(1e-9, chordTolPx * worldPerPx);
+
+  const padX = spanX * 0.2;
+  const padY = spanY * 0.2;
+  const extBox: BoundingBox = [xMin - padX, yMax + padY, xMax + padX, yMin - padY];
+  const corners: Vec2[] = [
+    [extBox[0], extBox[3]],
+    [extBox[2], extBox[3]],
+    [extBox[2], extBox[1]],
+    [extBox[0], extBox[1]],
+  ];
 
   if (analysis.classification === 'circle' && analysis.center && analysis.radius !== null) {
     const [cx, cy] = analysis.center;
     const r = analysis.radius;
-    const pts: Vec2[] = [];
-    for (let i = 0; i <= n; i++) {
-      const t = (2 * Math.PI * i) / n;
-      pts.push([cx + r * Math.cos(t), cy + r * Math.sin(t)]);
-    }
-    return [pts];
+    const seeds = Array.from({ length: 65 }, (_, i) => (2 * Math.PI * i) / 64);
+    return adaptiveSampleParametric(
+      (t) => [cx + r * Math.cos(t), cy + r * Math.sin(t)],
+      seeds,
+      extBox,
+      worldTol,
+      maxDepth,
+      maxPoints,
+      false
+    );
   }
 
   if (
@@ -730,14 +880,20 @@ export function sampleGeneralConic(
     const b = analysis.semiMinor;
     const e1 = analysis.principalDirections[0]!;
     const e2 = analysis.principalDirections[1]!;
-    const pts: Vec2[] = [];
-    for (let i = 0; i <= n; i++) {
-      const t = (2 * Math.PI * i) / n;
-      const u = a * Math.cos(t);
-      const v = b * Math.sin(t);
-      pts.push([cx + u * e1[0] + v * e2[0], cy + u * e1[1] + v * e2[1]]);
-    }
-    return [pts];
+    const seeds = Array.from({ length: 65 }, (_, i) => (2 * Math.PI * i) / 64);
+    return adaptiveSampleParametric(
+      (t) => {
+        const u = a * Math.cos(t);
+        const v = b * Math.sin(t);
+        return [cx + u * e1[0] + v * e2[0], cy + u * e1[1] + v * e2[1]];
+      },
+      seeds,
+      extBox,
+      worldTol,
+      maxDepth,
+      maxPoints,
+      false
+    );
   }
 
   if (
@@ -752,29 +908,38 @@ export function sampleGeneralConic(
     const b = analysis.semiMinor;
     const eT = analysis.principalDirections[0]!;
     const eC = analysis.principalDirections[1]!;
-    const maxDist = Math.hypot(cxBox - cx, cyBox - cy) + diag * 1.2;
-    const tMax = Math.min(6, Math.max(2.2, Math.acosh(Math.max(1.5, maxDist / Math.max(a, 1e-3)))));
-    const halfN = Math.max(32, Math.floor(n / 2));
+
+    // Project viewport corners into local (u, v) frame for a tight hyperbolic parameter bound
+    let maxAbsU = a;
+    let maxAbsV = b;
+    for (const [qx, qy] of corners) {
+      const dx = qx - cx;
+      const dy = qy - cy;
+      maxAbsU = Math.max(maxAbsU, Math.abs(dx * eT[0] + dy * eT[1]));
+      maxAbsV = Math.max(maxAbsV, Math.abs(dx * eC[0] + dy * eC[1]));
+    }
+    const tFromU = Math.acosh(Math.max(1, maxAbsU / Math.max(a, 1e-9)));
+    const tFromV = Math.asinh(maxAbsV / Math.max(b, 1e-9));
+    const tMax = Math.min(6.5, Math.max(1.2, Math.max(tFromU, tFromV) + 0.25));
+    const seedCount = 28;
+    const seeds = Array.from({ length: seedCount + 1 }, (_, i) => -tMax + (2 * tMax * i) / seedCount);
 
     const branches: PolylineSegment[] = [];
     for (const sign of [1, -1]) {
-      let cur: Vec2[] = [];
-      for (let i = -halfN; i <= halfN; i++) {
-        const t = (tMax * i) / halfN;
-        const u = sign * a * Math.cosh(t);
-        const v = b * Math.sinh(t);
-        const px = cx + u * eT[0] + v * eC[0];
-        const py = cy + u * eT[1] + v * eC[1];
-        if (px >= extBox[0] && px <= extBox[2] && py >= extBox[3] && py <= extBox[1]) {
-          cur.push([px, py]);
-        } else if (cur.length >= 2) {
-          branches.push(cur);
-          cur = [];
-        } else {
-          cur = [];
-        }
-      }
-      if (cur.length >= 2) branches.push(cur);
+      const segs = adaptiveSampleParametric(
+        (t) => {
+          const u = sign * a * Math.cosh(t);
+          const v = b * Math.sinh(t);
+          return [cx + u * eT[0] + v * eC[0], cy + u * eT[1] + v * eC[1]];
+        },
+        seeds,
+        extBox,
+        worldTol,
+        maxDepth,
+        Math.floor(maxPoints / 2),
+        true
+      );
+      branches.push(...segs);
     }
     return branches;
   }
@@ -789,28 +954,56 @@ export function sampleGeneralConic(
     const p = analysis.focalParameter;
     const eOpen = analysis.principalDirections[0]!;
     const ePerp = analysis.principalDirections[1]!;
-    const maxDist = Math.hypot(cxBox - vx, cyBox - vy) + diag * 1.4;
-    const uMax = Math.max(Math.sqrt(4 * p * maxDist), maxDist);
-    const halfN = Math.max(40, Math.floor(n / 2));
 
-    const branches: PolylineSegment[] = [];
-    let cur: Vec2[] = [];
-    for (let i = -halfN; i <= halfN; i++) {
-      const u = (uMax * i) / halfN;
-      const v = (u * u) / (4 * p);
-      const px = vx + u * ePerp[0] + v * eOpen[0];
-      const py = vy + u * ePerp[1] + v * eOpen[1];
-      if (px >= extBox[0] && px <= extBox[2] && py >= extBox[3] && py <= extBox[1]) {
-        cur.push([px, py]);
-      } else if (cur.length >= 2) {
-        branches.push(cur);
-        cur = [];
-      } else {
-        cur = [];
-      }
+    // Project extended viewport corners onto local parabola frame (u = ePerp, v = eOpen)
+    // Canonical equation: v = u^2 / (4p)  <=>  u = 2*p*t, v = p*t^2
+    let uBoxMin = Infinity;
+    let uBoxMax = -Infinity;
+    let vBoxMax = -Infinity;
+    for (const [qx, qy] of corners) {
+      const dx = qx - vx;
+      const dy = qy - vy;
+      const lu = dx * ePerp[0] + dy * ePerp[1];
+      const lv = dx * eOpen[0] + dy * eOpen[1];
+      if (lu < uBoxMin) uBoxMin = lu;
+      if (lu > uBoxMax) uBoxMax = lu;
+      if (lv > vBoxMax) vBoxMax = lv;
     }
-    if (cur.length >= 2) branches.push(cur);
-    return branches;
+    if (vBoxMax < -Math.max(spanX, spanY) * 0.05) {
+      return [];
+    }
+    const uFromV = Math.sqrt(4 * p * Math.max(0, vBoxMax));
+    const uMargin = Math.max(worldTol * 4, Math.min(uFromV, uBoxMax - uBoxMin) * 0.08);
+    const uLo = Math.max(uBoxMin, -uFromV) - uMargin;
+    const uHi = Math.min(uBoxMax, uFromV) + uMargin;
+    if (!Number.isFinite(uLo) || !Number.isFinite(uHi) || uHi <= uLo) {
+      return [];
+    }
+
+    // Build initial seeds always anchored at the vertex u = 0 if inside [uLo, uHi]
+    const seedCount = 28;
+    const seeds: number[] = [];
+    for (let i = 0; i <= seedCount; i++) {
+      seeds.push(uLo + ((uHi - uLo) * i) / seedCount);
+    }
+    if (uLo < 0 && uHi > 0 && !seeds.some((s) => Math.abs(s) < 1e-9)) {
+      seeds.push(0);
+      seeds.sort((a, b) => a - b);
+    }
+
+    const inv4p = 1 / (4 * p);
+    return adaptiveSampleParametric(
+      (u) => {
+        const v = u * u * inv4p;
+        return [vx + u * ePerp[0] + v * eOpen[0], vy + u * ePerp[1] + v * eOpen[1]];
+      },
+      seeds,
+      extBox,
+      worldTol,
+      maxDepth,
+      maxPoints,
+      true
+    );
   }
 
   if (analysis.degenerateLines.length > 0) {
