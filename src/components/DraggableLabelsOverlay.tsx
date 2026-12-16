@@ -1,10 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   resolveEffectiveLabelOffset,
+  resolveLeaderLineGeometry,
   resolveObjectAnchor,
+  resolveObjectLabelColor,
   resolveObjectLabelContent,
+  type LeaderLineGeometry,
 } from '../geometry/labels/labelEngine';
-import type { BoundingBox, ObjectId } from '../geometry/model/document';
+import type { BoundingBox, GeoObjectDefinition, ObjectId } from '../geometry/model/document';
+import type { EvaluatedObject } from '../geometry/evaluation/evaluator';
 import { renderAnnotationToSafeHtml } from '../mathematics/latexSafety';
 import { useDocumentStore } from '../stores/documentStore';
 import { useRuntimeStore } from '../stores/runtimeStore';
@@ -53,6 +57,8 @@ export function DraggableLabelsOverlay({
 
   const [drag, setDrag] = useState<DragLabelState | null>(null);
   const dragRef = useRef<DragLabelState | null>(null);
+  const labelNodesRef = useRef<Record<string, HTMLDivElement | null>>({});
+  const [labelDims, setLabelDims] = useState<Record<string, { w: number; h: number }>>({});
   useEffect(() => {
     dragRef.current = drag;
   }, [drag]);
@@ -79,11 +85,15 @@ export function DraggableLabelsOverlay({
     const list: Array<{
       id: ObjectId;
       name: string;
+      def: GeoObjectDefinition;
+      ev: EvaluatedObject | undefined;
       anchorScreenX: number;
       anchorScreenY: number;
       offsetX: number;
       offsetY: number;
       html: string;
+      estW: number;
+      estH: number;
       fontSize: number;
       color: string;
       locked: boolean;
@@ -118,6 +128,7 @@ export function DraggableLabelsOverlay({
       }
 
       const content = resolveObjectLabelContent(def, ev);
+      if (content.hidden) continue;
       const rendered = renderAnnotationToSafeHtml(content.text, content.contentType);
       const html = rendered.ok ? rendered.html : def.name;
 
@@ -132,11 +143,12 @@ export function DraggableLabelsOverlay({
         placedBoxes,
       });
 
-      const estW = Math.min(200, Math.max(24, content.text.length * 8 + 12));
-      const estH = def.style.fontSize + 10;
+      const measured = labelDims[id];
+      const estW = measured?.w ?? Math.min(200, Math.max(24, content.text.length * 8 + 12));
+      const estH = measured?.h ?? (def.style.fontSize + 10);
       placedBoxes.push({
-        x: anchorScreenX + ox - estW / 2,
-        y: anchorScreenY - oy - estH / 2,
+        x: anchorScreenX + ox - estW * 0.2,
+        y: anchorScreenY - oy - estH * 0.5,
         w: estW,
         h: estH,
       });
@@ -144,15 +156,17 @@ export function DraggableLabelsOverlay({
       list.push({
         id,
         name: def.name,
+        def,
+        ev,
         anchorScreenX,
         anchorScreenY,
         offsetX: ox,
         offsetY: oy,
         html,
+        estW,
+        estH,
         fontSize: def.style.fontSize,
-        color:
-          def.style.labelColor ??
-          (theme === 'dark' ? '#f8fafc' : '#0f172a'),
+        color: resolveObjectLabelColor(def, { theme }),
         locked: Boolean(def.style.labelLocked),
         isSelected: id === selectedId,
       });
@@ -175,15 +189,90 @@ export function DraggableLabelsOverlay({
     playbackVisibleIds,
     presentationMode,
     hideAuxiliaryInPresentation,
+    labelDims,
   ]);
 
+  // Measure actual rendered KaTeX / Thai label DOM dimensions after paint so leader lines
+  // terminate accurately at real fraction/multiline bounding-box edges.
+  useEffect(() => {
+    const rafId = window.requestAnimationFrame(() => {
+      setLabelDims((prevDims) => {
+        let changed = false;
+        const next: Record<string, { w: number; h: number }> = { ...prevDims };
+        for (const item of items) {
+          const el = labelNodesRef.current[item.id];
+          if (!el) continue;
+          const w = el.offsetWidth;
+          const h = el.offsetHeight;
+          if (w > 0 && h > 0) {
+            const prev = prevDims[item.id];
+            if (!prev || Math.abs(prev.w - w) >= 2 || Math.abs(prev.h - h) >= 2) {
+              next[item.id] = { w, h };
+              changed = true;
+            }
+          }
+        }
+        return changed ? next : prevDims;
+      });
+    });
+    return () => window.cancelAnimationFrame(rafId);
+  }, [items]);
+
   if (boardWidth <= 0 || boardHeight <= 0) return null;
+
+  const leaders: Array<{ id: ObjectId; geo: LeaderLineGeometry }> = [];
+  for (const item of items) {
+    const isDragging = drag?.id === item.id;
+    const ox = isDragging ? drag.curOffsetX : item.offsetX;
+    const oy = isDragging ? drag.curOffsetY : item.offsetY;
+    const left = item.anchorScreenX + ox - item.estW * 0.2;
+    const top = item.anchorScreenY - oy - item.estH * 0.5;
+    const geo = resolveLeaderLineGeometry({
+      def: item.def,
+      ev: item.ev,
+      anchorX: item.anchorScreenX,
+      anchorY: item.anchorScreenY,
+      labelBox: { left, top, width: item.estW, height: item.estH },
+      labelColor: item.color,
+    });
+    if (geo) leaders.push({ id: item.id, geo });
+  }
 
   return (
     <div
       data-testid="draggable-labels-overlay"
       className="absolute inset-0 pointer-events-none overflow-hidden z-10 select-none"
     >
+      {leaders.length > 0 && (
+        <svg
+          data-testid="label-leader-lines-layer"
+          className="absolute inset-0 w-full h-full pointer-events-none"
+          width={boardWidth}
+          height={boardHeight}
+          viewBox={`0 0 ${boardWidth} ${boardHeight}`}
+          aria-hidden="true"
+        >
+          {leaders.map(({ id, geo }) => {
+            const dash =
+              geo.style === 'dotted' ? '2,3' : geo.style === 'dashed' ? '5,3.5' : undefined;
+            return (
+              <line
+                key={`leader-${id}`}
+                data-testid={`label-leader-${id}`}
+                x1={geo.x1.toFixed(1)}
+                y1={geo.y1.toFixed(1)}
+                x2={geo.x2.toFixed(1)}
+                y2={geo.y2.toFixed(1)}
+                stroke={geo.color}
+                strokeWidth={geo.width}
+                strokeOpacity={geo.opacity}
+                strokeDasharray={dash}
+                strokeLinecap="round"
+              />
+            );
+          })}
+        </svg>
+      )}
       {items.map((item) => {
         const isDragging = drag?.id === item.id;
         const ox = isDragging ? drag.curOffsetX : item.offsetX;
@@ -194,6 +283,9 @@ export function DraggableLabelsOverlay({
         return (
           <div
             key={item.id}
+            ref={(el) => {
+              labelNodesRef.current[item.id] = el;
+            }}
             role="button"
             tabIndex={0}
             aria-label={`Label ${item.name}`}

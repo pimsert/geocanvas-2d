@@ -2,14 +2,21 @@ import { useRef, useState } from 'react';
 import { Lock, RotateCcw, Unlock } from 'lucide-react';
 import {
   DIRECTION_OFFSETS,
+  getAvailableDynamicValueKinds,
   inferDisplayLabelMode,
   normalizeLatexCaptionSource,
 } from '../geometry/labels/labelEngine';
 import {
   COLOR_PALETTE,
+  type DynamicValueKind,
   type GeoObjectDefinition,
+  type LabelColorMode,
   type LabelContentMode,
   type LabelDirection,
+  type LabelDisplayContentMode,
+  type LabelLeaderColorMode,
+  type LabelLeaderMode,
+  type LabelLeaderStyle,
   type LabelPlacementMode,
 } from '../geometry/model/document';
 import {
@@ -17,6 +24,7 @@ import {
   validateAnnotationContent,
 } from '../mathematics/latexSafety';
 import { useDocumentStore } from '../stores/documentStore';
+import { useRuntimeStore } from '../stores/runtimeStore';
 import { useUIStore } from '../stores/uiStore';
 
 const MATH_TEMPLATES: Array<{ label: string; snippet: string; title: string }> = [
@@ -63,13 +71,46 @@ interface MathematicalLabelEditorProps {
   obj: GeoObjectDefinition;
 }
 
+const VALUE_KIND_LABELS: Record<DynamicValueKind, { th: string; en: string }> = {
+  auto: { th: 'อัตโนมัติ', en: 'Auto' },
+  coords_cartesian: { th: 'พิกัด (x, y)', en: 'Cartesian (x, y)' },
+  coords_polar: { th: 'พิกัดเชิงขั้ว (r, θ)', en: 'Polar (r, θ)' },
+  length: { th: 'ความยาว', en: 'Length' },
+  equation: { th: 'สมการ', en: 'Equation' },
+  slope: { th: 'ความชัน', en: 'Slope' },
+  origin_direction: { th: 'จุดเริ่มต้นและทิศทาง', en: 'Origin & Direction' },
+  components: { th: 'องค์ประกอบ ⟨dx, dy⟩', en: 'Components ⟨dx, dy⟩' },
+  magnitude: { th: 'ขนาดเวกเตอร์', en: 'Magnitude' },
+  angle_deg: { th: 'มุม (องศา)', en: 'Angle (deg)' },
+  angle_rad: { th: 'มุม (เรเดียน)', en: 'Angle (rad)' },
+  radius: { th: 'รัศมี (r)', en: 'Radius (r)' },
+  diameter: { th: 'เส้นผ่านศูนย์กลาง', en: 'Diameter' },
+  circumference: { th: 'เส้นรอบวง', en: 'Circumference' },
+  area: { th: 'พื้นที่', en: 'Area' },
+  perimeter: { th: 'ความยาวรอบรูป', en: 'Perimeter' },
+  classification: { th: 'ชนิดภาคตัดกรวย', en: 'Conic Type' },
+  value: { th: 'ค่าตัวเลข', en: 'Numeric Value' },
+};
+
 export function MathematicalLabelEditor({ obj }: MathematicalLabelEditorProps) {
   const locale = useUIStore((s) => s.locale);
   const updatePointStyle = useDocumentStore((s) => s.updatePointStyle);
+  const evaluation = useRuntimeStore((s) => s.evaluations[obj.id]);
   const isTh = locale === 'th';
 
   const mode: LabelContentMode = obj.style.labelMode ?? 'name';
   const placementMode: LabelPlacementMode = obj.style.labelPlacementMode ?? 'default';
+  const valueDisplayMode: LabelDisplayContentMode = obj.style.labelValueDisplayMode ?? 'label_only';
+  const availableValueKinds = getAvailableDynamicValueKinds(obj, evaluation);
+  const activeValueKind: DynamicValueKind =
+    obj.style.labelValueKind && availableValueKinds.includes(obj.style.labelValueKind)
+      ? obj.style.labelValueKind
+      : (availableValueKinds[0] ?? 'auto');
+  const colorMode: LabelColorMode =
+    obj.style.labelColorMode ?? (obj.style.labelColor ? 'custom' : 'auto');
+  const leaderMode: LabelLeaderMode = obj.style.labelLeaderMode ?? 'off';
+  const leaderStyle: LabelLeaderStyle = obj.style.labelLeaderStyle ?? 'dashed';
+  const leaderColorMode: LabelLeaderColorMode = obj.style.labelLeaderColorMode ?? 'inherit_object';
   const committedDisplayValue =
     mode === 'caption_plain' || mode === 'caption_latex' || mode === 'caption_mixed'
       ? (obj.style.labelCaption ?? '')
@@ -223,6 +264,97 @@ export function MathematicalLabelEditor({ obj }: MathematicalLabelEditorProps) {
             {captionError ?? (previewResult && !previewResult.ok ? previewResult.error : '')}
           </div>
         )}
+
+        {/* Compact Dynamic Value & Color Inheritance Row (Phase A6.2M & A6.2J) */}
+        <div className="grid grid-cols-2 gap-1.5 pt-0.5">
+          <div>
+            <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">
+              {isTh ? 'แสดงค่าอัตโนมัติ' : 'Dynamic value'}
+            </label>
+            <select
+              data-testid="label-value-display-select"
+              value={valueDisplayMode}
+              onChange={(e) => {
+                const next = e.target.value as LabelDisplayContentMode;
+                updatePointStyle(obj.id, {
+                  labelValueDisplayMode: next,
+                  labelVisible: next === 'hidden' ? false : true,
+                });
+              }}
+              className="w-full px-1.5 py-1 text-[11px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+            >
+              <option value="label_only">{isTh ? 'ป้ายชื่อเท่านั้น' : 'Label only'}</option>
+              <option value="label_and_value">{isTh ? 'ป้ายชื่อ + ค่า' : 'Label & value'}</option>
+              <option value="value_only">{isTh ? 'ค่าเท่านั้น' : 'Value only'}</option>
+              <option value="hidden">{isTh ? 'ซ่อนป้าย' : 'Hidden'}</option>
+            </select>
+          </div>
+          <div>
+            <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">
+              {isTh ? 'สีป้ายกำกับ' : 'Label color'}
+            </label>
+            <select
+              data-testid="label-color-mode-select"
+              value={colorMode}
+              onChange={(e) => {
+                const next = e.target.value as LabelColorMode;
+                updatePointStyle(obj.id, { labelColorMode: next });
+              }}
+              className="w-full px-1.5 py-1 text-[11px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+            >
+              <option value="inherit_object">{isTh ? 'ตามสีวัตถุ' : 'Inherit object'}</option>
+              <option value="auto">{isTh ? 'อัตโนมัติ (Contrast)' : 'Auto contrast'}</option>
+              <option value="black">{isTh ? 'สีดำ' : 'Black'}</option>
+              <option value="custom">{isTh ? 'กำหนดเอง' : 'Custom'}</option>
+            </select>
+          </div>
+        </div>
+
+        {(valueDisplayMode === 'value_only' || valueDisplayMode === 'label_and_value') &&
+          availableValueKinds.length > 0 && (
+            <div className="grid grid-cols-2 gap-1.5">
+              <div>
+                <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">
+                  {isTh ? 'ชนิดค่าที่แสดง' : 'Value kind'}
+                </label>
+                <select
+                  data-testid="label-value-kind-select"
+                  value={activeValueKind}
+                  onChange={(e) =>
+                    updatePointStyle(obj.id, {
+                      labelValueKind: e.target.value as DynamicValueKind,
+                    })
+                  }
+                  className="w-full px-1.5 py-1 text-[11px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+                >
+                  {availableValueKinds.map((vk) => (
+                    <option key={vk} value={vk}>
+                      {isTh ? VALUE_KIND_LABELS[vk].th : VALUE_KIND_LABELS[vk].en}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">
+                  {isTh ? 'ทศนิยม' : 'Decimals'}: {obj.style.labelValuePrecision ?? 2}
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  max={8}
+                  data-testid="label-value-precision"
+                  value={obj.style.labelValuePrecision ?? 2}
+                  onChange={(e) => {
+                    const p = Math.max(0, Math.min(8, Math.round(Number(e.target.value))));
+                    if (Number.isFinite(p)) {
+                      updatePointStyle(obj.id, { labelValuePrecision: p });
+                    }
+                  }}
+                  className="w-full px-2 py-1 text-[11px] font-mono-math rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+                />
+              </div>
+            </div>
+          )}
       </div>
 
       {/* Collapsible Advanced Label Options (Mode, Placement, 8-Direction, Offset, Size, Color) */}
@@ -421,13 +553,81 @@ export function MathematicalLabelEditor({ obj }: MathematicalLabelEditorProps) {
             <button
               key={hex}
               type="button"
-              onClick={() => updatePointStyle(obj.id, { labelColor: hex })}
+              onClick={() => updatePointStyle(obj.id, { labelColorMode: 'custom', labelColor: hex })}
               className={`w-4 h-4 rounded-full border cursor-pointer ${
-                obj.style.labelColor === hex ? 'ring-2 ring-indigo-500 border-white' : 'border-slate-300'
+                colorMode === 'custom' && obj.style.labelColor === hex
+                  ? 'ring-2 ring-indigo-500 border-white'
+                  : 'border-slate-300'
               }`}
               style={{ backgroundColor: hex }}
             />
           ))}
+        </div>
+
+        {/* Optional Leader Line Configuration (Phase A6.2K) */}
+        <div className="pt-2 border-t border-slate-200 dark:border-slate-800 space-y-1.5">
+          <div className="text-[10px] font-semibold text-slate-500">
+            {isTh ? 'เส้นโยงป้ายกำกับ (Leader Line)' : 'Label Leader Line'}
+          </div>
+          <div className="grid grid-cols-3 gap-1 text-[10px]">
+            {(['off', 'auto', 'always'] as const).map((lm) => (
+              <button
+                key={lm}
+                type="button"
+                data-testid={`label-leader-mode-${lm}`}
+                onClick={() => updatePointStyle(obj.id, { labelLeaderMode: lm })}
+                className={`py-1 rounded border cursor-pointer ${
+                  leaderMode === lm
+                    ? 'bg-indigo-600 text-white border-indigo-600 font-semibold'
+                    : 'bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-700'
+                }`}
+              >
+                {lm === 'off'
+                  ? isTh
+                    ? 'ปิด'
+                    : 'Off'
+                  : lm === 'auto'
+                    ? isTh
+                      ? 'อัตโนมัติ'
+                      : 'Auto'
+                    : isTh
+                      ? 'แสดงเสมอ'
+                      : 'Always'}
+              </button>
+            ))}
+          </div>
+          {leaderMode !== 'off' && (
+            <div className="grid grid-cols-2 gap-1.5 text-[10px]">
+              <select
+                data-testid="label-leader-style-select"
+                value={leaderStyle}
+                onChange={(e) =>
+                  updatePointStyle(obj.id, {
+                    labelLeaderStyle: e.target.value as LabelLeaderStyle,
+                  })
+                }
+                className="px-1.5 py-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+              >
+                <option value="dashed">{isTh ? 'เส้นประ' : 'Dashed'}</option>
+                <option value="dotted">{isTh ? 'เส้นจุด' : 'Dotted'}</option>
+                <option value="solid">{isTh ? 'เส้นทึบ' : 'Solid'}</option>
+              </select>
+              <select
+                data-testid="label-leader-color-select"
+                value={leaderColorMode}
+                onChange={(e) =>
+                  updatePointStyle(obj.id, {
+                    labelLeaderColorMode: e.target.value as LabelLeaderColorMode,
+                  })
+                }
+                className="px-1.5 py-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+              >
+                <option value="inherit_object">{isTh ? 'สีตามวัตถุ' : 'Object color'}</option>
+                <option value="inherit_label">{isTh ? 'สีตามป้าย' : 'Label color'}</option>
+                <option value="custom">{isTh ? 'กำหนดเอง' : 'Custom'}</option>
+              </select>
+            </div>
+          )}
         </div>
       </div>
         </div>

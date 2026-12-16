@@ -48,6 +48,48 @@ export const HatchPatternSchema = z.enum([
 ]);
 export type HatchPattern = z.infer<typeof HatchPatternSchema>;
 
+export const LabelColorModeSchema = z.enum(['inherit_object', 'auto', 'black', 'custom']);
+export type LabelColorMode = z.infer<typeof LabelColorModeSchema>;
+
+export const LabelLeaderModeSchema = z.enum(['off', 'auto', 'always']);
+export type LabelLeaderMode = z.infer<typeof LabelLeaderModeSchema>;
+
+export const LabelLeaderStyleSchema = z.enum(['solid', 'dashed', 'dotted']);
+export type LabelLeaderStyle = z.infer<typeof LabelLeaderStyleSchema>;
+
+export const LabelLeaderColorModeSchema = z.enum(['inherit_object', 'inherit_label', 'custom']);
+export type LabelLeaderColorMode = z.infer<typeof LabelLeaderColorModeSchema>;
+
+export const LabelDisplayContentModeSchema = z.enum([
+  'label_only',
+  'value_only',
+  'label_and_value',
+  'hidden',
+]);
+export type LabelDisplayContentMode = z.infer<typeof LabelDisplayContentModeSchema>;
+
+export const DynamicValueKindSchema = z.enum([
+  'auto',
+  'coords_cartesian',
+  'coords_polar',
+  'length',
+  'equation',
+  'slope',
+  'origin_direction',
+  'components',
+  'magnitude',
+  'angle_deg',
+  'angle_rad',
+  'radius',
+  'diameter',
+  'circumference',
+  'area',
+  'perimeter',
+  'classification',
+  'value',
+]);
+export type DynamicValueKind = z.infer<typeof DynamicValueKindSchema>;
+
 export const GeoStyleSchema = z.object({
   strokeColor: z.string().min(1),
   strokeWidth: z.number().finite().min(0).max(12),
@@ -66,6 +108,23 @@ export const GeoStyleSchema = z.object({
   labelDirection: LabelDirectionSchema.optional(),
   labelLocked: z.boolean().optional(),
   labelColor: z.string().min(1).max(32).optional(),
+  // Phase A6.2: Object-color inheritance, optional leader lines, stroke opacity & dynamic label values
+  strokeOpacity: z.number().finite().min(0.1).max(1).optional(),
+  labelColorMode: LabelColorModeSchema.optional(),
+  labelLeaderMode: LabelLeaderModeSchema.optional(),
+  labelLeaderStyle: LabelLeaderStyleSchema.optional(),
+  labelLeaderWidth: z.number().finite().min(0.5).max(4).optional(),
+  labelLeaderOpacity: z.number().finite().min(0.1).max(1).optional(),
+  labelLeaderColorMode: LabelLeaderColorModeSchema.optional(),
+  labelLeaderColor: z.string().min(1).max(32).optional(),
+  labelValueDisplayMode: LabelDisplayContentModeSchema.optional(),
+  labelValueKind: DynamicValueKindSchema.optional(),
+  labelValuePrecision: z.number().int().min(0).max(8).optional(),
+  labelValueTrimTrailingZeros: z.boolean().optional(),
+  labelValueScientific: z.boolean().optional(),
+  labelValueAngleUnit: z.enum(['deg', 'rad']).optional(),
+  labelValueSeparator: z.string().max(12).optional(),
+  labelValueMultiline: z.boolean().optional(),
 });
 
 export type GeoStyle = z.infer<typeof GeoStyleSchema>;

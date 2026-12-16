@@ -652,8 +652,22 @@ export function PropertiesInspector() {
             </div>
           )}
 
-          {/* Stroke Width & Line Style (Linear, Circle, Polygon) */}
-          {(isLin || isCir || isPoly) && (
+          {/* Stroke Width, Line Style & Stroke Opacity (Lines, Circles, Polygons, Curves & Conics; never overrides inequality strict boundaries) */}
+          {(isLin ||
+            isCir ||
+            isPoly ||
+            selectedObj.kind === 'function_plot' ||
+            selectedObj.kind === 'parametric_curve' ||
+            selectedObj.kind === 'polar_curve' ||
+            selectedObj.kind === 'implicit_curve' ||
+            selectedObj.kind === 'general_conic' ||
+            selectedObj.kind === 'conic_five_points' ||
+            selectedObj.kind === 'parabola_four_points' ||
+            selectedObj.kind === 'conic_parabola' ||
+            selectedObj.kind === 'conic_ellipse' ||
+            selectedObj.kind === 'conic_hyperbola' ||
+            (selectedObj.kind === 'transformed_object' && !isPt) ||
+            (selectedObj.kind === 'conic_feature' && !isPt)) && (
             <>
               <div>
                 <div className="flex items-center justify-between mb-1">
@@ -677,6 +691,33 @@ export function PropertiesInspector() {
                   value={selectedObj.style.strokeWidth}
                   onChange={(e) =>
                     updatePointStyle(selectedObj.id, { strokeWidth: Number(e.target.value) })
+                  }
+                  className="w-full accent-indigo-600 cursor-pointer"
+                />
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label
+                    htmlFor="inspector-stroke-opacity-range"
+                    className="text-[11px] font-semibold text-slate-500 dark:text-slate-400"
+                  >
+                    {locale === 'th' ? 'ความทึบเส้น' : 'Stroke Opacity'}
+                  </label>
+                  <span className="text-[11px] font-mono-math text-slate-500 dark:text-slate-400">
+                    {Math.round((selectedObj.style.strokeOpacity ?? 1) * 100)}%
+                  </span>
+                </div>
+                <input
+                  id="inspector-stroke-opacity-range"
+                  data-testid="inspector-stroke-opacity-range"
+                  type="range"
+                  min={0.1}
+                  max={1}
+                  step={0.05}
+                  value={selectedObj.style.strokeOpacity ?? 1}
+                  onChange={(e) =>
+                    updatePointStyle(selectedObj.id, { strokeOpacity: Number(e.target.value) })
                   }
                   className="w-full accent-indigo-600 cursor-pointer"
                 />
