@@ -62,6 +62,40 @@ export function normalizeLatexCaptionSource(raw: string): string {
   return trimmed;
 }
 
+/**
+ * Automatically infer the appropriate LabelContentMode from a single GeoGebra-style
+ * displayed-label input string (Phase A6.1B).
+ * - Empty -> 'name' (falls back to displaying object reference name)
+ * - Single `$...$` or `$$...$$` -> 'caption_latex'
+ * - Text containing `$...$` segments -> 'caption_mixed'
+ * - Plain text without `$` -> 'caption_plain'
+ */
+export function inferDisplayLabelMode(raw: string): {
+  mode: 'name' | 'caption_plain' | 'caption_latex' | 'caption_mixed';
+  caption: string;
+} {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return { mode: 'name', caption: '' };
+  }
+  if (
+    (trimmed.startsWith('$$') &&
+      trimmed.endsWith('$$') &&
+      trimmed.length >= 4 &&
+      !trimmed.slice(2, -2).includes('$$')) ||
+    (trimmed.startsWith('$') &&
+      trimmed.endsWith('$') &&
+      trimmed.length >= 2 &&
+      !trimmed.slice(1, -1).includes('$'))
+  ) {
+    return { mode: 'caption_latex', caption: trimmed };
+  }
+  if (/\$[^$]+\$/.test(trimmed)) {
+    return { mode: 'caption_mixed', caption: trimmed };
+  }
+  return { mode: 'caption_plain', caption: trimmed };
+}
+
 function formatObjectValue(def: GeoObjectDefinition, ev: EvaluatedObject | undefined): string {
   if (!ev || ev.status !== 'defined') return '?';
   if ('x' in ev && ev.x !== undefined && 'y' in ev && ev.y !== undefined) {

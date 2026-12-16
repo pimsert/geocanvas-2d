@@ -170,43 +170,30 @@ export function PropertiesInspector() {
         </div>
       ) : (
         <div className="flex-1 overflow-y-auto p-3.5 space-y-3.5">
-          {/* Stable ID */}
-          <div>
-            <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
-              {t.inspector.objectId}
-            </label>
+          {/* Compact Reference Name + Stable ID Header (distinct from Displayed Label) */}
+          <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700">
+            <div className="min-w-0">
+              <div className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">
+                {locale === 'th' ? 'ชื่ออ้างอิง (Reference)' : 'Reference Name'}
+              </div>
+              <div
+                data-testid="inspector-reference-name"
+                className="text-xs font-mono-math font-bold text-slate-800 dark:text-slate-100 truncate"
+              >
+                {selectedObj.name}
+              </div>
+            </div>
             <div
               data-testid="inspector-stable-id"
-              className="text-[11px] font-mono-math text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-800/70 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 truncate"
+              title={selectedObj.id}
+              className="text-[10px] font-mono-math text-slate-400 dark:text-slate-500 truncate max-w-[120px]"
             >
               {selectedObj.id}
             </div>
           </div>
 
-          {/* Label Name */}
-          <div>
-            <label
-              htmlFor="inspector-name-input"
-              className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1"
-            >
-              {t.inspector.name}
-            </label>
-            <input
-              key={`${selectedObj.id}:${selectedObj.name}`}
-              id="inspector-name-input"
-              data-testid="inspector-name-input"
-              type="text"
-              defaultValue={selectedObj.name}
-              maxLength={48}
-              onBlur={(e) => commitRename(e.currentTarget.value, e.currentTarget)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  commitRename(e.currentTarget.value, e.currentTarget);
-                }
-              }}
-              className="w-full px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-            />
-          </div>
+          {/* Primary Displayed Label (GeoGebra-style single field with auto LaTeX detection) */}
+          {!isTxt && <MathematicalLabelEditor key={selectedObj.id} obj={selectedObj} />}
 
           {/* Parent Objects (Clickable Dependency Navigation) */}
           {selectedObj.parents.length > 0 && (
@@ -758,8 +745,40 @@ export function PropertiesInspector() {
             </div>
           )}
 
-          {/* Label & LaTeX Mathematical Annotation Editor (Phase A4) */}
-          {!isTxt && <MathematicalLabelEditor obj={selectedObj} />}
+          {/* Advanced Reference Rename (kept separate from Displayed Label) */}
+          <details className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/40 px-2.5 py-1.5">
+            <summary
+              data-testid="inspector-advanced-toggle"
+              className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 cursor-pointer select-none"
+            >
+              {locale === 'th' ? 'คุณสมบัติขั้นสูง (เปลี่ยนชื่ออ้างอิง)' : 'Advanced Properties (Rename Reference)'}
+            </summary>
+            <div className="mt-2 space-y-1">
+              <label
+                htmlFor="inspector-name-input"
+                className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400"
+              >
+                {locale === 'th'
+                  ? 'ชื่ออ้างอิงในคำสั่ง/สูตร (ไม่เปลี่ยนป้ายที่กำหนดเอง)'
+                  : 'Mathematical Reference Name (for commands/formulas)'}
+              </label>
+              <input
+                key={`${selectedObj.id}:${selectedObj.name}`}
+                id="inspector-name-input"
+                data-testid="inspector-name-input"
+                type="text"
+                defaultValue={selectedObj.name}
+                maxLength={48}
+                onBlur={(e) => commitRename(e.currentTarget.value, e.currentTarget)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    commitRename(e.currentTarget.value, e.currentTarget);
+                  }
+                }}
+                className="w-full px-2.5 py-1.5 text-xs font-mono-math rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              />
+            </div>
+          </details>
 
           {/* Lock toggle (Points only) */}
           {isPt && (
