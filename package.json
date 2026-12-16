@@ -1,7 +1,7 @@
 {
   "name": "thaigeo-studio",
   "private": true,
-  "version": "1.1.0-rc.2",
+  "version": "1.1.0-rc.3",
   "type": "module",
   "engines": {
     "node": ">=22.13.0 <23.0.0"
@@ -24,6 +24,7 @@
     "jsxgraph": "1.14.4",
     "katex": "0.19.1",
     "lucide-react": "1.89.0",
+    "mathjax-full": "3.2.2",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "zod": "4.6.7",

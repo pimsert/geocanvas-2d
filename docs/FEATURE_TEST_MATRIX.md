@@ -25,3 +25,6 @@
 
 | Adaptive Smooth Conics (A6.1A) | `generalConic.ts` (`adaptiveSampleParametric`), `tikzExporter.ts` | `phaseA61SmoothConicsAndLabels.test.ts` (`<0.5px` chord error) | `phaseA61UatCorrections.spec.ts` | Verified |
 | Simplified Single-Field Label UX & Export Fidelity (A6.1B–F) | `labelEngine.ts` (`inferDisplayLabelMode`), `MathematicalLabelEditor.tsx`, `PropertiesInspector.tsx`, `exportScene.ts`, `pdfExporter.ts` | `phaseA61SmoothConicsAndLabels.test.ts` | `phaseA61UatCorrections.spec.ts` (`B'` → `$\frac{A}{B}$`) | Verified |
+
+
+| Phase A6.2 | MathJax SVG export (10 formulas), Dynamic values, Color inheritance, Leader lines, Geometry stroke styles, TikZ Thai fallback, Save UX clarity | `tests/mathematics/phaseA62DynamicLabelsAndExport.test.ts`, `tests/e2e/phaseA62ExportFidelityAndDynamicLabels.spec.ts` | Implemented & Verified (`1.1.0-rc.3`) |

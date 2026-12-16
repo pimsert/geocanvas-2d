@@ -11,3 +11,11 @@
 - [x] Single authoritative version `1.1.0-rc.2` synchronized (`package.json` → `src/version.ts`)
 - [x] **Owner Policy Preserved**: No open-source license added; repository visibility unchanged; `THIRD_PARTY_NOTICES.md` preserved; `main`, Production, and `quadric-surfaces-3d` untouched
 - [ ] **Owner Approval**: Explicit approval of exact `1.1.0-rc.2` commit SHA before preparing stable `1.1.0`, merging to `main`, or deploying to Production
+
+
+## Phase A6.2 (`1.1.0-rc.3`) Checklist Additions
+- [x] All 10 required owner formulas verified in Standalone SVG (self-contained MathJax `<path>` glyphs, zero raw LaTeX, zero `foreignObject`).
+- [x] High-DPI PNG (300 DPI) & Hybrid Publication PDF visually inspected with stacked nested fractions, integrals, Thai text, inherited colors, and leader lines.
+- [x] TikZ/XeLaTeX chained Thai font fallback compiled & visually inspected (`พื้นที่ A = \pi r^2` visibly rendered).
+- [x] Dynamic object label values, object-color inheritance, optional leader lines, geometry stroke styles, and Save vs `.thaigeo` menu clarity verified.
+- [ ] Owner manual acceptance of `1.1.0-rc.3` on Vercel Preview before merging `main` and publishing `v1.1.0`.

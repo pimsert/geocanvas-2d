@@ -62,3 +62,9 @@
 - **Polar, Implicit, Inequalities & Numerical Calculus**: Full command & UI support for `Polar`, `PolarSquared`, `Implicit`, `Inequality`, `Region`, `Integral`, `AreaBetween`, `PolarArea`, `RegionArea`, `ArcLength`, `DerivativeAt`, `TangentAt`, `NormalAt`, and `NumericalIntersect`.
 
 - **Improved in `1.1.0-rc.2`**: Single unambiguous **Displayed label** field with automatic `$...$` LaTeX detection (Enter/blur to commit, Escape to cancel), separated from **Reference Name** in Advanced Properties; adaptive sub-pixel smooth conic rendering; and unified custom LaTeX export across transformed points (`B'` → `$\frac{A}{B}$`), TikZ, Hybrid PDF, and SVG.
+
+
+## Project Saving, Dynamic Label Values & Leader Lines (`v1.1.0-rc.3`)
+- **Save to Project Library (Ctrl+S)** stores projects in browser-local IndexedDB (separate per origin: localhost, preview, production) without downloading a file. **Save Project File (.thaigeo)** downloads a portable backup file transferable to other computers.
+- **Dynamic Values**: Choose `Label & value` or `Value only` to display live Cartesian/polar coordinates, segment lengths, angles, areas, perimeters, circle metrics, or line equations/slopes automatically as objects move.
+- **Color Inheritance & Leader Lines**: Choose `Inherit object` for label color, and enable optional solid/dashed/dotted leader lines under **Advanced label options**.

@@ -15,3 +15,10 @@
 - **Pure Vector ASCII PDF**: Non-ASCII Thai/LaTeX labels require Hybrid Publication PDF or XeLaTeX TikZ export.
 
 - **UAT Blockers Resolved in `1.1.0-rc.2` (Phase A6.1)**: Angular 4-point parabola rendering, dual competing label inputs, and transformed point `B'` custom LaTeX export fallback (`B'` instead of `$\frac{A}{B}$`) are all resolved and independently verified.
+
+
+## Phase A6.2 (`1.1.0-rc.3`) Blocker Resolution
+- **RESOLVED**: SVG/PNG LaTeX flattening (`formatReadableMathText`) replaced by lazy-loaded MathJax SVG vector glyph renderer (`mathjax-full@3.2.2`, `fontCache: 'none'`).
+- **RESOLVED**: Hybrid PDF single-fraction handwritten renderer retired in favor of 300/600 DPI MathJax SVG transparent label patches.
+- **RESOLVED**: Missing Thai text before math in TikZ fixed via cross-platform chained `\IfFontExistsTF` Thai font fallback cascade.
+- **Open Release Gate**: Explicit owner acceptance of `1.1.0-rc.3` SHA required before merging `main` or deploying Production.

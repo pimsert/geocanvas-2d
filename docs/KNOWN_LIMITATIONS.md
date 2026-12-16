@@ -18,3 +18,8 @@
 - **Mobile Physical Devices**: Responsive layouts and rendered square grids are verified across 8 Playwright emulated viewports (Chromium/Firefox/WebKit); physical iOS/Android hardware touch testing has not been performed.
 
 - **SVG Plain Text Math Fallback (`v1.1.0-rc.2`)**: Standalone SVG uses safe native `<text>` with readable Unicode/inline math fallback (e.g., `(A)/(B)`) without `<foreignObject>` HTML; use TikZ/XeLaTeX or Hybrid Publication PDF for full stacked LaTeX typography.
+
+
+## Phase A6.2 (`1.1.0-rc.3`) Notes
+- **Typography Engines**: On-screen board uses KaTeX (`0.19.1`), standalone SVG/PNG/Hybrid PDF export uses lazy-loaded MathJax SVG (`3.2.2`, `base` + `ams`, `fontCache: 'none'`), and TikZ uses XeLaTeX. Minor sub-pixel metric differences between KaTeX, MathJax, and XeLaTeX are mathematically normal and expected.
+- **Pure Vector ASCII PDF**: Continues to explicitly omit non-ASCII/Thai/LaTeX labels with honest pre-export warnings (use Hybrid Publication PDF or TikZ/XeLaTeX for full Thai & math typography).
