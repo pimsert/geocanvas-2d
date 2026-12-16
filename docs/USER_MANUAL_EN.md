@@ -60,3 +60,5 @@
 - **Square Cartesian Grid (1:1)**: Shared `{1, 2, 5} × 10^k` grid spacing on both X and Y axes across zoom, pan, resize, sidebar collapse/expand, mobile viewports, and SVG/PNG/PDF/TikZ exports.
 - **Draggable LaTeX Labels**: Drag object labels directly and edit KaTeX formulas (`$a_1$`, `$f(x)=x^2+3x+5$`, `$\frac{ax+b}{\sin x}$`) and mixed Thai/English captions.
 - **Polar, Implicit, Inequalities & Numerical Calculus**: Full command & UI support for `Polar`, `PolarSquared`, `Implicit`, `Inequality`, `Region`, `Integral`, `AreaBetween`, `PolarArea`, `RegionArea`, `ArcLength`, `DerivativeAt`, `TangentAt`, `NormalAt`, and `NumericalIntersect`.
+
+- **Improved in `1.1.0-rc.2`**: Single unambiguous **Displayed label** field with automatic `$...$` LaTeX detection (Enter/blur to commit, Escape to cancel), separated from **Reference Name** in Advanced Properties; adaptive sub-pixel smooth conic rendering; and unified custom LaTeX export across transformed points (`B'` → `$\frac{A}{B}$`), TikZ, Hybrid PDF, and SVG.

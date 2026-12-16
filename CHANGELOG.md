@@ -2,6 +2,13 @@
 
 All notable changes to **ThaiGeo Studio** are documented in this file.
 
+## [1.1.0-rc.2] — 2026-12-16 (Owner UAT Corrections)
+
+### Fixed
+- **Smooth Analytic Conics (A6.1A)**: Replaced fixed uniform sampling in `sampleGeneralConic` with viewport-aware adaptive chord-error recursive subdivision (`0.25 px` target, vertex-anchored tight viewport parameter intervals, disjoint hyperbola branches) and raised TikZ curve vertex cap to `260` with `line join=round`.
+- **Simplified Mathematical Label UX (A6.1B)**: Replaced competing Name/Caption fields with one primary GeoGebra-style **Displayed label** (`ป้ายชื่อที่แสดงบนกราฟ`) with automatic `$...$` LaTeX detection, live KaTeX preview, Enter/blur commit, Escape cancel, read-only Reference Name badge, and collapsible Advanced Properties for renaming/positioning.
+- **Unified Display-Label Export Fidelity (A6.1C–F)**: Fixed `ExportScene` omitting resolved custom captions & manual offsets on `transformed_object` points (e.g., transformed `B'` displaying `$\frac{A}{B}$`) and `conic_feature` points; added stacked fraction rendering in Hybrid Publication PDF label patches and deduplicated non-point custom labels.
+
 ## [1.1.0-rc.1] — 2026-12-15 (Advanced Graphing & Analytic Geometry Release Candidate)
 
 ### Added

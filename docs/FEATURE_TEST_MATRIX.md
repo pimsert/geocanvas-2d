@@ -22,3 +22,6 @@
 | Transformed-Object Interoperability | `document.ts` (`resolveEffectiveShapeKind`), `toolController.ts`, `commandRegistry.ts`, `evaluator.ts` | `phaseA51UserFeedback.test.ts`, `phaseA6HardeningAudit.test.ts` | `phaseA51UserFeedback.spec.ts` | Verified |
 | 12-Category Grouped Toolbar & Search | `Toolbar.tsx` | `boardLifecycle.test.tsx` | `phaseA51UserFeedback.spec.ts`, `phaseA6ReleaseAudit.spec.ts`, all historical E2E via `selectTool` | Verified |
 | Square Cartesian Grid (Renderer & Exports) | `gridMetrics.ts`, `JSXGraphAdapter.ts`, `svg/pdf/tikzExporter.ts` | `phaseA51UserFeedback.test.ts`, `phaseA51PersistenceAndExport.test.ts` | `phaseA51UserFeedback.spec.ts`, `phaseA6ReleaseAudit.spec.ts` (8 viewports) | Verified |
+
+| Adaptive Smooth Conics (A6.1A) | `generalConic.ts` (`adaptiveSampleParametric`), `tikzExporter.ts` | `phaseA61SmoothConicsAndLabels.test.ts` (`<0.5px` chord error) | `phaseA61UatCorrections.spec.ts` | Verified |
+| Simplified Single-Field Label UX & Export Fidelity (A6.1B–F) | `labelEngine.ts` (`inferDisplayLabelMode`), `MathematicalLabelEditor.tsx`, `PropertiesInspector.tsx`, `exportScene.ts`, `pdfExporter.ts` | `phaseA61SmoothConicsAndLabels.test.ts` | `phaseA61UatCorrections.spec.ts` (`B'` → `$\frac{A}{B}$`) | Verified |

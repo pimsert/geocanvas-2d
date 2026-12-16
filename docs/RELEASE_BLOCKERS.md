@@ -13,3 +13,5 @@
 - **Physical mobile device testing**: Verified across 8 emulated viewports on Chromium/Firefox/WebKit; physical iOS/Android hardware testing remains manual.
 - **4-point parabola branch identity**: Sorted by canonical axis angle in $[0, \pi)$ with explicit near-merging branch warning (`inspector-conic-warnings`); topological homotopy tracking across continuous drag is not guaranteed.
 - **Pure Vector ASCII PDF**: Non-ASCII Thai/LaTeX labels require Hybrid Publication PDF or XeLaTeX TikZ export.
+
+- **UAT Blockers Resolved in `1.1.0-rc.2` (Phase A6.1)**: Angular 4-point parabola rendering, dual competing label inputs, and transformed point `B'` custom LaTeX export fallback (`B'` instead of `$\frac{A}{B}$`) are all resolved and independently verified.

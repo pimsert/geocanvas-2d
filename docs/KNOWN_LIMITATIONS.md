@@ -16,3 +16,5 @@
 - **4-Point Parabola Branch Ordering**: Branches are deterministically sorted by canonical axis angle in $[0, \pi)$; near-merging branches or continuous rotation across $0/\pi$ may swap `branchIndex` 0 and 1 (explicitly disclosed via `inspector-conic-warnings`).
 - **Numerical Calculus Disclaimers**: Numerical integration, differentiation, root finding, and adaptive region area are finite-budget numerical approximations, not symbolic CAS proofs; singularities, clipping, and polar repeated traversal are explicitly disclosed via warnings.
 - **Mobile Physical Devices**: Responsive layouts and rendered square grids are verified across 8 Playwright emulated viewports (Chromium/Firefox/WebKit); physical iOS/Android hardware touch testing has not been performed.
+
+- **SVG Plain Text Math Fallback (`v1.1.0-rc.2`)**: Standalone SVG uses safe native `<text>` with readable Unicode/inline math fallback (e.g., `(A)/(B)`) without `<foreignObject>` HTML; use TikZ/XeLaTeX or Hybrid Publication PDF for full stacked LaTeX typography.
