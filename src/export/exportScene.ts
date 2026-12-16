@@ -345,8 +345,47 @@ export function buildExportScene(
   const evalsRecord: Record<ObjectId, EvaluatedObject> = {};
   for (const [eid, eobj] of evals.entries()) evalsRecord[eid] = eobj;
   const placedLabelBoxes: Array<{ x: number; y: number; w: number; h: number }> = [];
+  const emittedCustomLabelIds = new Set<string>();
+
+  const pushResolvedPoint = (
+    def: GeometryDocument['objects'][string],
+    ev: EvaluatedObject,
+    x: number,
+    y: number,
+    opts: { radiusPt: number; fillColor: string; strokeColor: string }
+  ) => {
+    const lbl = resolveObjectLabelContent(def, ev);
+    const [ox, oy] = resolveEffectiveLabelOffset({
+      def,
+      anchorWorld: [x, y],
+      objects: doc.objects,
+      evals: evalsRecord,
+      bbox: bounds,
+      boardWidthPx: exportWidthPx,
+      boardHeightPx: exportHeightPx,
+      placedBoxes: placedLabelBoxes,
+    });
+    points.push({
+      id: def.id,
+      name: def.name,
+      x,
+      y,
+      radiusPt: opts.radiusPt,
+      fillColor: opts.fillColor,
+      strokeColor: opts.strokeColor,
+      labelVisible: options.includeLabels && def.style.labelVisible,
+      labelOffsetX: ox,
+      labelOffsetY: oy,
+      labelText: lbl.text,
+      labelContentType: lbl.contentType,
+      labelColor: preset.monochrome ? preset.labelColor : (def.style.labelColor || preset.labelColor),
+      labelFontSize: def.style.fontSize * preset.fontSizeScale,
+      auxiliary: def.auxiliary,
+    });
+  };
 
   const emitCustomNonPointLabel = (def: GeometryDocument['objects'][string], ev: EvaluatedObject) => {
+    if (emittedCustomLabelIds.has(def.id)) return;
     if (!options.includeLabels || !def.style.labelVisible) return;
     const hasCustomLabel =
       (def.style.labelMode !== undefined && def.style.labelMode !== 'name') ||
@@ -367,6 +406,7 @@ export function buildExportScene(
       boardHeightPx: exportHeightPx,
       placedBoxes: placedLabelBoxes,
     });
+    emittedCustomLabelIds.add(def.id);
     texts.push({
       id: `${def.id}__label`,
       name: `${def.name}_label`,
@@ -498,33 +538,10 @@ export function buildExportScene(
     const dash: 0 | 1 | 2 | 3 = def.auxiliary && preset.monochrome ? preset.auxiliaryDash : def.style.dash;
 
     if (isPointKind(def.kind) && 'x' in ev && ev.x !== undefined && ev.y !== undefined) {
-      const lbl = resolveObjectLabelContent(def, ev);
-      const [ox, oy] = resolveEffectiveLabelOffset({
-        def,
-        anchorWorld: [ev.x, ev.y],
-        objects: doc.objects,
-        evals: evalsRecord,
-        bbox: bounds,
-        boardWidthPx: exportWidthPx,
-        boardHeightPx: exportHeightPx,
-        placedBoxes: placedLabelBoxes,
-      });
-      points.push({
-        id,
-        name: def.name,
-        x: ev.x,
-        y: ev.y,
+      pushResolvedPoint(def, ev, ev.x, ev.y, {
         radiusPt: def.style.pointSize * preset.pointSizeScale,
         fillColor: preset.monochrome ? preset.pointFill : def.style.fillColor,
         strokeColor: preset.pointStroke,
-        labelVisible: options.includeLabels && def.style.labelVisible,
-        labelOffsetX: ox,
-        labelOffsetY: oy,
-        labelText: lbl.text,
-        labelContentType: lbl.contentType,
-        labelColor: preset.monochrome ? preset.labelColor : (def.style.labelColor || preset.labelColor),
-        labelFontSize: def.style.fontSize * preset.fontSizeScale,
-        auxiliary: def.auxiliary,
       });
       continue;
     }
@@ -549,6 +566,7 @@ export function buildExportScene(
           auxiliary: def.auxiliary,
         });
       }
+      emitCustomNonPointLabel(def, ev);
       continue;
     }
 
@@ -565,6 +583,7 @@ export function buildExportScene(
         fillOpacity: def.style.fillOpacity * preset.fillOpacityScale,
         auxiliary: def.auxiliary,
       });
+      emitCustomNonPointLabel(def, ev);
       continue;
     }
 
@@ -580,23 +599,16 @@ export function buildExportScene(
         fillOpacity: def.style.fillOpacity * preset.fillOpacityScale,
         auxiliary: def.auxiliary,
       });
+      emitCustomNonPointLabel(def, ev);
       continue;
     }
 
     if (def.kind === 'transformed_object' && ev.kind === 'transformed_object') {
       if (ev.shapeKind === 'point' && ev.x !== undefined && ev.y !== undefined) {
-        points.push({
-          id,
-          name: def.name,
-          x: ev.x,
-          y: ev.y,
+        pushResolvedPoint(def, ev, ev.x, ev.y, {
           radiusPt: def.style.pointSize * preset.pointSizeScale,
           fillColor: preset.monochrome ? preset.pointFill : def.style.fillColor,
           strokeColor: preset.pointStroke,
-          labelVisible: options.includeLabels && def.style.labelVisible,
-          labelOffsetX: def.style.labelOffsetX,
-          labelOffsetY: def.style.labelOffsetY,
-          auxiliary: def.auxiliary,
         });
       } else if (
         (ev.shapeKind === 'line' ||
@@ -621,6 +633,7 @@ export function buildExportScene(
             auxiliary: def.auxiliary,
           });
         }
+        emitCustomNonPointLabel(def, ev);
       } else if (ev.shapeKind === 'circle' && ev.center && ev.radius !== undefined) {
         circles.push({
           id,
@@ -634,6 +647,7 @@ export function buildExportScene(
           fillOpacity: def.style.fillOpacity * preset.fillOpacityScale,
           auxiliary: def.auxiliary,
         });
+        emitCustomNonPointLabel(def, ev);
       } else if (ev.shapeKind === 'polygon' && ev.vertices && ev.vertices.length >= 3) {
         polygons.push({
           id,
@@ -646,6 +660,7 @@ export function buildExportScene(
           fillOpacity: def.style.fillOpacity * preset.fillOpacityScale,
           auxiliary: def.auxiliary,
         });
+        emitCustomNonPointLabel(def, ev);
       }
       continue;
     }
@@ -682,6 +697,7 @@ export function buildExportScene(
           });
         }
       }
+      emitCustomNonPointLabel(def, ev);
       continue;
     }
 
@@ -835,23 +851,16 @@ export function buildExportScene(
           );
         }
       }
+      emitCustomNonPointLabel(def, ev);
       continue;
     }
 
     if (def.kind === 'conic_feature' && ev.kind === 'conic_feature') {
       if (ev.shapeKind === 'point' && ev.x !== undefined && ev.y !== undefined) {
-        points.push({
-          id,
-          name: def.name,
-          x: ev.x,
-          y: ev.y,
+        pushResolvedPoint(def, ev, ev.x, ev.y, {
           radiusPt: def.style.pointSize,
           fillColor: resolveStroke(def.style.fillColor, def.auxiliary),
           strokeColor: '#ffffff',
-          labelVisible: options.includeLabels && def.style.labelVisible,
-          labelOffsetX: def.style.labelOffsetX,
-          labelOffsetY: def.style.labelOffsetY,
-          auxiliary: def.auxiliary,
         });
       } else if (ev.shapeKind === 'line' && ev.p1 && ev.p2 && ev.stdform) {
         const clipped = clipLineToBBox(
@@ -871,6 +880,7 @@ export function buildExportScene(
             auxiliary: def.auxiliary,
           });
         }
+        emitCustomNonPointLabel(def, ev);
       }
       continue;
     }
@@ -1001,7 +1011,8 @@ export function buildExportScene(
 
     if (def.kind === 'text_annotation' && ev.kind === 'text_annotation' && ev.x !== undefined && ev.y !== undefined) {
       if (options.includeLabels) {
-        texts.push({
+        emittedCustomLabelIds.add(def.id);
+    texts.push({
           id,
           name: def.name,
           x: ev.x,
