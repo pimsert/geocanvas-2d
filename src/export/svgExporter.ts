@@ -1,4 +1,6 @@
 import type { ExportScene } from './exportScene';
+import type { CompiledExportLabel } from './mathSvgRenderer';
+import { makeMathLabelCacheKey, prepareSceneMathLabels } from './mathSvgLoader';
 import { computeSharedSquareGridStep } from '../geometry/validation/gridMetrics';
 
 function xmlEscape(raw: string): string {
@@ -77,10 +79,69 @@ export function formatReadableMathText(raw: string, contentType: 'plain' | 'late
     .replace(/_3/g, '₃');
 }
 
+function leaderDashAttr(style: 'solid' | 'dashed' | 'dotted'): string {
+  if (style === 'dotted') return ' stroke-dasharray="2,3"';
+  if (style === 'dashed') return ' stroke-dasharray="5,3.5"';
+  return '';
+}
+
 /**
- * Generate a clean, standalone, self-contained XML SVG from an ExportScene.
- * Zero JavaScript, zero event handlers, zero external resources, zero JSXGraph DOM artifacts.
+ * Render a compiled plain/LaTeX/mixed label into standalone SVG markup using:
+ * - Native shaped <text> for Thai/English plain runs
+ * - Self-contained MathJax SVG vector glyph <g> paths for math runs (zero foreignObject, zero external fonts)
  */
+export function renderCompiledLabelToSvgMarkup(params: {
+  compiled: CompiledExportLabel;
+  x: number;
+  baselineY: number;
+  color: string;
+  fontSize: number;
+  fontFamily: string;
+  idAttr?: string;
+}): string {
+  const { compiled, x, baselineY, color, fontSize, fontFamily, idAttr } = params;
+  const f = (n: number) => n.toFixed(2);
+  const safeColor = xmlEscape(color);
+  const parts: string[] = [];
+  let cursorX = x;
+
+  for (const seg of compiled.segments) {
+    if (seg.kind === 'text') {
+      if (seg.text.length > 0) {
+        parts.push(
+          `<text x="${f(cursorX)}" y="${f(baselineY)}" font-family="${xmlEscape(fontFamily)}" font-size="${fontSize.toFixed(1)}" fill="${safeColor}" xml:space="preserve">${xmlEscape(seg.text)}</text>`
+        );
+      }
+      cursorX += seg.estWidthPx;
+    } else {
+      const [vbX, vbY, vbW, vbH] = seg.glyph.viewBox;
+      const scaleX = vbW > 0 ? seg.widthPx / vbW : 0.01;
+      const scaleY = vbH > 0 ? seg.heightPx / vbH : scaleX;
+      // Align formula top-left so its mathematical baseline sits cleanly at baselineY
+      const topY = baselineY - (seg.heightPx - seg.baselineDropPx);
+      const tx = cursorX - vbX * scaleX;
+      const ty = topY - vbY * scaleY;
+      // Replace currentColor inside MathJax inner SVG with explicit label color
+      const coloredInner = seg.glyph.innerSvg.replace(/currentColor/g, safeColor);
+      parts.push(
+        `<g transform="translate(${f(tx)},${f(ty)}) scale(${scaleX.toFixed(5)},${scaleY.toFixed(5)})" fill="${safeColor}" stroke="${safeColor}">${coloredInner}</g>`
+      );
+      cursorX += seg.widthPx;
+    }
+  }
+
+  const idPart = idAttr ? ` id="${xmlEscape(idAttr)}"` : '';
+  return `<g${idPart} class="tg-math-label">${parts.join('')}</g>`;
+}
+
+/**
+ * Asynchronous publication SVG export that lazy-loads MathJax SVG glyph paths
+ * for every LaTeX & mixed Thai/LaTeX label before emitting standalone SVG.
+ */
+export async function exportSceneToSvgAsync(scene: ExportScene): Promise<string> {
+  await prepareSceneMathLabels(scene);
+  return exportSceneToSvg(scene);
+}
 export function exportSceneToSvg(scene: ExportScene): string {
   // 1 mm = 3.7795275591 SVG px (96 DPI CSS standard)
   const MM_TO_PX = 96 / 25.4;
@@ -270,6 +331,17 @@ export function exportSceneToSvg(scene: ExportScene): string {
     lines.push(`    </g>`);
   }
 
+  // Label Leader Lines (Presentation-only, never part of mathematical geometry)
+  if (scene.leaders && scene.leaders.length > 0) {
+    lines.push(`    <g id="layer-leaders" fill="none">`);
+    for (const ldr of scene.leaders) {
+      lines.push(
+        `      <line id="obj-${xmlEscape(ldr.id)}" x1="${f(sx(ldr.p1[0]))}" y1="${f(sy(ldr.p1[1]))}" x2="${f(sx(ldr.p2[0]))}" y2="${f(sy(ldr.p2[1]))}" stroke="${xmlEscape(ldr.color)}" stroke-width="${ldr.width.toFixed(2)}" stroke-opacity="${ldr.opacity.toFixed(2)}"${leaderDashAttr(ldr.style)} stroke-linecap="round" />`
+      );
+    }
+    lines.push(`    </g>`);
+  }
+
   // Points & Point Labels
   if (scene.points.length > 0) {
     lines.push(`    <g id="layer-points">`);
@@ -280,15 +352,31 @@ export function exportSceneToSvg(scene: ExportScene): string {
         `      <circle id="obj-${xmlEscape(pt.id)}" cx="${f(px)}" cy="${f(py)}" r="${pt.radiusPt.toFixed(2)}" fill="${xmlEscape(pt.fillColor)}" stroke="${xmlEscape(pt.strokeColor)}" stroke-width="1.4" />`
       );
       if (pt.labelVisible) {
-        const labelDisplay = formatReadableMathText(
-          pt.labelText ?? pt.name,
-          pt.labelContentType ?? 'plain'
-        );
+        const rawText = pt.labelText ?? pt.name;
+        const contentType = pt.labelContentType ?? 'plain';
         const labelSize = pt.labelFontSize ?? 13 * scene.preset.fontSizeScale;
         const labelFill = pt.labelColor ?? scene.preset.labelColor;
-        lines.push(
-          `      <text x="${f(px + pt.labelOffsetX)}" y="${f(py - pt.labelOffsetY)}" font-family="${xmlEscape(scene.preset.fontFamily)}" font-size="${labelSize.toFixed(1)}" font-weight="600" fill="${xmlEscape(labelFill)}">${xmlEscape(labelDisplay)}</text>`
-        );
+        const compiled =
+          contentType !== 'plain' && scene.compiledLabels
+            ? scene.compiledLabels[makeMathLabelCacheKey(rawText, contentType, labelSize)]
+            : undefined;
+        if (compiled && compiled.segments.length > 0) {
+          lines.push(
+            `      ${renderCompiledLabelToSvgMarkup({
+              compiled,
+              x: px + pt.labelOffsetX,
+              baselineY: py - pt.labelOffsetY,
+              color: labelFill,
+              fontSize: labelSize,
+              fontFamily: scene.preset.fontFamily,
+            })}`
+          );
+        } else {
+          const labelDisplay = formatReadableMathText(rawText, contentType);
+          lines.push(
+            `      <text x="${f(px + pt.labelOffsetX)}" y="${f(py - pt.labelOffsetY)}" font-family="${xmlEscape(scene.preset.fontFamily)}" font-size="${labelSize.toFixed(1)}" font-weight="600" fill="${xmlEscape(labelFill)}">${xmlEscape(labelDisplay)}</text>`
+          );
+        }
       }
     }
     lines.push(`    </g>`);
@@ -298,10 +386,28 @@ export function exportSceneToSvg(scene: ExportScene): string {
   if (scene.texts.length > 0) {
     lines.push(`    <g id="layer-texts">`);
     for (const txt of scene.texts) {
-      const display = formatReadableMathText(txt.text, txt.contentType);
-      lines.push(
-        `      <text id="obj-${xmlEscape(txt.id)}" x="${f(sx(txt.x))}" y="${f(sy(txt.y))}" font-family="${xmlEscape(txt.fontFamily)}" font-size="${txt.fontSize.toFixed(1)}" fill="${xmlEscape(txt.color)}">${xmlEscape(display)}</text>`
-      );
+      const compiled =
+        txt.contentType !== 'plain' && scene.compiledLabels
+          ? scene.compiledLabels[makeMathLabelCacheKey(txt.text, txt.contentType, txt.fontSize)]
+          : undefined;
+      if (compiled && compiled.segments.length > 0) {
+        lines.push(
+          `      ${renderCompiledLabelToSvgMarkup({
+            compiled,
+            x: sx(txt.x),
+            baselineY: sy(txt.y),
+            color: txt.color,
+            fontSize: txt.fontSize,
+            fontFamily: txt.fontFamily,
+            idAttr: `obj-${txt.id}`,
+          })}`
+        );
+      } else {
+        const display = formatReadableMathText(txt.text, txt.contentType);
+        lines.push(
+          `      <text id="obj-${xmlEscape(txt.id)}" x="${f(sx(txt.x))}" y="${f(sy(txt.y))}" font-family="${xmlEscape(txt.fontFamily)}" font-size="${txt.fontSize.toFixed(1)}" fill="${xmlEscape(txt.color)}">${xmlEscape(display)}</text>`
+        );
+      }
     }
     lines.push(`    </g>`);
   }

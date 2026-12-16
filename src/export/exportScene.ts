@@ -18,9 +18,12 @@ import {
 } from '../geometry/model/document';
 import {
   resolveEffectiveLabelOffset,
+  resolveLeaderLineGeometry,
   resolveObjectAnchor,
+  resolveObjectLabelColor,
   resolveObjectLabelContent,
 } from '../geometry/labels/labelEngine';
+import type { CompiledExportLabel } from './mathSvgRenderer';
 import { degToRad, formatAngleLabel, formatPiFractionLatex } from '../mathematics/polar';
 import {
   ACADEMIC_STYLE_PRESETS,
@@ -180,6 +183,16 @@ export interface SceneRegion {
   auxiliary: boolean;
 }
 
+export interface SceneLeaderLine {
+  id: ObjectId;
+  p1: Vec2;
+  p2: Vec2;
+  style: 'solid' | 'dashed' | 'dotted';
+  width: number;
+  opacity: number;
+  color: string;
+}
+
 export interface ExportScene {
   widthMm: number;
   heightMm: number;
@@ -195,6 +208,9 @@ export interface ExportScene {
   curves: SceneCurve[];
   markers: SceneMarker[];
   texts: SceneText[];
+  leaders: SceneLeaderLine[];
+  compiledLabels?: Record<string, CompiledExportLabel>;
+  warnings?: string[];
   skippedUndefinedCount: number;
 }
 
@@ -334,6 +350,7 @@ export function buildExportScene(
   const curves: SceneCurve[] = [];
   const markers: SceneMarker[] = [];
   const texts: SceneText[] = [];
+  const leaders: SceneLeaderLine[] = [];
   let skippedUndefinedCount = 0;
 
   const [bxMinAll, byMaxAll, bxMaxAll, byMinAll] = bounds;
@@ -346,6 +363,46 @@ export function buildExportScene(
   for (const [eid, eobj] of evals.entries()) evalsRecord[eid] = eobj;
   const placedLabelBoxes: Array<{ x: number; y: number; w: number; h: number }> = [];
   const emittedCustomLabelIds = new Set<string>();
+
+  const emitLeaderForLabel = (
+    def: GeometryDocument['objects'][string],
+    ev: EvaluatedObject,
+    anchorWorld: Vec2,
+    ox: number,
+    oy: number,
+    labelText: string,
+    fontSize: number,
+    labelColor: string
+  ) => {
+    const anchorSx = ((anchorWorld[0] - bounds[0]) / Math.max(1e-9, bounds[2] - bounds[0])) * exportWidthPx;
+    const anchorSy = ((bounds[1] - anchorWorld[1]) / Math.max(1e-9, bounds[1] - bounds[3])) * exportHeightPx;
+    const estW = Math.min(200, Math.max(24, labelText.length * 7.5 + 10));
+    const estH = fontSize + 10;
+    const geo = resolveLeaderLineGeometry({
+      def,
+      ev,
+      anchorX: anchorSx,
+      anchorY: anchorSy,
+      labelBox: {
+        left: anchorSx + ox - estW * 0.2,
+        top: anchorSy - oy - estH * 0.5,
+        width: estW,
+        height: estH,
+      },
+      labelColor,
+      grayscale: preset.monochrome,
+    });
+    if (!geo) return;
+    leaders.push({
+      id: `${def.id}__leader`,
+      p1: [bounds[0] + geo.x1 * worldPerPxX, bounds[1] - geo.y1 * worldPerPxY],
+      p2: [bounds[0] + geo.x2 * worldPerPxX, bounds[1] - geo.y2 * worldPerPxY],
+      style: geo.style,
+      width: geo.width,
+      opacity: geo.opacity,
+      color: geo.color,
+    });
+  };
 
   const pushResolvedPoint = (
     def: GeometryDocument['objects'][string],
@@ -365,6 +422,12 @@ export function buildExportScene(
       boardHeightPx: exportHeightPx,
       placedBoxes: placedLabelBoxes,
     });
+    const labelColor = resolveObjectLabelColor(def, {
+      fallbackColor: preset.labelColor,
+      grayscale: preset.monochrome,
+    });
+    const labelFontSize = def.style.fontSize * preset.fontSizeScale;
+    const labelVisible = options.includeLabels && def.style.labelVisible && !lbl.hidden;
     points.push({
       id: def.id,
       name: def.name,
@@ -373,29 +436,36 @@ export function buildExportScene(
       radiusPt: opts.radiusPt,
       fillColor: opts.fillColor,
       strokeColor: opts.strokeColor,
-      labelVisible: options.includeLabels && def.style.labelVisible,
+      labelVisible,
       labelOffsetX: ox,
       labelOffsetY: oy,
       labelText: lbl.text,
       labelContentType: lbl.contentType,
-      labelColor: preset.monochrome ? preset.labelColor : (def.style.labelColor || preset.labelColor),
-      labelFontSize: def.style.fontSize * preset.fontSizeScale,
+      labelColor,
+      labelFontSize,
       auxiliary: def.auxiliary,
     });
+    if (labelVisible && lbl.text.trim()) {
+      emitLeaderForLabel(def, ev, [x, y], ox, oy, lbl.text, labelFontSize, labelColor);
+    }
   };
 
   const emitCustomNonPointLabel = (def: GeometryDocument['objects'][string], ev: EvaluatedObject) => {
     if (emittedCustomLabelIds.has(def.id)) return;
     if (!options.includeLabels || !def.style.labelVisible) return;
+    const valMode = def.style.labelValueDisplayMode;
+    if (valMode === 'hidden') return;
     const hasCustomLabel =
       (def.style.labelMode !== undefined && def.style.labelMode !== 'name') ||
+      valMode === 'value_only' ||
+      valMode === 'label_and_value' ||
       Boolean(def.style.labelCaption && def.style.labelCaption.trim().length > 0) ||
       def.style.labelPlacementMode === 'manual';
     if (!hasCustomLabel) return;
     const anchor = resolveObjectAnchor(def, ev, bounds);
     if (!anchor) return;
     const content = resolveObjectLabelContent(def, ev);
-    if (!content.text.trim()) return;
+    if (content.hidden || !content.text.trim()) return;
     const [ox, oy] = resolveEffectiveLabelOffset({
       def,
       anchorWorld: anchor,
@@ -406,6 +476,11 @@ export function buildExportScene(
       boardHeightPx: exportHeightPx,
       placedBoxes: placedLabelBoxes,
     });
+    const labelColor = resolveObjectLabelColor(def, {
+      fallbackColor: preset.labelColor,
+      grayscale: preset.monochrome,
+    });
+    const labelFontSize = def.style.fontSize * preset.fontSizeScale;
     emittedCustomLabelIds.add(def.id);
     texts.push({
       id: `${def.id}__label`,
@@ -415,10 +490,11 @@ export function buildExportScene(
       text: content.text,
       contentType: content.contentType,
       displayMode: false,
-      fontSize: def.style.fontSize * preset.fontSizeScale,
-      color: preset.monochrome ? preset.labelColor : (def.style.labelColor || preset.labelColor),
+      fontSize: labelFontSize,
+      color: labelColor,
       fontFamily: preset.fontFamily,
     });
+    emitLeaderForLabel(def, ev, anchor, ox, oy, content.text, labelFontSize, labelColor);
   };
 
   const resolveStroke = (orig: string, isAux: boolean) =>
@@ -1057,6 +1133,7 @@ export function buildExportScene(
     curves,
     markers,
     texts,
+    leaders,
     skippedUndefinedCount,
   };
 }

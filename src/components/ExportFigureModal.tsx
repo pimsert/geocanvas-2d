@@ -7,7 +7,7 @@ import {
 import type { PdfPageMode, PdfTypographyMode } from '../export/pdfExporter';
 import { computePngDimensions, exportSceneToPng } from '../export/pngExporter';
 import { ACADEMIC_STYLE_PRESETS, type AcademicStylePresetId } from '../export/stylePresets';
-import { exportSceneToSvg } from '../export/svgExporter';
+import { exportSceneToSvg, exportSceneToSvgAsync } from '../export/svgExporter';
 import {
   exportSceneToTikz,
   type ThaiFontPreset,
@@ -95,7 +95,21 @@ export function ExportFigureModal() {
     [open, doc, exportOpts, boundingBox]
   );
 
-  const svgCode = useMemo(() => (scene ? exportSceneToSvg(scene) : ''), [scene]);
+  const [preparedSvgCode, setPreparedSvgCode] = useState<string>('');
+  const syncFallbackSvg = useMemo(() => (scene ? exportSceneToSvg(scene) : ''), [scene]);
+
+  useEffect(() => {
+    if (!open || !scene) return;
+    let cancelled = false;
+    void exportSceneToSvgAsync(scene).then((svg) => {
+      if (!cancelled) setPreparedSvgCode(svg);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, scene]);
+
+  const svgCode = preparedSvgCode || syncFallbackSvg;
   const tikzCode = useMemo(
     () =>
       scene && format === 'tikz'
@@ -121,8 +135,9 @@ export function ExportFigureModal() {
   const handleDownload = async () => {
     setStatusMsg(null);
     if (format === 'svg') {
-      triggerDownload(new Blob([svgCode], { type: 'image/svg+xml;charset=utf-8' }), `${safeBase}.svg`);
-      setStatusMsg({ kind: 'ok', text: `Exported ${safeBase}.svg (${svgCode.length} bytes)` });
+      const finalSvg = await exportSceneToSvgAsync(scene);
+      triggerDownload(new Blob([finalSvg], { type: 'image/svg+xml;charset=utf-8' }), `${safeBase}.svg`);
+      setStatusMsg({ kind: 'ok', text: `Exported ${safeBase}.svg (${finalSvg.length} bytes)` });
       return;
     }
     if (format === 'png') {
@@ -139,11 +154,12 @@ export function ExportFigureModal() {
       return;
     }
     if (format === 'pdf') {
-      const { exportSceneToVectorPdf } = await import('../export/pdfExporter');
-      const res = exportSceneToVectorPdf(scene, {
+      const { exportSceneToVectorPdfAsync } = await import('../export/pdfExporter');
+      const res = await exportSceneToVectorPdfAsync(scene, {
         pageMode: pdfPageMode,
         marginMm: 12,
         typographyMode: pdfTypographyMode,
+        hybridLabelDpi: dpi >= 600 ? 600 : 300,
       });
       triggerDownload(res.blob, `${safeBase}_${pdfPageMode}.pdf`);
       const modeTag = res.mode === 'hybrid_labels' ? 'Hybrid PDF' : 'Vector PDF';
