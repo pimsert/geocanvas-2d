@@ -197,7 +197,7 @@ export function Header({ onResetViewport }: HeaderProps) {
             {fileMenuOpen && (
               <div
                 data-testid="file-menu-dropdown"
-                className="absolute left-0 mt-1 w-56 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-lg py-1.5 z-50 text-xs"
+                className="absolute left-0 mt-1 w-68 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-lg py-1.5 z-50 text-xs"
               >
                 <button
                   type="button"
@@ -211,6 +211,11 @@ export function Header({ onResetViewport }: HeaderProps) {
                 <button
                   type="button"
                   data-testid="menu-open-library"
+                  title={
+                    isTh
+                      ? 'คลังโครงงานเก็บในเบราว์เซอร์ (IndexedDB) แยกตามโดเมน เช่น localhost, Preview และเว็บจริง'
+                      : 'Project Library is browser-local (IndexedDB) and separate per origin (localhost, preview, production).'
+                  }
                   onClick={() => {
                     setFileMenuOpen(false);
                     setLibraryOpen(true);
@@ -221,50 +226,76 @@ export function Header({ onResetViewport }: HeaderProps) {
                   <span className="text-[10px] text-slate-400">Ctrl+O</span>
                 </button>
                 <div className="my-1 border-t border-slate-200 dark:border-slate-800" />
+                <div className="px-3 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                  {isTh ? 'คลังโครงงานในเบราว์เซอร์ (Local)' : 'Browser Project Library'}
+                </div>
                 <button
                   type="button"
                   data-testid="menu-save"
+                  title={
+                    isTh
+                      ? 'บันทึกลงคลังโครงงานของเบราว์เซอร์นี้ (IndexedDB) แยกตามโดเมน (localhost / Preview / เว็บจริง) โดยไม่ดาวน์โหลดไฟล์'
+                      : 'Saves to browser-local IndexedDB for this origin only (localhost, preview, and production are separate). Does not download a file.'
+                  }
                   onClick={() => {
                     setFileMenuOpen(false);
                     void saveCurrentProject(currentDoc);
                   }}
                   className="w-full text-left px-3 py-1.5 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 flex items-center justify-between cursor-pointer"
                 >
-                  <span>{isTh ? 'บันทึก' : 'Save'}</span>
+                  <span>{isTh ? 'บันทึกลงคลังโครงงาน' : 'Save to Project Library'}</span>
                   <span className="text-[10px] text-slate-400">Ctrl+S</span>
                 </button>
                 <button
                   type="button"
                   data-testid="menu-save-as"
+                  title={
+                    isTh
+                      ? 'สร้างโครงงานสำเนาใหม่ในคลังโครงงานของเบราว์เซอร์นี้'
+                      : 'Creates a new project copy in this browser’s Project Library.'
+                  }
                   onClick={() => {
                     setFileMenuOpen(false);
                     void saveAsNewProject(currentDoc, `${projectTitle} (Copy)`);
                   }}
                   className="w-full text-left px-3 py-1.5 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 flex items-center justify-between cursor-pointer"
                 >
-                  <span>{isTh ? 'บันทึกเป็นสำเนาใหม่' : 'Save As Copy'}</span>
+                  <span>{isTh ? 'บันทึกเป็นโครงงานใหม่' : 'Save as New Project'}</span>
                   <span className="text-[10px] text-slate-400">Ctrl+Shift+S</span>
                 </button>
                 <div className="my-1 border-t border-slate-200 dark:border-slate-800" />
+                <div className="px-3 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                  {isTh ? 'ไฟล์สำรองแบบพกพา (.thaigeo)' : 'Portable Project File'}
+                </div>
                 <button
                   type="button"
                   data-testid="menu-download-file"
+                  title={
+                    isTh
+                      ? 'ดาวน์โหลดไฟล์ .thaigeo ลงเครื่องเพื่อสำรองข้อมูลหรือนำไปเปิดบนเครื่องอื่น/เบราว์เซอร์อื่น'
+                      : 'Downloads a portable .thaigeo backup file that can be transferred to another computer or browser.'
+                  }
                   onClick={handleDownload}
                   className="w-full text-left px-3 py-1.5 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 flex items-center gap-1.5 cursor-pointer"
                 >
-                  <Download className="w-3.5 h-3.5" />
-                  <span>{isTh ? 'ดาวน์โหลด .thaigeo' : 'Download .thaigeo'}</span>
+                  <Download className="w-3.5 h-3.5 shrink-0" />
+                  <span>{isTh ? 'บันทึกเป็นไฟล์ (.thaigeo)' : 'Save Project File (.thaigeo)'}</span>
                 </button>
                 <button
                   type="button"
                   data-testid="menu-import-file"
+                  title={
+                    isTh
+                      ? 'เปิดหรือนำเข้าไฟล์ .thaigeo จากเครื่องคอมพิวเตอร์ของคุณ'
+                      : 'Open or import a portable .thaigeo project file from your computer.'
+                  }
                   onClick={() => {
                     setFileMenuOpen(false);
                     setLibraryOpen(true);
                   }}
                   className="w-full text-left px-3 py-1.5 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 cursor-pointer"
                 >
-                  {isTh ? 'นำเข้าไฟล์ .thaigeo...' : 'Import .thaigeo...'}
+                  {isTh ? 'เปิดไฟล์ (.thaigeo)' : 'Open Project File (.thaigeo)'}
                 </button>
               </div>
             )}
