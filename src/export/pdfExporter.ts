@@ -115,12 +115,61 @@ function rasterizeLabelPatch(
     const ctx = canvas.getContext('2d');
     if (!ctx) return null;
 
-    const displayText = formatReadableMathText(txt.text, txt.contentType);
     const pxPerMm = dpi / 25.4;
     const fontSizePt = Math.max(8, txt.fontSize * 0.72 * fontScale);
     const fontSizePx = Math.round((fontSizePt / 72) * dpi);
     const fontFamily =
       '"Sarabun", "TH Sarabun New", "Noto Sans Thai", "Segoe UI", "DejaVu Sans", sans-serif';
+    const mathFontFamily = '"Cambria Math", "Times New Roman", Georgia, serif';
+
+    // Render pure LaTeX fractions (e.g. \frac{A}{B}) as genuine stacked visual fractions
+    const fracMatch =
+      txt.contentType === 'latex'
+        ? /^\s*\$?\s*\\d?frac\{([^{}]+)\}\{([^{}]+)\}\s*\$?\s*$/.exec(txt.text)
+        : null;
+
+    if (fracMatch) {
+      const numText = formatReadableMathText(fracMatch[1]!, 'latex');
+      const denText = formatReadableMathText(fracMatch[2]!, 'latex');
+      const subFontPx = Math.max(10, Math.round(fontSizePx * 0.82));
+      ctx.font = `italic ${subFontPx}px ${mathFontFamily}`;
+      const numW = ctx.measureText(numText).width;
+      const denW = ctx.measureText(denText).width;
+      const barW = Math.ceil(Math.max(numW, denW) + subFontPx * 0.4);
+      const padPx = Math.ceil(fontSizePx * 0.25);
+      const widthPx = Math.max(12, barW + padPx * 2);
+      const heightPx = Math.max(18, Math.ceil(subFontPx * 2.55) + padPx * 2);
+
+      canvas.width = widthPx;
+      canvas.height = heightPx;
+      const ctx2 = canvas.getContext('2d');
+      if (!ctx2) return null;
+      ctx2.clearRect(0, 0, widthPx, heightPx);
+      ctx2.fillStyle = txt.color || '#0f172a';
+      ctx2.strokeStyle = txt.color || '#0f172a';
+      ctx2.font = `italic ${subFontPx}px ${mathFontFamily}`;
+      ctx2.textAlign = 'center';
+      ctx2.textBaseline = 'alphabetic';
+      const midX = widthPx / 2;
+      const barY = Math.round(heightPx * 0.52);
+      ctx2.fillText(numText, midX, barY - Math.round(subFontPx * 0.22));
+      ctx2.lineWidth = Math.max(1.5, subFontPx * 0.065);
+      ctx2.beginPath();
+      ctx2.moveTo(padPx, barY);
+      ctx2.lineTo(widthPx - padPx, barY);
+      ctx2.stroke();
+      ctx2.fillText(denText, midX, barY + Math.round(subFontPx * 0.96));
+
+      const dataUrl = canvas.toDataURL('image/png');
+      if (!dataUrl.startsWith('data:image/png')) return null;
+      return {
+        dataUrl,
+        widthMm: widthPx / pxPerMm,
+        heightMm: heightPx / pxPerMm,
+      };
+    }
+
+    const displayText = formatReadableMathText(txt.text, txt.contentType);
     ctx.font = `${fontSizePx}px ${fontFamily}`;
 
     const metrics = ctx.measureText(displayText);

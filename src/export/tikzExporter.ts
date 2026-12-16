@@ -267,8 +267,9 @@ export function exportSceneToTikz(
     }
     for (const seg of cur.segments) {
       if (seg.length < 2) continue;
-      // Subsample politely to keep editable TikZ clean without giant coordinate dumps
-      const stride = Math.max(1, Math.floor(seg.length / 80));
+      // Preserve adaptive vertex density while keeping TikZ files clean and bounded
+      const maxTikzPts = 260;
+      const stride = Math.max(1, Math.floor(seg.length / maxTikzPts));
       const pts: string[] = [];
       for (let i = 0; i < seg.length; i += stride) {
         pts.push(`(${f(seg[i]![0])},${f(seg[i]![1])})`);
@@ -278,7 +279,7 @@ export function exportSceneToTikz(
         pts.push(`(${f(last[0])},${f(last[1])})`);
       }
       body.push(
-        `  \\draw[color=${col}, line width=${lw}pt${tikzDash(cur.dash)}] plot coordinates {${pts.join(' ')}};`
+        `  \\draw[color=${col}, line width=${lw}pt, line join=round${tikzDash(cur.dash)}] plot coordinates {${pts.join(' ')}};`
       );
     }
   }
