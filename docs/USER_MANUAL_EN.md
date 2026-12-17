@@ -68,3 +68,10 @@
 - **Save to Project Library (Ctrl+S)** stores projects in browser-local IndexedDB (separate per origin: localhost, preview, production) without downloading a file. **Save Project File (.thaigeo)** downloads a portable backup file transferable to other computers.
 - **Dynamic Values**: Choose `Label & value` or `Value only` to display live Cartesian/polar coordinates, segment lengths, angles, areas, perimeters, circle metrics, or line equations/slopes automatically as objects move.
 - **Color Inheritance & Leader Lines**: Choose `Inherit object` for label color, and enable optional solid/dashed/dotted leader lines under **Advanced label options**.
+
+
+## Interactive Lesson Decks (`v1.2.0-rc.1`)
+- Click **Lesson Decks** in the header to create, open, rename, duplicate, or delete interactive teaching decks.
+- Each slide holds an independent, validated `GeometryDocument` snapshot. Add blank slides, copy the current board, add saved projects from the Project Library, or batch-import multiple `.thaigeo` files, reorder slides, and add optional teaching notes.
+- **Classroom Presentation Mode**: Drag points, adjust sliders, zoom/pan live, and navigate with Left/Right arrow keys. Temporary edits stay isolated per slide without overwriting prepared material; use **Reset Slide** or **Save State** explicitly.
+- **Portable Files & Multipage PDF**: Export/import portable `.thaigeodeck` files and export all slides into a single **Multipage Hybrid Publication PDF** (one page per slide with titles and full MathJax/Thai typography).

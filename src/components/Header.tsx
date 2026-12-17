@@ -9,6 +9,7 @@ import {
   HelpCircle,
   History,
   Languages,
+  Layers,
   ListOrdered,
   Magnet,
   Moon,
@@ -26,6 +27,7 @@ import { DEMO_PROJECTS } from '../examples/demos';
 import { generateObjectId } from '../geometry/model/document';
 import { MESSAGES } from '../i18n/messages';
 import { useDocumentStore } from '../stores/documentStore';
+import { useDeckStore } from '../stores/deckStore';
 import { useProjectStore } from '../stores/projectStore';
 import { useUIStore } from '../stores/uiStore';
 import { APP_VERSION } from '../version';
@@ -80,6 +82,8 @@ export function Header({ onResetViewport }: HeaderProps) {
   const downloadCurrentProject = useProjectStore((s) => s.downloadCurrentProject);
   const setActiveProjectState = useProjectStore((s) => s.setActiveProjectState);
   const currentDoc = useDocumentStore((s) => s.document);
+  const activeDeck = useDeckStore((s) => s.activeDeck);
+  const setDeckModalOpen = useDeckStore((s) => s.setDeckModalOpen);
 
   const t = MESSAGES[locale];
   const isTh = locale === 'th';
@@ -340,6 +344,28 @@ export function Header({ onResetViewport }: HeaderProps) {
             <span className="truncate">{projectTitle}</span>
             <span className="opacity-70">•</span>
             <span className="shrink-0">{saveStatusLabel}</span>
+          </button>
+
+          {/* Lesson Decks Button (Phase A6.3) */}
+          <button
+            type="button"
+            onClick={() => setDeckModalOpen(true)}
+            data-testid="btn-lesson-decks"
+            title={isTh ? 'ชุดสื่อการสอนแบบโต้ตอบ (Lesson Decks)' : 'Interactive Lesson Decks'}
+            className={`inline-flex items-center gap-1 h-8 px-2 rounded-lg border text-xs font-medium transition cursor-pointer ${
+              activeDeck
+                ? 'bg-indigo-50 border-indigo-200 text-indigo-700 dark:bg-indigo-950/60 dark:border-indigo-700 dark:text-indigo-300'
+                : 'border-transparent text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+            }`}
+          >
+            <Layers className="w-3.5 h-3.5" />
+            <span className="hidden md:inline">
+              {activeDeck
+                ? `${isTh ? 'ชุดสื่อ' : 'Deck'} (${activeDeck.slides.length})`
+                : isTh
+                  ? 'ชุดสื่อการสอน'
+                  : 'Lesson Decks'}
+            </span>
           </button>
 
           {/* Demo Projects Dropdown */}

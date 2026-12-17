@@ -2,7 +2,36 @@ import Dexie, { type EntityTable } from 'dexie';
 import type { GeometryDocument } from '../geometry/model/document';
 
 export const THAIGEO_DB_NAME = 'ThaiGeoStudioDB';
-export const THAIGEO_DB_SCHEMA_VERSION = 1;
+export const THAIGEO_DB_SCHEMA_VERSION = 2;
+
+export interface StoredLessonSlideRecord {
+  slideId: string;
+  title: string;
+  notes: string;
+  document: GeometryDocument;
+  thumbnailSvg?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface StoredLessonDeckRecord {
+  deckId: string;
+  title: string;
+  description: string;
+  createdAt: string;
+  updatedAt: string;
+  revision: number;
+  slideCount: number;
+  slides: StoredLessonSlideRecord[];
+}
+
+export interface StoredDeckRecoveryDraftRecord {
+  deckId: string;
+  title: string;
+  baseRevision: number;
+  updatedAt: string;
+  slides: StoredLessonSlideRecord[];
+}
 
 export interface StoredProjectRecord {
   projectId: string;
@@ -46,14 +75,25 @@ export class ThaiGeoDatabase extends Dexie {
   snapshots!: EntityTable<StoredSnapshotRecord, 'id'>;
   recoveryDrafts!: EntityTable<StoredRecoveryDraftRecord, 'projectId'>;
   preferences!: EntityTable<StoredPreferenceRecord, 'key'>;
+  decks!: EntityTable<StoredLessonDeckRecord, 'deckId'>;
+  deckRecoveryDrafts!: EntityTable<StoredDeckRecoveryDraftRecord, 'deckId'>;
 
   constructor(dbName: string = THAIGEO_DB_NAME) {
     super(dbName);
+    this.version(1).stores({
+      projects: 'projectId, title, updatedAt, createdAt, revision',
+      snapshots: '++id, projectId, revision, createdAt',
+      recoveryDrafts: 'projectId, baseRevision, updatedAt',
+      preferences: 'key',
+    });
+    // Non-destructive v2 upgrade: preserves all existing v1 projects, snapshots, recoveryDrafts & preferences
     this.version(THAIGEO_DB_SCHEMA_VERSION).stores({
       projects: 'projectId, title, updatedAt, createdAt, revision',
       snapshots: '++id, projectId, revision, createdAt',
       recoveryDrafts: 'projectId, baseRevision, updatedAt',
       preferences: 'key',
+      decks: 'deckId, title, updatedAt, createdAt, revision',
+      deckRecoveryDrafts: 'deckId, baseRevision, updatedAt',
     });
   }
 }

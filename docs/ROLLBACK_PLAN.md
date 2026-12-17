@@ -25,3 +25,9 @@
   1. Instant traffic rollback via Vercel Dashboard → promote the previous known-good `ee9c8ba` Production deployment.
   2. Git rollback via non-destructive `git revert -m 1 <merge-sha>` on `main` (never `git reset --hard` or force-push).
   3. **User Data / IndexedDB Note**: Schema `v10` documents created in `v1.1.0` will not open in `v1.0.0` (which supports `<= v4`); users should keep `.thaigeo` backups before upgrading.
+
+
+## v1.2.0 IndexedDB v1 -> v2 Compatibility & Safe Rollback Strategy
+- **Upward Migration (v1 -> v2)**: Non-destructive Dexie v2 upgrade adds `decks` and `deckRecoveryDrafts` object stores while preserving 100% of existing `v1.1.0` `projects`, `snapshots`, `recoveryDrafts`, and `preferences` records intact (verified via isolated Dexie v1 -> v2 probe).
+- **Downward Rollback Behavior (v2 -> v1)**: Verified empirically with Dexie `4.4.7`: `v1.1.0` (schema v1) opens an already-upgraded v2 database without throwing `VersionError` and without deleting or corrupting existing `projects` or `decks` records.
+- **Recommended Strategy**: Prefer a **forward-fix patch (`v1.2.1`)** that keeps Dexie `version(2)` declared if a Lesson Deck defect is ever discovered; emergency Vercel rollback to `v1.1.0` (`ba170d5`) is also safe and non-destructive. Never delete or reset user IndexedDB databases.

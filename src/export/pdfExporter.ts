@@ -1,10 +1,17 @@
 import { jsPDF } from 'jspdf';
 import { containsThaiCharacters } from '../mathematics/latexSafety';
-import type { ExportScene, SceneText } from './exportScene';
+import {
+  buildExportScene,
+  DEFAULT_EXPORT_OPTIONS,
+  type ExportOptions,
+  type ExportScene,
+  type SceneText,
+} from './exportScene';
 import type { CompiledExportLabel } from './mathSvgRenderer';
 import { makeMathLabelCacheKey, prepareSceneMathLabels } from './mathSvgLoader';
 import { computeSharedSquareGridStep } from '../geometry/validation/gridMetrics';
 import { formatReadableMathText, renderCompiledLabelToSvgMarkup } from './svgExporter';
+import type { LessonDeck } from '../persistence/lessonDeckFormat';
 
 export type PdfPageMode = 'figure' | 'a4_portrait' | 'a4_landscape';
 export type PdfTypographyMode = 'vector_ascii' | 'hybrid_labels';
@@ -121,6 +128,9 @@ async function rasterizeCompiledLabelPatchAsync(
   dpi = 300
 ): Promise<RasterizedPatch | null> {
   if (typeof document === 'undefined' || typeof Image === 'undefined') return null;
+  // Early exit in non-browser DOM shims (e.g. Happy DOM) where Canvas 2D is unavailable
+  const probeCanvas = document.createElement('canvas');
+  if (!probeCanvas.getContext || !probeCanvas.getContext('2d')) return null;
   try {
     const padPx = Math.ceil(fontSizePx * 0.28);
     const cssW = Math.ceil(compiled.totalWidthPx + padPx * 2);
@@ -224,6 +234,60 @@ function rasterizePlainThaiPatch(
   }
 }
 
+async function prepareHybridPatchesForScene(
+  scene: ExportScene,
+  hybridDpi: number
+): Promise<Map<string, RasterizedPatch>> {
+  const preRenderedPatches = new Map<string, RasterizedPatch>();
+  await prepareSceneMathLabels(scene);
+  if (typeof document !== 'undefined' && 'fonts' in document) {
+    try {
+      await document.fonts.ready;
+    } catch {
+      // Proceed if font API unavailable
+    }
+  }
+  const fontFamily =
+    '"Sarabun", "TH Sarabun New", "Noto Sans Thai", "Segoe UI", "DejaVu Sans", sans-serif';
+
+  for (const pt of scene.points) {
+    if (!pt.labelVisible) continue;
+    const raw = pt.labelText ?? pt.name;
+    const contentType = pt.labelContentType ?? 'plain';
+    if (contentType === 'plain') continue;
+    const fontSize = pt.labelFontSize ?? 13 * scene.preset.fontSizeScale;
+    const key = makeMathLabelCacheKey(raw, contentType, fontSize);
+    const compiled = scene.compiledLabels?.[key];
+    if (compiled) {
+      const patch = await rasterizeCompiledLabelPatchAsync(
+        compiled,
+        pt.labelColor ?? scene.preset.labelColor,
+        fontSize,
+        fontFamily,
+        hybridDpi
+      );
+      if (patch) preRenderedPatches.set(`pt:${pt.id}`, patch);
+    }
+  }
+
+  for (const txt of scene.texts) {
+    if (txt.contentType === 'plain') continue;
+    const key = makeMathLabelCacheKey(txt.text, txt.contentType, txt.fontSize);
+    const compiled = scene.compiledLabels?.[key];
+    if (compiled) {
+      const patch = await rasterizeCompiledLabelPatchAsync(
+        compiled,
+        txt.color,
+        txt.fontSize,
+        fontFamily,
+        hybridDpi
+      );
+      if (patch) preRenderedPatches.set(`txt:${txt.id}`, patch);
+    }
+  }
+  return preRenderedPatches;
+}
+
 /**
  * Asynchronous publication PDF export (Phase A6.2G):
  * Lazy-loads MathJax SVG glyph paths and pre-rasterizes all Hybrid Publication PDF
@@ -235,56 +299,10 @@ export async function exportSceneToVectorPdfAsync(
 ): Promise<PdfExportResult> {
   const typographyMode: PdfTypographyMode = opts.typographyMode ?? 'hybrid_labels';
   const hybridDpi = opts.hybridLabelDpi ?? 300;
-  const preRenderedPatches = new Map<string, RasterizedPatch>();
-
-  if (typographyMode === 'hybrid_labels') {
-    await prepareSceneMathLabels(scene);
-    if (typeof document !== 'undefined' && 'fonts' in document) {
-      try {
-        await document.fonts.ready;
-      } catch {
-        // Proceed if font API unavailable
-      }
-    }
-    const fontFamily =
-      '"Sarabun", "TH Sarabun New", "Noto Sans Thai", "Segoe UI", "DejaVu Sans", sans-serif';
-
-    for (const pt of scene.points) {
-      if (!pt.labelVisible) continue;
-      const raw = pt.labelText ?? pt.name;
-      const contentType = pt.labelContentType ?? 'plain';
-      if (contentType === 'plain') continue;
-      const fontSize = pt.labelFontSize ?? 13 * scene.preset.fontSizeScale;
-      const key = makeMathLabelCacheKey(raw, contentType, fontSize);
-      const compiled = scene.compiledLabels?.[key];
-      if (compiled) {
-        const patch = await rasterizeCompiledLabelPatchAsync(
-          compiled,
-          pt.labelColor ?? scene.preset.labelColor,
-          fontSize,
-          fontFamily,
-          hybridDpi
-        );
-        if (patch) preRenderedPatches.set(`pt:${pt.id}`, patch);
-      }
-    }
-
-    for (const txt of scene.texts) {
-      if (txt.contentType === 'plain') continue;
-      const key = makeMathLabelCacheKey(txt.text, txt.contentType, txt.fontSize);
-      const compiled = scene.compiledLabels?.[key];
-      if (compiled) {
-        const patch = await rasterizeCompiledLabelPatchAsync(
-          compiled,
-          txt.color,
-          txt.fontSize,
-          fontFamily,
-          hybridDpi
-        );
-        if (patch) preRenderedPatches.set(`txt:${txt.id}`, patch);
-      }
-    }
-  }
+  const preRenderedPatches =
+    typographyMode === 'hybrid_labels'
+      ? await prepareHybridPatchesForScene(scene, hybridDpi)
+      : new Map<string, RasterizedPatch>();
 
   return exportSceneToVectorPdfInternal(scene, opts, preRenderedPatches);
 }
@@ -332,14 +350,71 @@ function exportSceneToVectorPdfInternal(
     compress: false, // keep clean inspectable vector streams
   });
 
-  // Fit figure preserving exact 1:1 mathematical aspect ratio inside page margins
-  const availW = Math.max(10, pageWidthMm - 2 * margin);
-  const availH = Math.max(10, pageHeightMm - 2 * margin);
-  const scale = Math.min(availW / scene.widthMm, availH / scene.heightMm);
+  const stats = drawSceneOntoPdfPage(pdf, scene, {
+    typographyMode,
+    hybridDpi,
+    preRenderedPatches,
+    boxX: margin,
+    boxY: margin,
+    boxW: Math.max(10, pageWidthMm - 2 * margin),
+    boxH: Math.max(10, pageHeightMm - 2 * margin),
+  });
+
+  const warnings: string[] = [];
+  if (stats.omittedNonAsciiLabelCount > 0) {
+    warnings.push(
+      typographyMode === 'vector_ascii'
+        ? `${stats.omittedNonAsciiLabelCount} Thai/LaTeX label(s) omitted in Pure Vector ASCII PDF mode. Switch to Hybrid Publication PDF or TikZ/XeLaTeX for full Thai & mathematical typography.`
+        : `${stats.omittedNonAsciiLabelCount} Thai/LaTeX label(s) could not be rasterized in the current environment; use TikZ/XeLaTeX for guaranteed publication typography.`
+    );
+  }
+  if (stats.rasterizedLabelCount > 0) {
+    warnings.push(
+      `Hybrid PDF: all ${stats.vectorPrimitiveCount} geometry objects are true vector paths; ${stats.rasterizedLabelCount} Thai/LaTeX label(s) are embedded as ${hybridDpi} DPI transparent label patches (not text-searchable).`
+    );
+  }
+
+  const ab = pdf.output('arraybuffer');
+  const bytes = new Uint8Array(ab);
+  return {
+    bytes,
+    blob: new Blob([ab], { type: 'application/pdf' }),
+    pageWidthMm,
+    pageHeightMm,
+    mode: typographyMode,
+    vectorPrimitiveCount: stats.vectorPrimitiveCount,
+    embeddedAsciiTextCount: stats.embeddedAsciiTextCount,
+    rasterizedLabelCount: stats.rasterizedLabelCount,
+    omittedNonAsciiLabelCount: stats.omittedNonAsciiLabelCount,
+    warnings,
+  };
+}
+
+function drawSceneOntoPdfPage(
+  pdf: jsPDF,
+  scene: ExportScene,
+  params: {
+    typographyMode: PdfTypographyMode;
+    hybridDpi: number;
+    preRenderedPatches: Map<string, RasterizedPatch>;
+    boxX: number;
+    boxY: number;
+    boxW: number;
+    boxH: number;
+  }
+): {
+  vectorPrimitiveCount: number;
+  embeddedAsciiTextCount: number;
+  rasterizedLabelCount: number;
+  omittedNonAsciiLabelCount: number;
+} {
+  const { typographyMode, hybridDpi, preRenderedPatches, boxX, boxY, boxW, boxH } = params;
+  // Fit figure preserving exact 1:1 mathematical aspect ratio inside box
+  const scale = Math.min(boxW / scene.widthMm, boxH / scene.heightMm);
   const drawW = scene.widthMm * scale;
   const drawH = scene.heightMm * scale;
-  const offsetX = (pageWidthMm - drawW) / 2;
-  const offsetY = (pageHeightMm - drawH) / 2;
+  const offsetX = boxX + (boxW - drawW) / 2;
+  const offsetY = boxY + (boxH - drawH) / 2;
 
   const [xMin, yMax, xMax, yMin] = scene.bounds;
   const spanX = Math.max(1e-9, xMax - xMin);
@@ -353,7 +428,6 @@ function exportSceneToVectorPdfInternal(
   let embeddedAsciiTextCount = 0;
   let rasterizedLabelCount = 0;
   let omittedNonAsciiLabelCount = 0;
-  const warnings: string[] = [];
 
   // Solid background
   if (!scene.options.transparentBackground) {
@@ -634,17 +708,147 @@ function exportSceneToVectorPdfInternal(
     }
   }
 
-  if (omittedNonAsciiLabelCount > 0) {
-    warnings.push(
-      typographyMode === 'vector_ascii'
-        ? `${omittedNonAsciiLabelCount} Thai/LaTeX label(s) omitted in Pure Vector ASCII PDF mode. Switch to Hybrid Publication PDF or TikZ/XeLaTeX for full Thai & mathematical typography.`
-        : `${omittedNonAsciiLabelCount} Thai/LaTeX label(s) could not be rasterized in the current environment; use TikZ/XeLaTeX for guaranteed publication typography.`
-    );
-  }
-  if (rasterizedLabelCount > 0) {
-    warnings.push(
-      `Hybrid PDF: all ${vectorPrimitiveCount} geometry objects are true vector paths; ${rasterizedLabelCount} Thai/LaTeX label(s) are embedded as ${hybridDpi} DPI transparent label patches (not text-searchable).`
-    );
+  return {
+    vectorPrimitiveCount,
+    embeddedAsciiTextCount,
+    rasterizedLabelCount,
+    omittedNonAsciiLabelCount,
+  };
+}
+
+export interface DeckPdfExportOptions {
+  pageMode?: 'a4_landscape' | 'a4_portrait';
+  includeSlideTitle?: boolean;
+  hybridLabelDpi?: number;
+  exportOptions?: Partial<ExportOptions>;
+  onProgress?: (current: number, total: number) => void;
+}
+
+export interface DeckPdfExportResult {
+  bytes: Uint8Array;
+  blob: Blob;
+  pageCount: number;
+  totalVectorPrimitives: number;
+  totalRasterizedLabels: number;
+  warnings: string[];
+}
+
+/**
+ * Export an entire Lesson Deck into one multipage Hybrid Publication PDF (1 page per slide).
+ * Uses sequential bounded slide processing to keep memory consumption flat across large decks.
+ */
+export async function exportDeckToMultipagePdfAsync(
+  deck: LessonDeck,
+  opts: DeckPdfExportOptions = {}
+): Promise<DeckPdfExportResult> {
+  const pageMode = opts.pageMode ?? 'a4_landscape';
+  const includeTitle = opts.includeSlideTitle !== false;
+  const hybridDpi = opts.hybridLabelDpi ?? 300;
+  const pageWidthMm = pageMode === 'a4_portrait' ? 210 : 297;
+  const pageHeightMm = pageMode === 'a4_portrait' ? 297 : 210;
+  const margin = 12;
+  const headerH = includeTitle ? 12 : 0;
+  const footerH = 7;
+
+  const pdf = new jsPDF({
+    orientation: pageMode === 'a4_portrait' ? 'portrait' : 'landscape',
+    unit: 'mm',
+    format: [pageWidthMm, pageHeightMm],
+    compress: false,
+  });
+
+  let totalVectorPrimitives = 0;
+  let totalRasterizedLabels = 0;
+  const warnings: string[] = [];
+  const totalSlides = deck.slides.length;
+
+  for (let i = 0; i < totalSlides; i++) {
+    const slide = deck.slides[i]!;
+    opts.onProgress?.(i + 1, totalSlides);
+    if (i > 0) {
+      pdf.addPage([pageWidthMm, pageHeightMm], pageMode === 'a4_portrait' ? 'portrait' : 'landscape');
+    }
+
+    const sceneOpts: ExportOptions = {
+      ...DEFAULT_EXPORT_OPTIONS,
+      widthMm: pageWidthMm - 2 * margin,
+      heightMm: pageHeightMm - 2 * margin - headerH - footerH,
+      boundsMode: 'viewport',
+      showAxes: slide.document.viewport.showAxes,
+      showGrid: slide.document.viewport.showGrid,
+      ...(opts.exportOptions ?? {}),
+    };
+    const scene = buildExportScene(slide.document, sceneOpts, slide.document.viewport.boundingBox);
+    const patches = await prepareHybridPatchesForScene(scene, hybridDpi);
+
+    // Optional slide title header (supports both ASCII and Thai/Unicode titles cleanly)
+    if (includeTitle) {
+      const titleText = `${i + 1}. ${slide.title}`;
+      if (ASCII_PRINTABLE_RE.test(titleText) && !containsThaiCharacters(titleText)) {
+        pdf.setTextColor(15, 23, 42);
+        pdf.setFontSize(13);
+        pdf.text(titleText, margin, margin + 5.5);
+      } else {
+        const titlePatch = rasterizePlainThaiPatch(
+          {
+            id: `slide_title_${i}`,
+            name: 'title',
+            x: 0,
+            y: 0,
+            text: titleText,
+            contentType: 'plain',
+            displayMode: false,
+            fontSize: 16,
+            color: '#0f172a',
+            fontFamily: 'sans-serif',
+          },
+          1,
+          hybridDpi
+        );
+        if (titlePatch) {
+          pdf.addImage(
+            titlePatch.dataUrl,
+            'PNG',
+            margin,
+            margin - 1,
+            Math.min(pageWidthMm - 2 * margin - 24, titlePatch.widthMm),
+            Math.min(10, titlePatch.heightMm)
+          );
+          totalRasterizedLabels++;
+        } else {
+          pdf.setTextColor(15, 23, 42);
+          pdf.setFontSize(11);
+          pdf.text(`Slide ${i + 1}`, margin, margin + 5.5);
+        }
+      }
+      // Subtle divider rule under header
+      pdf.setDrawColor(226, 232, 240);
+      pdf.setLineWidth(0.25);
+      pdf.setLineDashPattern([], 0);
+      pdf.line(margin, margin + headerH - 2.5, pageWidthMm - margin, margin + headerH - 2.5);
+    }
+
+    const stats = drawSceneOntoPdfPage(pdf, scene, {
+      typographyMode: 'hybrid_labels',
+      hybridDpi,
+      preRenderedPatches: patches,
+      boxX: margin,
+      boxY: margin + headerH,
+      boxW: pageWidthMm - 2 * margin,
+      boxH: pageHeightMm - 2 * margin - headerH - footerH,
+    });
+    totalVectorPrimitives += stats.vectorPrimitiveCount;
+    totalRasterizedLabels += stats.rasterizedLabelCount;
+    if (stats.omittedNonAsciiLabelCount > 0) {
+      warnings.push(
+        `Slide ${i + 1} ("${slide.title}"): ${stats.omittedNonAsciiLabelCount} non-ASCII label(s) could not be rasterized.`
+      );
+    }
+
+    // Slide page footer
+    pdf.setTextColor(100, 116, 139);
+    pdf.setFontSize(8.5);
+    pdf.text(`Slide ${i + 1} / ${totalSlides}`, pageWidthMm - margin - 20, pageHeightMm - margin + 3);
   }
 
   const ab = pdf.output('arraybuffer');
@@ -652,13 +856,9 @@ function exportSceneToVectorPdfInternal(
   return {
     bytes,
     blob: new Blob([ab], { type: 'application/pdf' }),
-    pageWidthMm,
-    pageHeightMm,
-    mode: typographyMode,
-    vectorPrimitiveCount,
-    embeddedAsciiTextCount,
-    rasterizedLabelCount,
-    omittedNonAsciiLabelCount,
+    pageCount: totalSlides,
+    totalVectorPrimitives,
+    totalRasterizedLabels,
     warnings,
   };
 }
