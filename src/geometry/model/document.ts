@@ -9,6 +9,87 @@ export const MIN_REGULAR_SIDES = 3;
 export const MAX_REGULAR_SIDES = 24;
 export const MAX_NUMERIC_RADIUS = 1e6;
 
+export const LabelContentModeSchema = z.enum([
+  'name',
+  'value',
+  'name_value',
+  'caption_plain',
+  'caption_latex',
+  'caption_mixed',
+]);
+export type LabelContentMode = z.infer<typeof LabelContentModeSchema>;
+
+export const LabelPlacementModeSchema = z.enum(['default', 'auto', 'manual']);
+export type LabelPlacementMode = z.infer<typeof LabelPlacementModeSchema>;
+
+export const LabelDirectionSchema = z.enum([
+  'top',
+  'top_right',
+  'right',
+  'bottom_right',
+  'bottom',
+  'bottom_left',
+  'left',
+  'top_left',
+]);
+export type LabelDirection = z.infer<typeof LabelDirectionSchema>;
+
+export const HatchPatternSchema = z.enum([
+  'none',
+  'solid',
+  'transparent',
+  'diagonal_fwd',
+  'diagonal_bwd',
+  'crosshatch',
+  'horizontal',
+  'vertical',
+  'dots',
+  'grid',
+]);
+export type HatchPattern = z.infer<typeof HatchPatternSchema>;
+
+export const LabelColorModeSchema = z.enum(['inherit_object', 'auto', 'black', 'custom']);
+export type LabelColorMode = z.infer<typeof LabelColorModeSchema>;
+
+export const LabelLeaderModeSchema = z.enum(['off', 'auto', 'always']);
+export type LabelLeaderMode = z.infer<typeof LabelLeaderModeSchema>;
+
+export const LabelLeaderStyleSchema = z.enum(['solid', 'dashed', 'dotted']);
+export type LabelLeaderStyle = z.infer<typeof LabelLeaderStyleSchema>;
+
+export const LabelLeaderColorModeSchema = z.enum(['inherit_object', 'inherit_label', 'custom']);
+export type LabelLeaderColorMode = z.infer<typeof LabelLeaderColorModeSchema>;
+
+export const LabelDisplayContentModeSchema = z.enum([
+  'label_only',
+  'value_only',
+  'label_and_value',
+  'hidden',
+]);
+export type LabelDisplayContentMode = z.infer<typeof LabelDisplayContentModeSchema>;
+
+export const DynamicValueKindSchema = z.enum([
+  'auto',
+  'coords_cartesian',
+  'coords_polar',
+  'length',
+  'equation',
+  'slope',
+  'origin_direction',
+  'components',
+  'magnitude',
+  'angle_deg',
+  'angle_rad',
+  'radius',
+  'diameter',
+  'circumference',
+  'area',
+  'perimeter',
+  'classification',
+  'value',
+]);
+export type DynamicValueKind = z.infer<typeof DynamicValueKindSchema>;
+
 export const GeoStyleSchema = z.object({
   strokeColor: z.string().min(1),
   strokeWidth: z.number().finite().min(0).max(12),
@@ -17,9 +98,33 @@ export const GeoStyleSchema = z.object({
   fillOpacity: z.number().finite().min(0).max(1),
   pointSize: z.number().finite().min(2).max(12),
   labelVisible: z.boolean(),
-  labelOffsetX: z.number().finite().min(-100).max(100),
-  labelOffsetY: z.number().finite().min(-100).max(100),
+  labelOffsetX: z.number().finite().min(-400).max(400),
+  labelOffsetY: z.number().finite().min(-400).max(400),
   fontSize: z.number().finite().min(10).max(28),
+  // Phase A4: Draggable & LaTeX mathematical label extensions (optional for full v1–v7 compatibility)
+  labelMode: LabelContentModeSchema.optional(),
+  labelCaption: z.string().max(300).optional(),
+  labelPlacementMode: LabelPlacementModeSchema.optional(),
+  labelDirection: LabelDirectionSchema.optional(),
+  labelLocked: z.boolean().optional(),
+  labelColor: z.string().min(1).max(32).optional(),
+  // Phase A6.2: Object-color inheritance, optional leader lines, stroke opacity & dynamic label values
+  strokeOpacity: z.number().finite().min(0.1).max(1).optional(),
+  labelColorMode: LabelColorModeSchema.optional(),
+  labelLeaderMode: LabelLeaderModeSchema.optional(),
+  labelLeaderStyle: LabelLeaderStyleSchema.optional(),
+  labelLeaderWidth: z.number().finite().min(0.5).max(4).optional(),
+  labelLeaderOpacity: z.number().finite().min(0.1).max(1).optional(),
+  labelLeaderColorMode: LabelLeaderColorModeSchema.optional(),
+  labelLeaderColor: z.string().min(1).max(32).optional(),
+  labelValueDisplayMode: LabelDisplayContentModeSchema.optional(),
+  labelValueKind: DynamicValueKindSchema.optional(),
+  labelValuePrecision: z.number().int().min(0).max(8).optional(),
+  labelValueTrimTrailingZeros: z.boolean().optional(),
+  labelValueScientific: z.boolean().optional(),
+  labelValueAngleUnit: z.enum(['deg', 'rad']).optional(),
+  labelValueSeparator: z.string().max(12).optional(),
+  labelValueMultiline: z.boolean().optional(),
 });
 
 export type GeoStyle = z.infer<typeof GeoStyleSchema>;
@@ -475,6 +580,205 @@ export const ParallelMarkerSchema = z.object({
   groupTag: z.string().max(32).optional(),
 });
 
+export const GeneralConicCoeffExprsSchema = z.object({
+  A: z.string().min(1).max(120),
+  B: z.string().min(1).max(120),
+  C: z.string().min(1).max(120),
+  D: z.string().min(1).max(120),
+  E: z.string().min(1).max(120),
+  F: z.string().min(1).max(120),
+});
+
+export type GeneralConicCoeffExprs = z.infer<typeof GeneralConicCoeffExprsSchema>;
+
+export const GeneralConicSchema = z.object({
+  ...BaseObjectFields,
+  kind: z.literal('general_conic'),
+  inputMode: z.enum(['coefficients', 'equation']),
+  /** Authoritative when inputMode === 'coefficients' */
+  coeffExprs: GeneralConicCoeffExprsSchema.optional(),
+  /** Authoritative when inputMode === 'equation' */
+  equation: z.string().min(1).max(300).optional(),
+  showPrincipalAxes: z.boolean().optional(),
+  showCenter: z.boolean().optional(),
+  showVertices: z.boolean().optional(),
+  showFoci: z.boolean().optional(),
+  showDirectrices: z.boolean().optional(),
+  showAsymptotes: z.boolean().optional(),
+});
+
+export const ConicFeatureRoleSchema = z.enum([
+  'center',
+  'vertex_0',
+  'vertex_1',
+  'focus_0',
+  'focus_1',
+  'major_axis',
+  'minor_axis',
+  'directrix_0',
+  'directrix_1',
+  'asymptote_0',
+  'asymptote_1',
+]);
+
+export type ConicFeatureRole = z.infer<typeof ConicFeatureRoleSchema>;
+
+export const ConicFeatureSchema = z.object({
+  ...BaseObjectFields,
+  kind: z.literal('conic_feature'),
+  parents: z.tuple([z.string().min(1)]),
+  conicId: z.string().min(1),
+  role: ConicFeatureRoleSchema,
+});
+
+export const PolarEquationVariantSchema = z.enum(['explicit', 'r_squared']);
+export const AngleUnitSchema = z.enum(['rad', 'deg']);
+export const PolarBranchSignSchema = z.enum(['positive', 'negative']);
+
+export const PolarCurveSchema = z.object({
+  ...BaseObjectFields,
+  kind: z.literal('polar_curve'),
+  parents: z.array(z.string().min(1)),
+  variant: PolarEquationVariantSchema,
+  expression: z.string().min(1).max(300),
+  /** Angular domain start in radians (canonical internal unit) */
+  thetaMin: z.number().finite(),
+  /** Angular domain end in radians (canonical internal unit) */
+  thetaMax: z.number().finite(),
+  /** Display & input angle unit ('rad' or 'deg') */
+  angleUnit: AngleUnitSchema.optional(),
+  /** Max samples per branch (clamped to safe budget [32, 1200]) */
+  sampleBudget: z.number().int().min(32).max(1200).optional(),
+  /** Highlight negative-radius segments distinctly (dashed + secondary color) */
+  showNegativeRadiusStyle: z.boolean().optional(),
+  negativeRadiusColor: z.string().min(1).max(32).optional(),
+});
+
+export const PolarPointSchema = z.object({
+  ...BaseObjectFields,
+  kind: z.literal('polar_point'),
+  parents: z.array(z.string().min(1)).min(1),
+  curveId: z.string().min(1),
+  /** Safe numeric expression for theta in radians (e.g. "pi/4", "45°", "t") */
+  thetaExpr: z.string().min(1).max(200),
+  /** Explicit branch for r^2 = g(theta) equations */
+  branch: PolarBranchSignSchema.optional(),
+});
+
+export const ImplicitQualitySchema = z.enum(['draft', 'standard', 'high']);
+
+export const ImplicitCurveSchema = z.object({
+  ...BaseObjectFields,
+  kind: z.literal('implicit_curve'),
+  parents: z.array(z.string().min(1)),
+  /** General real implicit equation F(x, y) = 0 or LHS = RHS */
+  equation: z.string().min(1).max(300),
+  quality: ImplicitQualitySchema.optional(),
+  /** Optional explicit sampling domain [xMin, yMax, xMax, yMin]; defaults to viewport */
+  domainBounds: z
+    .tuple([z.number().finite(), z.number().finite(), z.number().finite(), z.number().finite()])
+    .optional(),
+});
+
+export const RegionCombineModeSchema = z.enum(['intersection', 'union']);
+export type RegionCombineMode = z.infer<typeof RegionCombineModeSchema>;
+
+export const InequalityRegionSchema = z.object({
+  ...BaseObjectFields,
+  kind: z.literal('inequality_region'),
+  parents: z.array(z.string().min(1)),
+  /** 1..8 validated inequality strings (supports chained a <= b <= c normalized safely) */
+  constraints: z.array(z.string().min(1).max(300)).min(1).max(8),
+  combineMode: RegionCombineModeSchema,
+  quality: ImplicitQualitySchema.optional(),
+  hatchPattern: HatchPatternSchema.optional(),
+  hatchColor: z.string().min(1).max(32).optional(),
+  hatchSpacing: z.number().finite().min(4).max(40).optional(),
+  hatchLineWidth: z.number().finite().min(0.5).max(4).optional(),
+  showBoundary: z.boolean().optional(),
+});
+
+export const NumericalAnalysisOpSchema = z.enum([
+  'signed_integral',
+  'geometric_area',
+  'area_between',
+  'polar_area',
+  'region_area',
+  'arc_length',
+  'derivative_at',
+]);
+export type NumericalAnalysisOp = z.infer<typeof NumericalAnalysisOpSchema>;
+
+export const QuadratureMethodSchema = z.enum([
+  'midpoint',
+  'trapezoid',
+  'simpson',
+  'adaptive_simpson',
+]);
+
+export const NumericalAnalysisSchema = z.object({
+  ...BaseObjectFields,
+  kind: z.literal('numerical_analysis'),
+  parents: z.array(z.string().min(1)),
+  op: NumericalAnalysisOpSchema,
+  targetId: z.string().min(1),
+  secondaryId: z.string().min(1).optional(),
+  intervalMinExpr: z.string().max(120).optional(),
+  intervalMaxExpr: z.string().max(120).optional(),
+  evalPointExpr: z.string().max(120).optional(),
+  method: QuadratureMethodSchema.optional(),
+  subdivisions: z.number().int().min(2).max(400).optional(),
+  tolerance: z.number().finite().min(1e-10).max(1e-1).optional(),
+  showShading: z.boolean().optional(),
+  showMethodViz: z.boolean().optional(),
+  displayPrecision: z.number().int().min(1).max(8).optional(),
+});
+
+export const NumericalTangentSchema = z.object({
+  ...BaseObjectFields,
+  kind: z.literal('numerical_tangent'),
+  parents: z.array(z.string().min(1)),
+  lineKind: z.enum(['tangent', 'normal']),
+  curveId: z.string().min(1),
+  pointId: z.string().min(1).optional(),
+  atExpr: z.string().max(120).optional(),
+});
+
+export const NumericalIntersectionSchema = z.object({
+  ...BaseObjectFields,
+  kind: z.literal('numerical_intersection'),
+  parents: z.array(z.string().min(1)),
+  curve1Id: z.string().min(1),
+  curve2Id: z.string().min(1),
+  slotIndex: z.number().int().min(0).max(23),
+});
+
+export const ConicFivePointsSchema = z.object({
+  ...BaseObjectFields,
+  kind: z.literal('conic_five_points'),
+  parents: z.array(z.string().min(1)).length(5),
+  points: z.tuple([
+    z.string().min(1),
+    z.string().min(1),
+    z.string().min(1),
+    z.string().min(1),
+    z.string().min(1),
+  ]),
+});
+
+export const ParabolaFourPointsSchema = z.object({
+  ...BaseObjectFields,
+  kind: z.literal('parabola_four_points'),
+  parents: z.array(z.string().min(1)).length(4),
+  points: z.tuple([
+    z.string().min(1),
+    z.string().min(1),
+    z.string().min(1),
+    z.string().min(1),
+  ]),
+  branchIndex: z.union([z.literal(0), z.literal(1)]).default(0),
+});
+
 export const GeoObjectDefinitionSchema = z.discriminatedUnion('kind', [
   FreePointObjectSchema,
   PointOnObjectSchema,
@@ -513,6 +817,17 @@ export const GeoObjectDefinitionSchema = z.discriminatedUnion('kind', [
   ConicParabolaSchema,
   ConicEllipseSchema,
   ConicHyperbolaSchema,
+  GeneralConicSchema,
+  ConicFeatureSchema,
+  ConicFivePointsSchema,
+  ParabolaFourPointsSchema,
+  PolarCurveSchema,
+  PolarPointSchema,
+  ImplicitCurveSchema,
+  InequalityRegionSchema,
+  NumericalAnalysisSchema,
+  NumericalTangentSchema,
+  NumericalIntersectionSchema,
   RightAngleMarkerSchema,
   EqualLengthMarkerSchema,
   EqualAngleMarkerSchema,
@@ -556,6 +871,17 @@ export type ParametricCurveObject = z.infer<typeof ParametricCurveSchema>;
 export type ConicParabolaObject = z.infer<typeof ConicParabolaSchema>;
 export type ConicEllipseObject = z.infer<typeof ConicEllipseSchema>;
 export type ConicHyperbolaObject = z.infer<typeof ConicHyperbolaSchema>;
+export type GeneralConicObject = z.infer<typeof GeneralConicSchema>;
+export type ConicFeatureObject = z.infer<typeof ConicFeatureSchema>;
+export type ConicFivePointsObject = z.infer<typeof ConicFivePointsSchema>;
+export type ParabolaFourPointsObject = z.infer<typeof ParabolaFourPointsSchema>;
+export type PolarCurveObject = z.infer<typeof PolarCurveSchema>;
+export type PolarPointObject = z.infer<typeof PolarPointSchema>;
+export type ImplicitCurveObject = z.infer<typeof ImplicitCurveSchema>;
+export type InequalityRegionObject = z.infer<typeof InequalityRegionSchema>;
+export type NumericalAnalysisObject = z.infer<typeof NumericalAnalysisSchema>;
+export type NumericalTangentObject = z.infer<typeof NumericalTangentSchema>;
+export type NumericalIntersectionObject = z.infer<typeof NumericalIntersectionSchema>;
 export type RightAngleMarkerObject = z.infer<typeof RightAngleMarkerSchema>;
 export type EqualLengthMarkerObject = z.infer<typeof EqualLengthMarkerSchema>;
 export type EqualAngleMarkerObject = z.infer<typeof EqualAngleMarkerSchema>;
@@ -575,6 +901,10 @@ export const ViewportSettingsSchema = z.object({
   showGrid: z.boolean(),
   snapToGrid: z.boolean(),
   gridStep: z.number().finite().positive(),
+  gridMode: z.enum(['cartesian', 'polar', 'both']).optional(),
+  polarAngleStepDeg: z.union([z.literal(15), z.literal(30), z.literal(45)]).optional(),
+  polarAngleUnit: AngleUnitSchema.optional(),
+  polarShowLabels: z.boolean().optional(),
 });
 
 export type ViewportSettings = z.infer<typeof ViewportSettingsSchema>;
@@ -587,8 +917,8 @@ export const ObjectGroupSchema = z.object({
 });
 export type ObjectGroup = z.infer<typeof ObjectGroupSchema>;
 
-export const GeometryDocumentV4Schema = z.object({
-  schemaVersion: z.literal(4),
+export const GeometryDocumentV10Schema = z.object({
+  schemaVersion: z.literal(10),
   id: z.string().min(1),
   metadata: z.object({
     title: z.string(),
@@ -602,7 +932,15 @@ export const GeometryDocumentV4Schema = z.object({
   groups: z.record(z.string(), ObjectGroupSchema).optional(),
 });
 
-export type GeometryDocument = z.infer<typeof GeometryDocumentV4Schema>;
+// Keep exported aliases for compatibility
+export const GeometryDocumentV9Schema = GeometryDocumentV10Schema;
+export const GeometryDocumentV8Schema = GeometryDocumentV10Schema;
+export const GeometryDocumentV7Schema = GeometryDocumentV10Schema;
+export const GeometryDocumentV6Schema = GeometryDocumentV10Schema;
+export const GeometryDocumentV5Schema = GeometryDocumentV10Schema;
+export const GeometryDocumentV4Schema = GeometryDocumentV10Schema;
+
+export type GeometryDocument = z.infer<typeof GeometryDocumentV10Schema>;
 
 // Legacy schemas for deterministic v1/v2/v3 -> v4 migrations
 const LegacyPointStyleV1Schema = z.object({
@@ -640,8 +978,17 @@ const GeometryDocumentV1Schema = z.object({
   constructionOrder: z.array(z.string()),
 });
 
-const GeometryDocumentV2OrV3Schema = z.object({
-  schemaVersion: z.union([z.literal(2), z.literal(3)]),
+const GeometryDocumentV2ToV9Schema = z.object({
+  schemaVersion: z.union([
+    z.literal(2),
+    z.literal(3),
+    z.literal(4),
+    z.literal(5),
+    z.literal(6),
+    z.literal(7),
+    z.literal(8),
+    z.literal(9),
+  ]),
   id: z.string().min(1),
   metadata: z.object({
     title: z.string(),
@@ -652,6 +999,7 @@ const GeometryDocumentV2OrV3Schema = z.object({
   viewport: ViewportSettingsSchema,
   objects: z.record(z.string(), GeoObjectDefinitionSchema),
   constructionOrder: z.array(z.string()),
+  groups: z.record(z.string(), ObjectGroupSchema).optional(),
 });
 
 export const DEFAULT_POINT_STYLE: GeoStyle = {
@@ -851,7 +1199,9 @@ export function isPointKind(kind: GeoObjectKind): boolean {
     kind === 'midpoint_segment' ||
     kind === 'orthogonal_projection' ||
     kind === 'tangent_point' ||
-    kind === 'triangle_center'
+    kind === 'triangle_center' ||
+    kind === 'polar_point' ||
+    kind === 'numerical_intersection'
   );
 }
 
@@ -865,7 +1215,8 @@ export function isLinearKind(kind: GeoObjectKind): boolean {
     kind === 'parallel_line' ||
     kind === 'perpendicular_bisector' ||
     kind === 'angle_bisector' ||
-    kind === 'tangent_line'
+    kind === 'tangent_line' ||
+    kind === 'numerical_tangent'
   );
 }
 
@@ -876,7 +1227,8 @@ export function isInfiniteLineKind(kind: GeoObjectKind): boolean {
     kind === 'parallel_line' ||
     kind === 'perpendicular_bisector' ||
     kind === 'angle_bisector' ||
-    kind === 'tangent_line'
+    kind === 'tangent_line' ||
+    kind === 'numerical_tangent'
   );
 }
 
@@ -894,7 +1246,12 @@ export function isConicKind(kind: GeoObjectKind): boolean {
   return (
     kind === 'conic_parabola' ||
     kind === 'conic_ellipse' ||
-    kind === 'conic_hyperbola'
+    kind === 'conic_hyperbola' ||
+    kind === 'general_conic' ||
+    kind === 'conic_five_points' ||
+    kind === 'parabola_four_points' ||
+    kind === 'polar_curve' ||
+    kind === 'implicit_curve'
   );
 }
 
@@ -912,8 +1269,65 @@ export function isCurveOrConicKind(kind: GeoObjectKind): boolean {
     kind === 'parametric_curve' ||
     kind === 'conic_parabola' ||
     kind === 'conic_ellipse' ||
-    kind === 'conic_hyperbola'
+    kind === 'conic_hyperbola' ||
+    kind === 'general_conic' ||
+    kind === 'conic_five_points' ||
+    kind === 'parabola_four_points' ||
+    kind === 'polar_curve' ||
+    kind === 'implicit_curve'
   );
+}
+
+export type EffectiveShapeKind =
+  | 'point'
+  | 'line'
+  | 'segment'
+  | 'ray'
+  | 'vector'
+  | 'circle'
+  | 'polygon'
+  | 'curve'
+  | null;
+
+/**
+ * Resolve the effective geometric shape capability of an object, transparently unwrapping
+ * arbitrarily nested `transformed_object` chains (Dilation, Translation, Rotation, Reflection).
+ */
+export function resolveEffectiveShapeKind(
+  doc: GeometryDocument,
+  obj: GeoObjectDefinition | undefined,
+  depth = 0
+): EffectiveShapeKind {
+  if (!obj || depth > 16) return null;
+  if (obj.kind === 'transformed_object') {
+    return resolveEffectiveShapeKind(doc, doc.objects[obj.sourceId], depth + 1);
+  }
+  if (isPointKind(obj.kind)) return 'point';
+  if (obj.kind === 'segment_two_points') return 'segment';
+  if (obj.kind === 'ray_two_points') return 'ray';
+  if (obj.kind === 'vector_two_points') return 'vector';
+  if (isLinearKind(obj.kind)) return 'line';
+  if (isCircleKind(obj.kind)) return 'circle';
+  if (isPolygonKind(obj.kind)) return 'polygon';
+  if (isCurveOrConicKind(obj.kind)) return 'curve';
+  return null;
+}
+
+export function isEffectiveLinear(doc: GeometryDocument, obj: GeoObjectDefinition | undefined): boolean {
+  const s = resolveEffectiveShapeKind(doc, obj);
+  return s === 'line' || s === 'segment' || s === 'ray' || s === 'vector';
+}
+
+export function isEffectiveCircle(doc: GeometryDocument, obj: GeoObjectDefinition | undefined): boolean {
+  return resolveEffectiveShapeKind(doc, obj) === 'circle';
+}
+
+export function isEffectivePoint(doc: GeometryDocument, obj: GeoObjectDefinition | undefined): boolean {
+  return resolveEffectiveShapeKind(doc, obj) === 'point';
+}
+
+export function isEffectivePolygon(doc: GeometryDocument, obj: GeoObjectDefinition | undefined): boolean {
+  return resolveEffectiveShapeKind(doc, obj) === 'polygon';
 }
 
 export function isMarkerKind(kind: GeoObjectKind): boolean {
@@ -928,7 +1342,7 @@ export function isMarkerKind(kind: GeoObjectKind): boolean {
 export function createEmptyDocument(locale: 'th' | 'en' = 'th'): GeometryDocument {
   const now = new Date().toISOString();
   return {
-    schemaVersion: 4,
+    schemaVersion: 10,
     id: generateObjectId('doc'),
     metadata: {
       title: locale === 'th' ? 'งานเรขาคณิตใหม่' : 'Untitled Geometry',
@@ -942,13 +1356,17 @@ export function createEmptyDocument(locale: 'th' | 'en' = 'th'): GeometryDocumen
       showGrid: true,
       snapToGrid: false,
       gridStep: 1,
+      gridMode: 'cartesian',
+      polarAngleStepDeg: 30,
+      polarAngleUnit: 'rad',
+      polarShowLabels: true,
     },
     objects: {},
     constructionOrder: [],
   };
 }
 
-export function migrateV1ToV4(v1: z.infer<typeof GeometryDocumentV1Schema>): GeometryDocument {
+export function migrateV1ToV10(v1: z.infer<typeof GeometryDocumentV1Schema>): GeometryDocument {
   const objects: Record<ObjectId, GeoObjectDefinition> = {};
   for (const [id, pt] of Object.entries(v1.objects)) {
     objects[id] = {
@@ -964,7 +1382,7 @@ export function migrateV1ToV4(v1: z.infer<typeof GeometryDocumentV1Schema>): Geo
     };
   }
   return {
-    schemaVersion: 4,
+    schemaVersion: 10,
     id: v1.id,
     metadata: { ...v1.metadata },
     viewport: { ...v1.viewport, boundingBox: [...v1.viewport.boundingBox] },
@@ -973,16 +1391,17 @@ export function migrateV1ToV4(v1: z.infer<typeof GeometryDocumentV1Schema>): Geo
   };
 }
 
-export function migrateV2OrV3ToV4(
-  legacy: z.infer<typeof GeometryDocumentV2OrV3Schema>
+export function migrateV2ToV9ToV10(
+  legacy: z.infer<typeof GeometryDocumentV2ToV9Schema>
 ): GeometryDocument {
   return {
-    schemaVersion: 4,
+    schemaVersion: 10,
     id: legacy.id,
     metadata: { ...legacy.metadata },
     viewport: { ...legacy.viewport, boundingBox: [...legacy.viewport.boundingBox] },
     objects: structuredClone(legacy.objects),
     constructionOrder: [...legacy.constructionOrder],
+    ...(legacy.groups ? { groups: structuredClone(legacy.groups) } : {}),
   };
 }
 
@@ -997,13 +1416,22 @@ export function parseDocument(raw: string): GeometryDocument {
   }
   const version = (parsed as { schemaVersion: unknown }).schemaVersion;
   if (version === 1) {
-    return migrateV1ToV4(GeometryDocumentV1Schema.parse(parsed));
+    return migrateV1ToV10(GeometryDocumentV1Schema.parse(parsed));
   }
-  if (version === 2 || version === 3) {
-    return migrateV2OrV3ToV4(GeometryDocumentV2OrV3Schema.parse(parsed));
+  if (
+    version === 2 ||
+    version === 3 ||
+    version === 4 ||
+    version === 5 ||
+    version === 6 ||
+    version === 7 ||
+    version === 8 ||
+    version === 9
+  ) {
+    return migrateV2ToV9ToV10(GeometryDocumentV2ToV9Schema.parse(parsed));
   }
-  if (version === 4) {
-    return GeometryDocumentV4Schema.parse(parsed);
+  if (version === 10) {
+    return GeometryDocumentV10Schema.parse(parsed);
   }
   throw new Error(`Unsupported GeometryDocument schemaVersion: ${String(version)}`);
 }

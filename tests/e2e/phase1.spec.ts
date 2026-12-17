@@ -74,6 +74,7 @@ test.describe('ThaiGeo Studio — Phase 1 E2E Verification', () => {
     await expect(page.getByTestId('inspector-coords')).toHaveText(movedCoordsText);
 
     // 4. Rename point and verify Stable ID does not change
+    await page.getByTestId('inspector-advanced-toggle').click();
     const nameInput = page.getByTestId('inspector-name-input');
     await nameInput.fill('P_1');
     await nameInput.press('Enter');

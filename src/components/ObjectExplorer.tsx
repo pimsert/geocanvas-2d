@@ -172,6 +172,65 @@ export function formatEvaluatedSummary(
       ? `a = ${fmt(ev.semiMajorA)} • b = ${fmt(ev.semiMinorB)}`
       : 'Hyperbola';
   }
+  if (def.kind === 'general_conic') {
+    if (ev && ev.kind === 'general_conic' && ev.analysis) {
+      const a = ev.analysis;
+      if (a.classification === 'circle' && a.radius !== null) {
+        return `circle • r = ${fmt(a.radius)}`;
+      }
+      if ((a.classification === 'ellipse' || a.classification === 'hyperbola') && a.semiMajor !== null && a.semiMinor !== null) {
+        return `${a.classification} • a=${fmt(a.semiMajor)}, b=${fmt(a.semiMinor)}`;
+      }
+      if (a.classification === 'parabola' && a.focalParameter !== null) {
+        return `parabola • p = ${fmt(a.focalParameter)}`;
+      }
+      return a.classification.replace(/_/g, ' ');
+    }
+    return def.inputMode === 'equation' ? (def.equation ?? 'Conic') : 'General Conic';
+  }
+  if (def.kind === 'conic_five_points' || def.kind === 'parabola_four_points') {
+    if (
+      ev &&
+      (ev.kind === 'conic_five_points' || ev.kind === 'parabola_four_points') &&
+      ev.analysis
+    ) {
+      const cls = ev.analysis.classification.replace(/_/g, ' ');
+      if (def.kind === 'parabola_four_points') {
+        return `${cls} (#${def.branchIndex + 1}/${ev.solutionCount ?? 1})`;
+      }
+      return cls;
+    }
+    return def.kind === 'conic_five_points' ? '5-pt conic' : '4-pt parabola';
+  }
+  if (def.kind === 'conic_feature') {
+    if (ev && ev.kind === 'conic_feature') {
+      if (ev.shapeKind === 'point' && ev.x !== undefined && ev.y !== undefined) {
+        return `${def.role}: (${fmt(ev.x)}, ${fmt(ev.y)})`;
+      }
+      if (ev.shapeKind === 'line') {
+        return def.role.replace(/_/g, ' ');
+      }
+    }
+    return def.role.replace(/_/g, ' ');
+  }
+  if (def.kind === 'polar_curve') {
+    const lhs = def.variant === 'r_squared' ? 'r²' : 'r';
+    return `${lhs} = ${def.expression}`;
+  }
+  if (def.kind === 'implicit_curve') {
+    return def.equation;
+  }
+  if (def.kind === 'inequality_region') {
+    const joiner = def.combineMode === 'union' ? ' ∨ ' : ' ∧ ';
+    return def.constraints.join(joiner);
+  }
+  if (def.kind === 'numerical_analysis') {
+    const prec = def.displayPrecision ?? 4;
+    if (ev && ev.kind === 'numerical_analysis' && ev.value !== null && ev.value !== undefined) {
+      return `${def.name} ≈ ${fmt(ev.value, prec)}`;
+    }
+    return `${def.op} (undefined)`;
+  }
   return '—';
 }
 

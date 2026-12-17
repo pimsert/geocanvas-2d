@@ -49,3 +49,22 @@
 ## 39–41. Shortcuts, Troubleshooting & Limitations
 - **Shortcuts**: `Ctrl/⌘+Z` (Undo), `Ctrl/⌘+Y` (Redo), `Esc` (Cancel step / Close dialog), `Enter` (Finish polygon / Run command).
 - **Known Limitations**: Client-side 2D only (no 3D, CAS, or cloud sync); IndexedDB is origin-scoped (export `.thaigeo` backups before switching domains/devices).
+
+
+---
+
+## New in `v1.1.0-rc.1` (Advanced Graphing & Analytic Geometry)
+- **12-Category Grouped Toolbar & Search**: Single-row categorized dropdown toolbar with last-used tool memory per group, Thai/English tool search (`toolbar-search-input`), and `Escape` dismissal with focus restoration.
+- **5-Point General Conic & 4-Point Rotated Parabola**: Available in the **Conics** category or via `ConicThrough5(A, B, C, D, E)` and `ParabolaThrough4(A, B, C, D[, branchIndex])`, with Inspector Branch 1/2 switching.
+- **Transformed-Object Interoperability**: Directly intersect, measure, or construct on dilated, translated, rotated, reflected, and nested transformed circles, lines, segments, and rays.
+- **Square Cartesian Grid (1:1)**: Shared `{1, 2, 5} × 10^k` grid spacing on both X and Y axes across zoom, pan, resize, sidebar collapse/expand, mobile viewports, and SVG/PNG/PDF/TikZ exports.
+- **Draggable LaTeX Labels**: Drag object labels directly and edit KaTeX formulas (`$a_1$`, `$f(x)=x^2+3x+5$`, `$\frac{ax+b}{\sin x}$`) and mixed Thai/English captions.
+- **Polar, Implicit, Inequalities & Numerical Calculus**: Full command & UI support for `Polar`, `PolarSquared`, `Implicit`, `Inequality`, `Region`, `Integral`, `AreaBetween`, `PolarArea`, `RegionArea`, `ArcLength`, `DerivativeAt`, `TangentAt`, `NormalAt`, and `NumericalIntersect`.
+
+- **Improved in `1.1.0-rc.2`**: Single unambiguous **Displayed label** field with automatic `$...$` LaTeX detection (Enter/blur to commit, Escape to cancel), separated from **Reference Name** in Advanced Properties; adaptive sub-pixel smooth conic rendering; and unified custom LaTeX export across transformed points (`B'` → `$\frac{A}{B}$`), TikZ, Hybrid PDF, and SVG.
+
+
+## Project Saving, Dynamic Label Values & Leader Lines (`v1.1.0-rc.3`)
+- **Save to Project Library (Ctrl+S)** stores projects in browser-local IndexedDB (separate per origin: localhost, preview, production) without downloading a file. **Save Project File (.thaigeo)** downloads a portable backup file transferable to other computers.
+- **Dynamic Values**: Choose `Label & value` or `Value only` to display live Cartesian/polar coordinates, segment lengths, angles, areas, perimeters, circle metrics, or line equations/slopes automatically as objects move.
+- **Color Inheritance & Leader Lines**: Choose `Inherit object` for label color, and enable optional solid/dashed/dotted leader lines under **Advanced label options**.

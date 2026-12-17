@@ -21,3 +21,11 @@
 ## 3. HTTP Security Headers (`vercel.json`)
 - Configured: `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy: camera=(), microphone=(), geolocation=()`.
 - **CSP Compatibility Note**: `script-src 'self'` is compatible (no `'unsafe-eval'` required because JessieCode is unused); `style-src 'self' 'unsafe-inline'` is required by JSXGraph inline SVG/DOM positioning and Tailwind/KaTeX styling. Full strict CSP header rollout should be tested on a dedicated preview before enforcing in production.
+
+
+## Phase A6 Security & Dependency Audit (`v1.1.0-rc.1`)
+- `npm audit`: **0 vulnerabilities**
+- `npm audit --omit=dev`: **0 vulnerabilities**
+- **New npm dependencies added in v1.1.0**: **0**
+- **Parser & LaTeX Security**: Zero `eval`/`Function` in project source; bounded recursive-descent AST limits; KaTeX `trust: false` allowlist; untrusted `.thaigeo` import validation for schema `v1–v10` (future `v99` rejected).
+- **License & Privacy**: No open-source license added; repository visibility unchanged; `THIRD_PARTY_NOTICES.md` preserved; zero proprietary fonts redistributed; private `quadric-surfaces-3d` source code never copied.

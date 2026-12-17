@@ -6,6 +6,10 @@ import {
   formatAnnotationForTikz,
 } from '../mathematics/latexSafety';
 import type { ExportScene } from './exportScene';
+import { computeSharedSquareGridStep } from '../geometry/validation/gridMetrics';
+
+/** Exact CSS pixel (1/96 in) to TeX point (1/72.27 in) conversion factor */
+export const CSS_PX_TO_TEX_PT = 72.27 / 96;
 
 export type TikzExportMode = 'fragment' | 'tikzpicture' | 'standalone_xelatex' | 'pgfplots';
 export type ThaiFontPreset = 'sarabun' | 'th_sarabun_new' | 'latin_modern' | 'euclid';
@@ -129,7 +133,7 @@ export function exportSceneToTikz(
   const [xMin, yMax, xMax, yMin] = scene.bounds;
 
   const hasThai =
-    scene.points.some((p) => containsThaiCharacters(p.name)) ||
+    scene.points.some((p) => containsThaiCharacters(p.labelText ?? p.name)) ||
     scene.texts.some((t) => containsThaiCharacters(t.text));
 
   const body: string[] = [];
@@ -137,8 +141,14 @@ export function exportSceneToTikz(
   body.push(`  \\clip (${f(xMin)},${f(yMin)}) rectangle (${f(xMax)},${f(yMax)});`);
 
   if (scene.options.showGrid) {
+    const step = computeSharedSquareGridStep(
+      scene.bounds,
+      scene.widthMm * (96 / 25.4),
+      scene.heightMm * (96 / 25.4),
+      48
+    );
     body.push(
-      `  \\draw[help lines, color=${hexToTikzRgb(scene.preset.gridColor)}, very thin] (${f(xMin)},${f(yMin)}) grid (${f(xMax)},${f(yMax)});`
+      `  \\draw[help lines, color=${hexToTikzRgb(scene.preset.gridColor)}, very thin, step=${f(step)}] (${f(xMin)},${f(yMin)}) grid (${f(xMax)},${f(yMax)});`
     );
   }
   if (scene.options.showAxes) {
@@ -163,6 +173,59 @@ export function exportSceneToTikz(
     usedIds.add(tid);
     pointNodeIds.set(pt.id, tid);
     body.push(`  \\coordinate (${tid}) at (${f(pt.x)},${f(pt.y)});`);
+  }
+
+  // Inequality & Boolean Vector Regions (Phase A4 — vector fills, vector hatch lines, solid/dashed boundaries)
+  for (const reg of scene.regions) {
+    const strokeCol = hexToTikzRgb(reg.strokeColor);
+    const fillCol = hexToTikzRgb(reg.fillColor);
+    const lw = (reg.strokeWidth * 0.45).toFixed(2);
+    if (reg.fillOpacity > 0 && reg.fillPolygons.length > 0) {
+      const polyPaths = reg.fillPolygons
+        .filter((poly) => poly.length >= 3)
+        .map((poly) => `${poly.map((v) => `(${f(v[0])},${f(v[1])})`).join(' -- ')} -- cycle`);
+      // Chunk fill paths to stay cleanly readable and within TeX token limits
+      const CHUNK = 40;
+      for (let i = 0; i < polyPaths.length; i += CHUNK) {
+        const slice = polyPaths.slice(i, i + CHUNK).join(' ');
+        body.push(
+          `  \\fill[color=${fillCol}, fill opacity=${reg.fillOpacity.toFixed(2)}] ${slice};`
+        );
+      }
+    }
+    if (reg.hatchSegments.length > 0) {
+      const hPaths = reg.hatchSegments.map(
+        ([p1, p2]) => `(${f(p1[0])},${f(p1[1])}) -- (${f(p2[0])},${f(p2[1])})`
+      );
+      const CHUNK = 40;
+      for (let i = 0; i < hPaths.length; i += CHUNK) {
+        body.push(
+          `  \\draw[color=${strokeCol}, line width=0.35pt, opacity=0.65] ${hPaths.slice(i, i + CHUNK).join(' ')};`
+        );
+      }
+    }
+    if (reg.showBoundary && reg.solidBoundarySegments.length > 0) {
+      const sPaths = reg.solidBoundarySegments.map(
+        ([p1, p2]) => `(${f(p1[0])},${f(p1[1])}) -- (${f(p2[0])},${f(p2[1])})`
+      );
+      const CHUNK = 40;
+      for (let i = 0; i < sPaths.length; i += CHUNK) {
+        body.push(
+          `  \\draw[color=${strokeCol}, line width=${lw}pt] ${sPaths.slice(i, i + CHUNK).join(' ')};`
+        );
+      }
+    }
+    if (reg.showBoundary && reg.dashedBoundarySegments.length > 0) {
+      const dPaths = reg.dashedBoundarySegments.map(
+        ([p1, p2]) => `(${f(p1[0])},${f(p1[1])}) -- (${f(p2[0])},${f(p2[1])})`
+      );
+      const CHUNK = 40;
+      for (let i = 0; i < dPaths.length; i += CHUNK) {
+        body.push(
+          `  \\draw[color=${strokeCol}, line width=${lw}pt, dashed] ${dPaths.slice(i, i + CHUNK).join(' ')};`
+        );
+      }
+    }
   }
 
   // Polygons
@@ -204,8 +267,9 @@ export function exportSceneToTikz(
     }
     for (const seg of cur.segments) {
       if (seg.length < 2) continue;
-      // Subsample politely to keep editable TikZ clean without giant coordinate dumps
-      const stride = Math.max(1, Math.floor(seg.length / 80));
+      // Preserve adaptive vertex density while keeping TikZ files clean and bounded
+      const maxTikzPts = 260;
+      const stride = Math.max(1, Math.floor(seg.length / maxTikzPts));
       const pts: string[] = [];
       for (let i = 0; i < seg.length; i += stride) {
         pts.push(`(${f(seg[i]![0])},${f(seg[i]![1])})`);
@@ -215,7 +279,7 @@ export function exportSceneToTikz(
         pts.push(`(${f(last[0])},${f(last[1])})`);
       }
       body.push(
-        `  \\draw[color=${col}, line width=${lw}pt${tikzDash(cur.dash)}] plot coordinates {${pts.join(' ')}};`
+        `  \\draw[color=${col}, line width=${lw}pt, line join=round${tikzDash(cur.dash)}] plot coordinates {${pts.join(' ')}};`
       );
     }
   }
@@ -245,16 +309,38 @@ export function exportSceneToTikz(
     }
   }
 
-  // Points & Point Labels
+  // Label Leader Lines (Presentation-only, never part of mathematical geometry)
+  if (scene.leaders && scene.leaders.length > 0) {
+    for (const ldr of scene.leaders) {
+      const col = hexToTikzRgb(ldr.color);
+      const styleOpt =
+        ldr.style === 'dotted' ? ', dotted' : ldr.style === 'dashed' ? ', dashed' : '';
+      body.push(
+        `  \\draw[color=${col}, line width=${(ldr.width * 0.45).toFixed(2)}pt, opacity=${ldr.opacity.toFixed(2)}${styleOpt}, line cap=round] (${f(ldr.p1[0])},${f(ldr.p1[1])}) -- (${f(ldr.p2[0])},${f(ldr.p2[1])});`
+      );
+    }
+  }
+
+  // Points & Point Labels (preserves custom LaTeX captions, inherited colors and manual dragged offsets)
   for (const pt of scene.points) {
     const tid = pointNodeIds.get(pt.id)!;
     const col = hexToTikzRgb(pt.fillColor);
-    body.push(`  \\fill[color=${col}] (${tid}) circle (${(pt.radiusPt * 0.42).toFixed(2)}pt);`);
+    body.push(`  \\fill[color=${col}] (${tid}) circle (${(pt.radiusPt * 0.45).toFixed(2)}pt);`);
     if (pt.labelVisible) {
-      const safeLabel = containsThaiCharacters(pt.name)
-        ? escapePlainTextForLatex(pt.name)
-        : `$${escapePlainTextForLatex(pt.name)}$`;
-      body.push(`  \\node[above right] at (${tid}) {${safeLabel}};`);
+      const rawText = pt.labelText ?? pt.name;
+      const contentType = pt.labelContentType ?? 'plain';
+      const formattedLabel =
+        contentType !== 'plain'
+          ? formatAnnotationForTikz(rawText, contentType)
+          : containsThaiCharacters(rawText)
+            ? escapePlainTextForLatex(rawText)
+            : `$${escapePlainTextForLatex(rawText)}$`;
+      const oxPt = (pt.labelOffsetX * CSS_PX_TO_TEX_PT).toFixed(2);
+      const oyPt = (pt.labelOffsetY * CSS_PX_TO_TEX_PT).toFixed(2);
+      const labelColOpt = pt.labelColor ? `, color=${hexToTikzRgb(pt.labelColor)}` : '';
+      body.push(
+        `  \\node[anchor=west, inner sep=1.5pt, font=\\small, shift={(${oxPt}pt,${oyPt}pt)}${labelColOpt}] at (${tid}) {${formattedLabel}};`
+      );
     }
   }
 
@@ -262,7 +348,9 @@ export function exportSceneToTikz(
   for (const txt of scene.texts) {
     const col = hexToTikzRgb(txt.color);
     const formatted = formatAnnotationForTikz(txt.text, txt.contentType);
-    body.push(`  \\node[color=${col}, anchor=west] at (${f(txt.x)},${f(txt.y)}) {${formatted}};`);
+    body.push(
+      `  \\node[color=${col}, anchor=west, inner sep=1.5pt, font=\\small] at (${f(txt.x)},${f(txt.y)}) {${formatted}};`
+    );
   }
 
   if (opts.mode === 'fragment') {
@@ -308,11 +396,34 @@ export function exportSceneToTikz(
   ];
 
   if (hasThai) {
-    preamble.push(`% Thai typography via XeLaTeX (requires user-installed font: ${fontName})`);
+    // Chained Thai font fallback cascade so Thai text before/around math NEVER vanishes
+    // when the preferred font is absent on Windows/macOS/Linux XeLaTeX installations.
+    const thaiFallbacks = Array.from(
+      new Set([
+        fontName,
+        'TH Sarabun New',
+        'Sarabun',
+        'Noto Sans Thai',
+        'Leelawadee UI',
+        'Tahoma',
+        'Angsana New',
+        'Loma',
+        'Garuda',
+        'Norasi',
+      ])
+    ).filter((f) => f !== 'Latin Modern Roman' && f !== 'Euclid');
+
+    const buildFallbackChain = (fonts: string[]): string => {
+      if (fonts.length === 0) return '';
+      const [head, ...rest] = fonts;
+      return `\\IfFontExistsTF{${head}}{\\setmainfont[Scale=MatchLowercase]{${head}}}{${buildFallbackChain(rest)}}`;
+    };
+
+    preamble.push(`% Thai typography via XeLaTeX with automatic cross-platform font fallback (preferred: ${fontName})`);
     preamble.push(`\\usepackage{fontspec}`);
     preamble.push(`\\XeTeXlinebreaklocale "th"`);
     preamble.push(`\\XeTeXlinebreakskip = 0pt plus 1pt`);
-    preamble.push(`\\IfFontExistsTF{${fontName}}{\\setmainfont{${fontName}}}{}`);
+    preamble.push(buildFallbackChain(thaiFallbacks));
   }
 
   return [

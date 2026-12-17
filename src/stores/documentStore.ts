@@ -82,6 +82,10 @@ export interface DocumentStoreState {
   setAxesVisible: (showAxes: boolean) => void;
   setGridVisible: (showGrid: boolean) => void;
   setSnapToGrid: (snapToGrid: boolean) => void;
+  setGridMode: (gridMode: 'cartesian' | 'polar' | 'both') => void;
+  setPolarAngleStepDeg: (step: 15 | 30 | 45) => void;
+  setPolarAngleUnit: (unit: 'rad' | 'deg') => void;
+  setPolarShowLabels: (show: boolean) => void;
   setViewportBoundingBox: (bbox: BoundingBox) => void;
   resetViewportState: () => void;
   resetDocument: (locale?: 'th' | 'en') => void;
@@ -308,6 +312,76 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => ({
         if (nx !== candidate.xExpr || ny !== candidate.yExpr) {
           updated = { ...candidate, xExpr: nx, yExpr: ny };
         }
+      } else if (candidate.kind === 'polar_curve') {
+        const nextExpr = renameSymbolInExpression(
+          candidate.expression,
+          oldName,
+          trimmed,
+          new Set(['theta'])
+        );
+        if (nextExpr !== candidate.expression) {
+          updated = { ...candidate, expression: nextExpr };
+        }
+      } else if (candidate.kind === 'polar_point') {
+        const nextTheta = renameSymbolInExpression(candidate.thetaExpr, oldName, trimmed);
+        if (nextTheta !== candidate.thetaExpr) {
+          updated = { ...candidate, thetaExpr: nextTheta };
+        }
+      } else if (candidate.kind === 'implicit_curve') {
+        const bound = new Set(['x', 'y']);
+        const parts = candidate.equation.split('=');
+        const nextEq =
+          parts.length === 2
+            ? `${renameSymbolInExpression(parts[0]!.trim(), oldName, trimmed, bound)} = ${renameSymbolInExpression(parts[1]!.trim(), oldName, trimmed, bound)}`
+            : renameSymbolInExpression(candidate.equation, oldName, trimmed, bound);
+        if (nextEq !== candidate.equation) {
+          updated = { ...candidate, equation: nextEq };
+        }
+      } else if (candidate.kind === 'inequality_region') {
+        const bound = new Set(['x', 'y']);
+        let changed = false;
+        const nextConstraints = candidate.constraints.map((c) => {
+          const parts = c.split(/(<=|>=|≤|≥|<|>)/);
+          const rebuilt = parts
+            .map((part, idx) =>
+              idx % 2 === 0
+                ? renameSymbolInExpression(part.trim(), oldName, trimmed, bound)
+                : ` ${part} `
+            )
+            .join('');
+          if (rebuilt !== c) changed = true;
+          return rebuilt;
+        });
+        if (changed) {
+          updated = { ...candidate, constraints: nextConstraints };
+        }
+      } else if (candidate.kind === 'numerical_analysis') {
+        const nMin = candidate.intervalMinExpr
+          ? renameSymbolInExpression(candidate.intervalMinExpr, oldName, trimmed)
+          : undefined;
+        const nMax = candidate.intervalMaxExpr
+          ? renameSymbolInExpression(candidate.intervalMaxExpr, oldName, trimmed)
+          : undefined;
+        const nEval = candidate.evalPointExpr
+          ? renameSymbolInExpression(candidate.evalPointExpr, oldName, trimmed)
+          : undefined;
+        if (
+          nMin !== candidate.intervalMinExpr ||
+          nMax !== candidate.intervalMaxExpr ||
+          nEval !== candidate.evalPointExpr
+        ) {
+          updated = {
+            ...candidate,
+            ...(nMin !== undefined ? { intervalMinExpr: nMin } : {}),
+            ...(nMax !== undefined ? { intervalMaxExpr: nMax } : {}),
+            ...(nEval !== undefined ? { evalPointExpr: nEval } : {}),
+          };
+        }
+      } else if (candidate.kind === 'numerical_tangent' && candidate.atExpr) {
+        const nAt = renameSymbolInExpression(candidate.atExpr, oldName, trimmed);
+        if (nAt !== candidate.atExpr) {
+          updated = { ...candidate, atExpr: nAt };
+        }
       } else if (candidate.kind === 'point_expression') {
         const nx = renameSymbolInExpression(candidate.xExpr, oldName, trimmed);
         const ny = renameSymbolInExpression(candidate.yExpr, oldName, trimmed);
@@ -332,6 +406,27 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => ({
             ...(na !== undefined ? { angleExpr: na } : {}),
             ...(nf !== undefined ? { factorExpr: nf } : {}),
           };
+        }
+      } else if (candidate.kind === 'general_conic') {
+        if (candidate.inputMode === 'coefficients' && candidate.coeffExprs) {
+          const nextCoeffs = { ...candidate.coeffExprs };
+          let changed = false;
+          for (const k of ['A', 'B', 'C', 'D', 'E', 'F'] as const) {
+            const remapped = renameSymbolInExpression(candidate.coeffExprs[k], oldName, trimmed);
+            if (remapped !== candidate.coeffExprs[k]) {
+              nextCoeffs[k] = remapped;
+              changed = true;
+            }
+          }
+          if (changed) updated = { ...candidate, coeffExprs: nextCoeffs };
+        } else if (candidate.inputMode === 'equation' && candidate.equation) {
+          const parts = candidate.equation.split('=');
+          const remapped = parts
+            .map((p) => renameSymbolInExpression(p.trim(), oldName, trimmed, new Set(['x', 'y'])))
+            .join(' = ');
+          if (remapped !== candidate.equation) {
+            updated = { ...candidate, equation: remapped };
+          }
         }
       }
 
@@ -552,6 +647,42 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => ({
       document: {
         ...state.document,
         viewport: { ...state.document.viewport, snapToGrid },
+      },
+    }));
+  },
+
+  setGridMode: (gridMode) => {
+    set((state) => ({
+      document: {
+        ...state.document,
+        viewport: { ...state.document.viewport, gridMode },
+      },
+    }));
+  },
+
+  setPolarAngleStepDeg: (polarAngleStepDeg) => {
+    set((state) => ({
+      document: {
+        ...state.document,
+        viewport: { ...state.document.viewport, polarAngleStepDeg },
+      },
+    }));
+  },
+
+  setPolarAngleUnit: (polarAngleUnit) => {
+    set((state) => ({
+      document: {
+        ...state.document,
+        viewport: { ...state.document.viewport, polarAngleUnit },
+      },
+    }));
+  },
+
+  setPolarShowLabels: (polarShowLabels) => {
+    set((state) => ({
+      document: {
+        ...state.document,
+        viewport: { ...state.document.viewport, polarShowLabels },
       },
     }));
   },

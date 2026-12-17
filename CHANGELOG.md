@@ -2,6 +2,49 @@
 
 All notable changes to **ThaiGeo Studio** are documented in this file.
 
+## [1.1.0] — 2026-12-17 (Stable Release — Advanced Graphing, Analytic Geometry & Publication Export Fidelity)
+
+Owner-approved stable release promoting verified `1.1.0-rc.3` (`ee821fbf852945f36ee55ea33c1ea74b0f6b4a57`) with zero functional changes between RC.3 and `1.1.0`. Includes all Phases A1–A6.2:
+- General rotated conics (`Conic`, `ConicThrough5`, `ParabolaThrough4` with adaptive smooth sampling), polar & implicit curves, 2D Boolean inequality regions with vector hatching, and numerical calculus.
+- Lazy-loaded MathJax SVG export renderer (`mathjax-full@3.2.2`, Apache-2.0) for faithful complex LaTeX in Standalone SVG, High-DPI PNG (150–1200 DPI), and Hybrid Publication PDF (300/600 DPI), plus TikZ/XeLaTeX cross-platform Thai font fallback cascade.
+- Simplified GeoGebra-style label editor, dynamic object label values, object-color inheritance, presentation-only leader lines, full geometry stroke controls, 12-category grouped toolbar, strictly square Cartesian grid, and clear browser-local Save vs portable `.thaigeo` file workflows.
+
+## [1.1.0-rc.3] — 2026-12-16 (Mathematical Export Fidelity, Dynamic Object Labels, Leader Lines & Save UX)
+
+### Added
+- **Lazy-Loaded MathJax SVG Export Renderer (A6.2E–H)**: Pinned `mathjax-full@3.2.2` (Apache-2.0, restricted to `base` + `ams`, `fontCache: 'none'`, strict SVG sanitizer, lazy-loaded via dynamic `import()` so initial startup transfer grows by 0 kB). Standalone SVG, High-DPI PNG (150/300/600/1200 DPI), and Hybrid Publication PDF (300/600 DPI) now render complex nested fractions, radicals, integrals, summations, vectors, and mixed Thai+LaTeX faithfully with zero raw LaTeX commands and zero `<foreignObject>`.
+- **Object-Color Inheritance (A6.2J)**: Labels support `inherit_object`, `auto`, `black`, and `custom` modes across board, SVG, PNG, Hybrid PDF, and TikZ.
+- **Optional Label Leader Lines (A6.2K)**: Presentation-only `off` / `auto` / `always` leader lines (`solid` / `dashed` / `dotted`) with ray-AABB edge clipping so lines never draw through mathematical text and never enter geometric calculations.
+- **Dynamic Mathematical Label Values (A6.2M–Q)**: Compact `label_only` / `value_only` / `label_and_value` / `hidden` selector with object-specific mathematical value options (point Cartesian/polar, segment length, line equation/slope, ray origin/direction, vector components/magnitude, angle deg/rad, circle r/d/C/A, polygon area/perimeter, conic class/equation, and `≈` numerical approximations; unavailable values always show `\text{undefined}`).
+- **Geometry Stroke Controls (A6.2L)**: Extended solid/dotted/dashed/dash-dot, stroke width, and stroke opacity controls to all geometric curves, conics, and transformed shapes while strictly protecting inequality boundary semantics.
+- **Save Workflow Clarity (A6.2A)**: Clarified Thai/English File menu labels (`บันทึกลงคลังโครงงาน` vs `บันทึกเป็นไฟล์ (.thaigeo)`) with origin-specific browser IndexedDB tooltips.
+
+### Fixed
+- **TikZ Thai Typography & Visual Consistency (A6.2I)**: Added a cross-platform chained `\IfFontExistsTF` Thai font fallback cascade (`TH Sarabun New` → `Sarabun` → `Noto Sans Thai` → `Leelawadee UI` → `Tahoma` → `Angsana New` → `Loma` → `Garuda` → `Norasi`) so Thai text before math formulas never vanishes when `Sarabun` is absent; added `inner sep=1.5pt`, `font=\small`, and leader-line export.
+
+## [1.1.0-rc.2] — 2026-12-16 (Owner UAT Corrections)
+
+### Fixed
+- **Smooth Analytic Conics (A6.1A)**: Replaced fixed uniform sampling in `sampleGeneralConic` with viewport-aware adaptive chord-error recursive subdivision (`0.25 px` target, vertex-anchored tight viewport parameter intervals, disjoint hyperbola branches) and raised TikZ curve vertex cap to `260` with `line join=round`.
+- **Simplified Mathematical Label UX (A6.1B)**: Replaced competing Name/Caption fields with one primary GeoGebra-style **Displayed label** (`ป้ายชื่อที่แสดงบนกราฟ`) with automatic `$...$` LaTeX detection, live KaTeX preview, Enter/blur commit, Escape cancel, read-only Reference Name badge, and collapsible Advanced Properties for renaming/positioning.
+- **Unified Display-Label Export Fidelity (A6.1C–F)**: Fixed `ExportScene` omitting resolved custom captions & manual offsets on `transformed_object` points (e.g., transformed `B'` displaying `$\frac{A}{B}$`) and `conic_feature` points; added stacked fraction rendering in Hybrid Publication PDF label patches and deduplicated non-point custom labels.
+
+## [1.1.0-rc.1] — 2026-12-15 (Advanced Graphing & Analytic Geometry Release Candidate)
+
+### Added
+- **General Conic Analysis & Conics Through Points (A1, A5.1A, A5.1B)**: Full quadratic equation analysis ($Ax^2+Bxy+Cy^2+Dx+Ey+F=0$), `Conic`, `ConicFeature`, `ConicThrough5(A,B,C,D,E)` (Hartley normalization + Householder QR with column pivoting, scale-invariant across $10^{-4}$ to $10^5$), and `ParabolaThrough4(A,B,C,D[, branchIndex])` with projective $[s:t]$ discriminant solver and Inspector Branch 1/2 switcher.
+- **Polar Coordinates & Polar Curves (A2)**: `Polar`, `PolarSquared`, `PolarPoint`, polar grids, and negative-radius styling.
+- **General Implicit Curves (A3)**: Bounded Marching Squares contour extraction for $F(x,y)=0$ (`Implicit`) with saddle disambiguation, pole rejection, and unresolved-zero-set warnings.
+- **2D Inequalities, Vector Regions & Draggable LaTeX Labels (A4)**: `Inequality`, `Region` (intersection/union, holes, 10 vector hatch presets), and directly draggable KaTeX/Thai mathematical labels.
+- **Numerical Calculus & Advanced Intersections (A5)**: `Integral`, `AreaBetween`, `PolarArea`, `RegionArea`, `ArcLength`, `DerivativeAt`, `TangentAt`, `NormalAt`, and `NumericalIntersect` with explicit singularity/clipping/multiplicity disclosures.
+- **Categorized Grouped Toolbar (A5.1D)**: Single-row 12-category dropdown toolbar with last-used tool memory, Thai/English tool search, Escape focus restoration, and right-edge viewport containment.
+- **Schema & Demos**: `GeometryDocument` schema `v10` (deterministic `v1–v9 → v10` migration), 52 object kinds, 55 commands, 79 interactive demos.
+
+### Fixed
+- **Transformation Interoperability (A5.1C)**: Recursive `resolveEffectiveShapeKind` / `isEffective*` resolvers enable `Intersect` and geometric tools/commands on dilated, translated, rotated, reflected, and nested transformed objects, preserving segment/ray domains and zero-scale degeneracy.
+- **Square Cartesian Grid (A5.1E)**: Unified `computeSharedSquareGridStep` (`{1,2,5} × 10^k`) applied identically to X and Y axes and JSXGraph `majorStep` across all 8 tested viewports, zoom/pan/reset, sidebar collapse/expand, and SVG/PDF/TikZ exports.
+- **Scale-Invariant Conic Analysis (A6.1 Hardening)**: Analyzing 5-point/4-point conics in Hartley-normalized coordinates prevents misclassification at extreme coordinate magnitudes ($10^5$).
+
 ## [1.0.0] — 2026-12-13 (Final Release Preparation)
 
 ### Added

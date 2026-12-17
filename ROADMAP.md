@@ -60,3 +60,13 @@ This roadmap defines the 9-phase delivery plan for **ThaiGeo Studio v1.0**. Each
 - **v1.3**: Student construction auto-grader
 - **v1.4**: Embeddable interactive widget
 - **v2.0+**: 3D Geometry, CAS, Automatic Geometry Theorem Proving, AI-assisted construction
+
+
+## v1.1.0-rc.1 — Advanced Graphing & Analytic Geometry Edition (Phases A1–A6 Complete)
+- **Phase A1**: General conic analysis ($Ax^2+Bxy+Cy^2+Dx+Ey+F=0$) & dynamic `ConicFeature`.
+- **Phase A2**: Polar coordinates, explicit & squared-radius polar curves, polar grids, `PolarPoint`.
+- **Phase A3**: Bounded Marching Squares general implicit curves $F(x,y)=0$.
+- **Phase A4**: Boolean 2D inequality regions with holes/hatching & draggable KaTeX/Thai labels.
+- **Phase A5**: Numerical calculus (`Integral`, `AreaBetween`, `PolarArea`, `RegionArea`, `ArcLength`, `DerivativeAt`, `TangentAt`, `NormalAt`, `NumericalIntersect`).
+- **Phase A5.1**: Dynamic 5-point conic (`ConicThrough5`), 4-point rotated parabola (`ParabolaThrough4`), transformed-object interoperability, 12-category grouped toolbar with search, and shared square Cartesian grid.
+- **Phase A6**: Independent QA hardening (`ab7a1d4`), 8-viewport rendered SVG grid verification, 35/35 XeLaTeX recompilation, and `1.1.0-rc.1` Release Candidate preparation.

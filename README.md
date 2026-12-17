@@ -1,12 +1,13 @@
-# ThaiGeo Studio (`v1.0.0`)
+# ThaiGeo Studio (`v1.1.0`)
 
-**ThaiGeo Studio** is an independently developed, 100% browser-based interactive 2D dynamic geometry, algebra, function plotting, and academic vector export application designed for mathematics educators, students, and researchers (Thai & English).
+**ThaiGeo Studio** is an independently developed, 100% browser-based interactive 2D dynamic geometry, analytic conic, polar/implicit graphing, inequality region, numerical calculus, and academic vector export application designed for mathematics educators, students, and researchers (Thai & English).
 
 ## Highlights
-- **46 Tools · 41 Object Kinds · 36 Commands · 24 Interactive Demos**
-- **Mathematical Core**: Unified DAG dependency graph, pure topological evaluator, fixed-slot intersection branch identity, scale-aware tolerances, and safe recursive-descent AST expression engine (zero `eval`/`Function`).
-- **Persistence**: Dexie IndexedDB project library, debounced autosave, crash recovery drafts, multi-tab conflict detection, and validated `.thaigeo` v1 backup files.
-- **Academic Export**: Standalone SVG, High-DPI PNG (`pHYs` DPI metadata), Pure Vector ASCII PDF (with pre-export warnings), Hybrid Publication PDF (100% vector geometry + 300 DPI Thai/LaTeX label patches), and TikZ/PGFPlots (`standalone_xelatex`).
+- **52 Active Tools (12 Categorized Groups) · 52 Object Kinds · 55 Commands · 79 Interactive Demos**
+- **Mathematical Core**: Unified DAG dependency graph, pure topological evaluator, general rotated conics (`Conic`, `ConicThrough5`, `ParabolaThrough4`), polar & implicit curves, Boolean inequality regions, numerical calculus, transformed-object interoperability, and safe recursive-descent AST expression engine (zero `eval`/`Function`).
+- **Coordinate System**: Strictly square Cartesian grid (`gridStepX === gridStepY`, `1:1` isotropic scaling) across zoom, pan, resize, sidebar collapse/expand, mobile viewports, and academic exports.
+- **Persistence**: `GeometryDocument` schema `v10` (with deterministic `v1–v9 → v10` migrations), Dexie IndexedDB project library, debounced autosave, crash recovery drafts, multi-tab conflict detection, and validated `.thaigeo` v1 backup files.
+- **Academic Export**: Standalone SVG, High-DPI PNG (`pHYs` DPI metadata), Pure Vector ASCII PDF, Hybrid Publication PDF, and TikZ/PGFPlots (`standalone_xelatex`, verified 35/35 with `xelatex -no-shell-escape -halt-on-error`).
 
 ## Quick Development Commands
 ```bash

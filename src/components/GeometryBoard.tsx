@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Check, Minus, Plus, RotateCcw, X } from 'lucide-react';
 import { JSXGraphAdapter } from '../geometry/adapters/jsxgraph/JSXGraphAdapter';
 import type { GeometryEngine } from '../geometry/engine/GeometryEngine';
@@ -7,6 +7,7 @@ import { useDocumentStore } from '../stores/documentStore';
 import { useRuntimeStore } from '../stores/runtimeStore';
 import { useUIStore } from '../stores/uiStore';
 import { ToolController } from '../tools/toolController';
+import { DraggableLabelsOverlay } from './DraggableLabelsOverlay';
 
 interface GeometryBoardProps {
   engineRef: React.MutableRefObject<GeometryEngine | null>;
@@ -31,6 +32,24 @@ export function GeometryBoard({ engineRef, toolControllerRef }: GeometryBoardPro
   const draggingId = useRuntimeStore((s) => s.draggingId);
   const preview = useRuntimeStore((s) => s.preview);
   const transientOverrides = useRuntimeStore((s) => s.transientOverrides);
+  const boundingBox = useRuntimeStore((s) => s.boundingBox);
+
+  const [boardSize, setBoardSize] = useState<{ width: number; height: number }>({
+    width: 0,
+    height: 0,
+  });
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const updateSize = () => {
+      setBoardSize({ width: el.clientWidth, height: el.clientHeight });
+    };
+    updateSize();
+    const ro = new ResizeObserver(updateSize);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   const t = MESSAGES[locale];
 
@@ -217,6 +236,13 @@ export function GeometryBoard({ engineRef, toolControllerRef }: GeometryBoardPro
         className={`thaigeo-board w-full h-full ${
           activeTool === 'select' ? 'cursor-grab active:cursor-grabbing' : 'cursor-crosshair'
         }`}
+      />
+
+      {/* GeoGebra-style Draggable & LaTeX Mathematical Labels Overlay (Phase A4) */}
+      <DraggableLabelsOverlay
+        boardWidth={boardSize.width}
+        boardHeight={boardSize.height}
+        bbox={boundingBox}
       />
 
       {/* Contextual tool instruction pill placed at bottom-left (fixes Phase 1 Y-axis +8 overlap) */}

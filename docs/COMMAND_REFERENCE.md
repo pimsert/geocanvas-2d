@@ -48,6 +48,25 @@ Derived directly from `src/mathematics/commandRegistry.ts`. ThaiGeo Studio suppo
 | | `Parabola` | `Parabola(Focus, Directrix)` | `par = Parabola(F, l1)` |
 | | `Ellipse` | `Ellipse(F1, F2, semiMajorExpr)` | `el = Ellipse(F1, F2, 4)` |
 | | `Hyperbola` | `Hyperbola(F1, F2, semiMajorExpr)` | `hy = Hyperbola(F1, F2, 2)` |
+| | `Conic` | `Conic(A, B, C, D, E, F)` or `Conic("equation")` | `E1 = Conic("5*x^2 + 6*x*y + 5*y^2 = 8")` |
+| | `ConicThrough5` | `ConicThrough5(A, B, C, D, E)` (dynamic general conic through 5 distinct points) | `con5 = ConicThrough5(A, B, C, D, E)` |
+| | `ParabolaThrough4` | `ParabolaThrough4(A, B, C, D[, branchIndex])` (dynamic rotated parabola through 4 points; `branchIndex` `0` or `1`) | `par = ParabolaThrough4(A, B, C, D, 0)` |
+| | `ConicFeature` | `ConicFeature(conic, role)` (`center`, `vertex_0`, `vertex_1`, `focus_0`, `focus_1`, `major_axis`, `minor_axis`, `directrix_0`, `directrix_1`, `asymptote_0`, `asymptote_1`) | `F1 = ConicFeature(E1, "focus_0")` |
+| **Polar** | `Polar` | `Polar(expr)` or `Polar(expr, thetaMin, thetaMax)` | `rose = Polar("3*cos(5*theta)", 0, pi)` |
+| | `PolarSquared` | `PolarSquared(expr)` or `PolarSquared(expr, thetaMin, thetaMax)` | `lem = PolarSquared("9*cos(2*theta)")` |
+| | `PolarPoint` | `PolarPoint(curve, theta[, "positive"|"negative"])` | `P = PolarPoint(lem, pi/6, "positive")` |
+| **Implicit** | `Implicit` | `Implicit(equation[, "draft"|"standard"|"high"])` | `fol = Implicit("x^3 + y^3 = 3*x*y", "high")` |
+| **Inequalities** | `Inequality` | `Inequality(expr[, hatchPattern])` (supports `<`, `<=`, `>`, `>=`, chained `1 <= x^2+y^2 <= 4`) | `R1 = Inequality("1 <= x^2 + y^2 <= 4", "diagonal_fwd")` |
+| | `Region` | `Region("intersection"|"union", expr1, expr2, ...)` | `S = Region("intersection", "x^2+y^2 <= 9", "y > x - 1")` |
+| **Numerical Calculus** | `Integral` | `Integral(f, a, b[, method, n])` (signed definite integral; `midpoint`/`trapezoid`/`simpson`/`adaptive_simpson`) | `I1 = Integral(f, 0, 3, "trapezoid", 12)` |
+| | `AreaBetween` | `AreaBetween(f, g, a, b)` or `AreaBetween(f, a, b)` (unsigned geometric area with crossing split) | `A1 = AreaBetween(f, g, -2, 2)` |
+| | `PolarArea` | `PolarArea(curve[, alpha, beta])` (swept area `1/2 ∫ r² dθ` with repeated-traversal check) | `Ap = PolarArea(cardioid, 0, 2*pi)` |
+| | `RegionArea` | `RegionArea(region)` (adaptive boundary-cell subdivision area with clipping disclosure) | `Ar = RegionArea(Annulus)` |
+| | `ArcLength` | `ArcLength(curve[, a, b])` (Cartesian, Parametric, Polar, or approximate Implicit polyline length) | `L = ArcLength(c3, 0, 2*pi)` |
+| | `DerivativeAt` | `DerivativeAt(f, x)` (scale-aware Richardson derivative with corner/singularity diagnostics) | `df = DerivativeAt(f, 2)` |
+| | `TangentAt` | `TangentAt(curve, xOrPoint)` (numerical tangent line supporting vertical tangents) | `T1 = TangentAt(f, x0)` |
+| | `NormalAt` | `NormalAt(curve, xOrPoint)` (numerical normal line) | `N1 = NormalAt(f, x0)` |
+| | `NumericalIntersect` | `NumericalIntersect(c1, c2[, slotIndex])` (residual-verified numerical intersection point) | `P1 = NumericalIntersect(C, f, 0)` |
 
 ## 3. Error Conditions & Security Limits
 - Rejects undefined object references, wrong argument arity/types, dependency cycles, non-finite numbers, expression length > 300 chars, AST depth > 32, and AST nodes > 128.

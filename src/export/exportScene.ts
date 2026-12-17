@@ -3,6 +3,7 @@ import {
   type EvaluatedObject,
   type Vec2,
 } from '../geometry/evaluation/evaluator';
+import { clipLineToBBox } from '../geometry/constructions/generalConic';
 import type { PolylineSegment } from '../geometry/constructions/functionsAndConics';
 import {
   DEFAULT_BOUNDING_BOX,
@@ -15,6 +16,15 @@ import {
   type GeometryDocument,
   type ObjectId,
 } from '../geometry/model/document';
+import {
+  resolveEffectiveLabelOffset,
+  resolveLeaderLineGeometry,
+  resolveObjectAnchor,
+  resolveObjectLabelColor,
+  resolveObjectLabelContent,
+} from '../geometry/labels/labelEngine';
+import type { CompiledExportLabel } from './mathSvgRenderer';
+import { degToRad, formatAngleLabel, formatPiFractionLatex } from '../mathematics/polar';
 import {
   ACADEMIC_STYLE_PRESETS,
   type AcademicStylePreset,
@@ -62,6 +72,10 @@ export interface ScenePoint {
   labelVisible: boolean;
   labelOffsetX: number;
   labelOffsetY: number;
+  labelText?: string;
+  labelContentType?: 'plain' | 'latex' | 'mixed';
+  labelColor?: string;
+  labelFontSize?: number;
   auxiliary: boolean;
 }
 
@@ -105,7 +119,15 @@ export interface ScenePolygon {
 export interface SceneCurve {
   id: ObjectId;
   name: string;
-  kind: 'function_plot' | 'parametric_curve' | 'conic_parabola' | 'conic_ellipse' | 'conic_hyperbola';
+  kind:
+    | 'function_plot'
+    | 'parametric_curve'
+    | 'conic_parabola'
+    | 'conic_ellipse'
+    | 'conic_hyperbola'
+    | 'general_conic'
+    | 'polar_curve'
+    | 'implicit_curve';
   segments: PolylineSegment[];
   strokeColor: string;
   strokeWidth: number;
@@ -145,6 +167,32 @@ export interface SceneText {
   fontFamily: string;
 }
 
+export interface SceneRegion {
+  id: ObjectId;
+  name: string;
+  fillPolygons: Vec2[][];
+  hatchSegments: Array<[Vec2, Vec2]>;
+  solidBoundarySegments: Array<[Vec2, Vec2]>;
+  dashedBoundarySegments: Array<[Vec2, Vec2]>;
+  fillColor: string;
+  fillOpacity: number;
+  strokeColor: string;
+  strokeWidth: number;
+  hatchPattern: string;
+  showBoundary: boolean;
+  auxiliary: boolean;
+}
+
+export interface SceneLeaderLine {
+  id: ObjectId;
+  p1: Vec2;
+  p2: Vec2;
+  style: 'solid' | 'dashed' | 'dotted';
+  width: number;
+  opacity: number;
+  color: string;
+}
+
 export interface ExportScene {
   widthMm: number;
   heightMm: number;
@@ -152,6 +200,7 @@ export interface ExportScene {
   bounds: BoundingBox;
   preset: AcademicStylePreset;
   options: ExportOptions;
+  regions: SceneRegion[];
   points: ScenePoint[];
   linears: SceneLinear[];
   circles: SceneCircle[];
@@ -159,6 +208,9 @@ export interface ExportScene {
   curves: SceneCurve[];
   markers: SceneMarker[];
   texts: SceneText[];
+  leaders: SceneLeaderLine[];
+  compiledLabels?: Record<string, CompiledExportLabel>;
+  warnings?: string[];
   skippedUndefinedCount: number;
 }
 
@@ -290,6 +342,7 @@ export function buildExportScene(
   // Final evaluation locked to exact equal-aspect export bounds (ensures viewport-dependent curves match!)
   const evals = evaluateDocument(doc, {}, bounds);
 
+  const regions: SceneRegion[] = [];
   const points: ScenePoint[] = [];
   const linears: SceneLinear[] = [];
   const circles: SceneCircle[] = [];
@@ -297,11 +350,251 @@ export function buildExportScene(
   const curves: SceneCurve[] = [];
   const markers: SceneMarker[] = [];
   const texts: SceneText[] = [];
+  const leaders: SceneLeaderLine[] = [];
   let skippedUndefinedCount = 0;
+
+  const [bxMinAll, byMaxAll, bxMaxAll, byMinAll] = bounds;
+  const MM_TO_PX_EXPORT = 96 / 25.4;
+  const exportWidthPx = Math.max(1, widthMm * MM_TO_PX_EXPORT);
+  const exportHeightPx = Math.max(1, heightMm * MM_TO_PX_EXPORT);
+  const worldPerPxX = Math.max(1e-9, bxMaxAll - bxMinAll) / exportWidthPx;
+  const worldPerPxY = Math.max(1e-9, byMaxAll - byMinAll) / exportHeightPx;
+  const evalsRecord: Record<ObjectId, EvaluatedObject> = {};
+  for (const [eid, eobj] of evals.entries()) evalsRecord[eid] = eobj;
+  const placedLabelBoxes: Array<{ x: number; y: number; w: number; h: number }> = [];
+  const emittedCustomLabelIds = new Set<string>();
+
+  const emitLeaderForLabel = (
+    def: GeometryDocument['objects'][string],
+    ev: EvaluatedObject,
+    anchorWorld: Vec2,
+    ox: number,
+    oy: number,
+    labelText: string,
+    fontSize: number,
+    labelColor: string
+  ) => {
+    const anchorSx = ((anchorWorld[0] - bounds[0]) / Math.max(1e-9, bounds[2] - bounds[0])) * exportWidthPx;
+    const anchorSy = ((bounds[1] - anchorWorld[1]) / Math.max(1e-9, bounds[1] - bounds[3])) * exportHeightPx;
+    const estW = Math.min(200, Math.max(24, labelText.length * 7.5 + 10));
+    const estH = fontSize + 10;
+    const geo = resolveLeaderLineGeometry({
+      def,
+      ev,
+      anchorX: anchorSx,
+      anchorY: anchorSy,
+      labelBox: {
+        left: anchorSx + ox - estW * 0.2,
+        top: anchorSy - oy - estH * 0.5,
+        width: estW,
+        height: estH,
+      },
+      labelColor,
+      grayscale: preset.monochrome,
+    });
+    if (!geo) return;
+    leaders.push({
+      id: `${def.id}__leader`,
+      p1: [bounds[0] + geo.x1 * worldPerPxX, bounds[1] - geo.y1 * worldPerPxY],
+      p2: [bounds[0] + geo.x2 * worldPerPxX, bounds[1] - geo.y2 * worldPerPxY],
+      style: geo.style,
+      width: geo.width,
+      opacity: geo.opacity,
+      color: geo.color,
+    });
+  };
+
+  const pushResolvedPoint = (
+    def: GeometryDocument['objects'][string],
+    ev: EvaluatedObject,
+    x: number,
+    y: number,
+    opts: { radiusPt: number; fillColor: string; strokeColor: string }
+  ) => {
+    const lbl = resolveObjectLabelContent(def, ev);
+    const [ox, oy] = resolveEffectiveLabelOffset({
+      def,
+      anchorWorld: [x, y],
+      objects: doc.objects,
+      evals: evalsRecord,
+      bbox: bounds,
+      boardWidthPx: exportWidthPx,
+      boardHeightPx: exportHeightPx,
+      placedBoxes: placedLabelBoxes,
+    });
+    const labelColor = resolveObjectLabelColor(def, {
+      fallbackColor: preset.labelColor,
+      grayscale: preset.monochrome,
+    });
+    const labelFontSize = def.style.fontSize * preset.fontSizeScale;
+    const labelVisible = options.includeLabels && def.style.labelVisible && !lbl.hidden;
+    points.push({
+      id: def.id,
+      name: def.name,
+      x,
+      y,
+      radiusPt: opts.radiusPt,
+      fillColor: opts.fillColor,
+      strokeColor: opts.strokeColor,
+      labelVisible,
+      labelOffsetX: ox,
+      labelOffsetY: oy,
+      labelText: lbl.text,
+      labelContentType: lbl.contentType,
+      labelColor,
+      labelFontSize,
+      auxiliary: def.auxiliary,
+    });
+    if (labelVisible && lbl.text.trim()) {
+      emitLeaderForLabel(def, ev, [x, y], ox, oy, lbl.text, labelFontSize, labelColor);
+    }
+  };
+
+  const emitCustomNonPointLabel = (def: GeometryDocument['objects'][string], ev: EvaluatedObject) => {
+    if (emittedCustomLabelIds.has(def.id)) return;
+    if (!options.includeLabels || !def.style.labelVisible) return;
+    const valMode = def.style.labelValueDisplayMode;
+    if (valMode === 'hidden') return;
+    const hasCustomLabel =
+      (def.style.labelMode !== undefined && def.style.labelMode !== 'name') ||
+      valMode === 'value_only' ||
+      valMode === 'label_and_value' ||
+      Boolean(def.style.labelCaption && def.style.labelCaption.trim().length > 0) ||
+      def.style.labelPlacementMode === 'manual';
+    if (!hasCustomLabel) return;
+    const anchor = resolveObjectAnchor(def, ev, bounds);
+    if (!anchor) return;
+    const content = resolveObjectLabelContent(def, ev);
+    if (content.hidden || !content.text.trim()) return;
+    const [ox, oy] = resolveEffectiveLabelOffset({
+      def,
+      anchorWorld: anchor,
+      objects: doc.objects,
+      evals: evalsRecord,
+      bbox: bounds,
+      boardWidthPx: exportWidthPx,
+      boardHeightPx: exportHeightPx,
+      placedBoxes: placedLabelBoxes,
+    });
+    const labelColor = resolveObjectLabelColor(def, {
+      fallbackColor: preset.labelColor,
+      grayscale: preset.monochrome,
+    });
+    const labelFontSize = def.style.fontSize * preset.fontSizeScale;
+    emittedCustomLabelIds.add(def.id);
+    texts.push({
+      id: `${def.id}__label`,
+      name: `${def.name}_label`,
+      x: anchor[0] + ox * worldPerPxX,
+      y: anchor[1] + oy * worldPerPxY,
+      text: content.text,
+      contentType: content.contentType,
+      displayMode: false,
+      fontSize: labelFontSize,
+      color: labelColor,
+      fontFamily: preset.fontFamily,
+    });
+    emitLeaderForLabel(def, ev, anchor, ox, oy, content.text, labelFontSize, labelColor);
+  };
 
   const resolveStroke = (orig: string, isAux: boolean) =>
     preset.monochrome ? (isAux ? preset.auxiliaryStroke : preset.lineStroke) : orig;
   const resolveFill = (orig: string) => (preset.monochrome ? preset.lineStroke : orig);
+
+  // Phase A2: Emit native vector Polar Grid circles, radial lines, and angle/radius labels when active
+  const gridMode = doc.viewport.gridMode ?? 'cartesian';
+  const emitPolarGrid = options.showGrid && (gridMode === 'polar' || gridMode === 'both');
+  if (emitPolarGrid) {
+    const [bxMin, byMax, bxMax, byMin] = bounds;
+    const maxR = Math.max(
+      Math.hypot(bxMin, byMax),
+      Math.hypot(bxMax, byMax),
+      Math.hypot(bxMin, byMin),
+      Math.hypot(bxMax, byMin),
+      2
+    );
+    const rawStep = maxR / 6;
+    const pow10 = Math.pow(10, Math.floor(Math.log10(Math.max(1e-6, rawStep))));
+    const norm = rawStep / pow10;
+    const rStep = (norm <= 1.5 ? 1 : norm <= 3.5 ? 2 : norm <= 7.5 ? 5 : 10) * pow10;
+    const numRings = Math.min(10, Math.max(2, Math.ceil(maxR / rStep)));
+    const outerR = numRings * rStep;
+    const angleStepDeg = doc.viewport.polarAngleStepDeg ?? 30;
+    const angleUnit = doc.viewport.polarAngleUnit ?? 'rad';
+    const showLabels = options.includeLabels && doc.viewport.polarShowLabels !== false;
+
+    for (let k = 1; k <= numRings; k++) {
+      const rad = k * rStep;
+      circles.push({
+        id: `__polar_ring_${k}`,
+        name: '',
+        center: [0, 0],
+        radius: rad,
+        strokeColor: preset.gridColor,
+        strokeWidth: 0.7,
+        dash: 0,
+        fillColor: 'none',
+        fillOpacity: 0,
+        auxiliary: true,
+      });
+      if (showLabels && k <= 6 && rad <= bxMax - rStep * 0.2) {
+        texts.push({
+          id: `__polar_rlbl_${k}`,
+          name: '',
+          x: rad + rStep * 0.08,
+          y: rStep * 0.14,
+          text: `${Number(rad.toFixed(3))}`,
+          contentType: 'plain',
+          fontSize: 8,
+          color: preset.axisColor,
+          fontFamily: 'sans-serif',
+          displayMode: false,
+        });
+      }
+    }
+
+    const labelR = Math.min(outerR * 0.72, Math.max(Math.min(Math.abs(bxMax), Math.abs(byMax)) * 0.84, rStep * 2));
+    for (let deg = 0; deg < 360; deg += angleStepDeg) {
+      const ang = degToRad(deg);
+      const clipped = clipLineToBounds(
+        [0, 0],
+        [outerR * Math.cos(ang), outerR * Math.sin(ang)],
+        bounds,
+        'segment'
+      );
+      if (clipped) {
+        linears.push({
+          id: `__polar_ray_${deg}`,
+          name: '',
+          kind: 'segment',
+          p1: clipped[0],
+          p2: clipped[1],
+          strokeColor: preset.gridColor,
+          strokeWidth: deg % 90 === 0 ? 0.8 : 0.6,
+          dash: deg % 90 === 0 ? 0 : 1,
+          auxiliary: true,
+        });
+      }
+      if (showLabels && deg % (angleStepDeg === 15 ? 30 : angleStepDeg) === 0) {
+        const lx = labelR * Math.cos(ang);
+        const ly = labelR * Math.sin(ang);
+        if (lx >= bxMin && lx <= bxMax && ly >= byMin && ly <= byMax) {
+          texts.push({
+            id: `__polar_albl_${deg}`,
+            name: '',
+            x: lx,
+            y: ly,
+            text: angleUnit === 'rad' ? formatPiFractionLatex(ang) : formatAngleLabel(ang, 'deg'),
+            contentType: angleUnit === 'rad' ? 'latex' : 'plain',
+            fontSize: 8,
+            color: preset.axisColor,
+            fontFamily: 'sans-serif',
+            displayMode: false,
+          });
+        }
+      }
+    }
+  }
 
   for (const id of doc.constructionOrder) {
     const def = doc.objects[id];
@@ -321,18 +614,10 @@ export function buildExportScene(
     const dash: 0 | 1 | 2 | 3 = def.auxiliary && preset.monochrome ? preset.auxiliaryDash : def.style.dash;
 
     if (isPointKind(def.kind) && 'x' in ev && ev.x !== undefined && ev.y !== undefined) {
-      points.push({
-        id,
-        name: def.name,
-        x: ev.x,
-        y: ev.y,
+      pushResolvedPoint(def, ev, ev.x, ev.y, {
         radiusPt: def.style.pointSize * preset.pointSizeScale,
         fillColor: preset.monochrome ? preset.pointFill : def.style.fillColor,
         strokeColor: preset.pointStroke,
-        labelVisible: options.includeLabels && def.style.labelVisible,
-        labelOffsetX: def.style.labelOffsetX,
-        labelOffsetY: def.style.labelOffsetY,
-        auxiliary: def.auxiliary,
       });
       continue;
     }
@@ -357,6 +642,7 @@ export function buildExportScene(
           auxiliary: def.auxiliary,
         });
       }
+      emitCustomNonPointLabel(def, ev);
       continue;
     }
 
@@ -373,6 +659,7 @@ export function buildExportScene(
         fillOpacity: def.style.fillOpacity * preset.fillOpacityScale,
         auxiliary: def.auxiliary,
       });
+      emitCustomNonPointLabel(def, ev);
       continue;
     }
 
@@ -388,23 +675,16 @@ export function buildExportScene(
         fillOpacity: def.style.fillOpacity * preset.fillOpacityScale,
         auxiliary: def.auxiliary,
       });
+      emitCustomNonPointLabel(def, ev);
       continue;
     }
 
     if (def.kind === 'transformed_object' && ev.kind === 'transformed_object') {
       if (ev.shapeKind === 'point' && ev.x !== undefined && ev.y !== undefined) {
-        points.push({
-          id,
-          name: def.name,
-          x: ev.x,
-          y: ev.y,
+        pushResolvedPoint(def, ev, ev.x, ev.y, {
           radiusPt: def.style.pointSize * preset.pointSizeScale,
           fillColor: preset.monochrome ? preset.pointFill : def.style.fillColor,
           strokeColor: preset.pointStroke,
-          labelVisible: options.includeLabels && def.style.labelVisible,
-          labelOffsetX: def.style.labelOffsetX,
-          labelOffsetY: def.style.labelOffsetY,
-          auxiliary: def.auxiliary,
         });
       } else if (
         (ev.shapeKind === 'line' ||
@@ -429,6 +709,7 @@ export function buildExportScene(
             auxiliary: def.auxiliary,
           });
         }
+        emitCustomNonPointLabel(def, ev);
       } else if (ev.shapeKind === 'circle' && ev.center && ev.radius !== undefined) {
         circles.push({
           id,
@@ -442,6 +723,7 @@ export function buildExportScene(
           fillOpacity: def.style.fillOpacity * preset.fillOpacityScale,
           auxiliary: def.auxiliary,
         });
+        emitCustomNonPointLabel(def, ev);
       } else if (ev.shapeKind === 'polygon' && ev.vertices && ev.vertices.length >= 3) {
         polygons.push({
           id,
@@ -454,7 +736,44 @@ export function buildExportScene(
           fillOpacity: def.style.fillOpacity * preset.fillOpacityScale,
           auxiliary: def.auxiliary,
         });
+        emitCustomNonPointLabel(def, ev);
       }
+      continue;
+    }
+
+    if (def.kind === 'polar_curve' && ev.kind === 'polar_curve' && ev.polarSegments) {
+      const splitNeg = Boolean(def.showNegativeRadiusStyle);
+      const posSegs = splitNeg
+        ? ev.polarSegments.filter((s) => !s.isNegativeRadius).map((s) => s.points)
+        : ev.polarSegments.map((s) => s.points);
+      if (posSegs.length > 0) {
+        curves.push({
+          id,
+          name: def.name,
+          kind: 'polar_curve',
+          segments: posSegs,
+          strokeColor: resolveStroke(def.style.strokeColor, def.auxiliary),
+          strokeWidth,
+          dash,
+          expression: def.expression,
+        });
+      }
+      if (splitNeg) {
+        const negSegs = ev.polarSegments.filter((s) => s.isNegativeRadius).map((s) => s.points);
+        if (negSegs.length > 0) {
+          curves.push({
+            id: `${id}__neg`,
+            name: `${def.name} (r<0)`,
+            kind: 'polar_curve',
+            segments: negSegs,
+            strokeColor: resolveStroke(def.negativeRadiusColor ?? '#e11d48', true),
+            strokeWidth,
+            dash: 2,
+            expression: def.expression,
+          });
+        }
+      }
+      emitCustomNonPointLabel(def, ev);
       continue;
     }
 
@@ -463,28 +782,182 @@ export function buildExportScene(
         def.kind === 'parametric_curve' ||
         def.kind === 'conic_parabola' ||
         def.kind === 'conic_ellipse' ||
-        def.kind === 'conic_hyperbola') &&
+        def.kind === 'conic_hyperbola' ||
+        def.kind === 'general_conic' ||
+        def.kind === 'conic_five_points' ||
+        def.kind === 'parabola_four_points' ||
+        def.kind === 'implicit_curve') &&
       'segments' in ev &&
       ev.segments
     ) {
-      curves.push({
-        id,
-        name: def.name,
-        kind: def.kind,
-        segments: ev.segments,
-        strokeColor: resolveStroke(def.style.strokeColor, def.auxiliary),
-        strokeWidth,
-        dash,
-        expression: def.kind === 'function_plot' ? def.expression : undefined,
-        paramName: def.kind === 'function_plot' || def.kind === 'parametric_curve' ? def.paramName : undefined,
-        xExpr: def.kind === 'parametric_curve' ? def.xExpr : undefined,
-        yExpr: def.kind === 'parametric_curve' ? def.yExpr : undefined,
-        tMin: def.kind === 'parametric_curve' ? def.tMin : undefined,
-        tMax: def.kind === 'parametric_curve' ? def.tMax : undefined,
-        conicCenter: 'conicCenter' in ev ? ev.conicCenter : undefined,
-        semiMajorA: 'semiMajorA' in ev ? ev.semiMajorA : undefined,
-        semiMinorB: 'semiMinorB' in ev ? ev.semiMinorB : undefined,
-      });
+      if (ev.segments.length > 0) {
+        curves.push({
+          id,
+          name: def.name,
+          kind:
+            def.kind === 'conic_five_points' || def.kind === 'parabola_four_points'
+              ? 'general_conic'
+              : def.kind,
+          segments: ev.segments,
+          strokeColor: resolveStroke(def.style.strokeColor, def.auxiliary),
+          strokeWidth,
+          dash,
+          expression: def.kind === 'function_plot' ? def.expression : undefined,
+          paramName: def.kind === 'function_plot' || def.kind === 'parametric_curve' ? def.paramName : undefined,
+          xExpr: def.kind === 'parametric_curve' ? def.xExpr : undefined,
+          yExpr: def.kind === 'parametric_curve' ? def.yExpr : undefined,
+          tMin: def.kind === 'parametric_curve' ? def.tMin : undefined,
+          tMax: def.kind === 'parametric_curve' ? def.tMax : undefined,
+          conicCenter:
+            'conicCenter' in ev
+              ? ev.conicCenter
+              : ev.kind === 'general_conic' && ev.analysis?.center
+                ? ev.analysis.center
+                : undefined,
+          semiMajorA:
+            'semiMajorA' in ev
+              ? ev.semiMajorA
+              : ev.kind === 'general_conic' && ev.analysis?.semiMajor !== null
+                ? ev.analysis?.semiMajor
+                : undefined,
+          semiMinorB:
+            'semiMinorB' in ev
+              ? ev.semiMinorB
+              : ev.kind === 'general_conic' && ev.analysis?.semiMinor !== null
+                ? ev.analysis?.semiMinor
+                : undefined,
+        });
+      }
+
+      // Export enabled analytic overlays & single_point for general_conic
+      if (def.kind === 'general_conic' && ev.kind === 'general_conic' && ev.analysis) {
+        const a = ev.analysis;
+        if (a.classification === 'single_point' && a.center) {
+          points.push({
+            id: `${id}_pt`,
+            name: def.name,
+            x: a.center[0],
+            y: a.center[1],
+            radiusPt: Math.max(3.5, def.style.pointSize),
+            fillColor: resolveStroke(def.style.strokeColor, def.auxiliary),
+            strokeColor: '#ffffff',
+            labelVisible: options.includeLabels && def.style.labelVisible,
+            labelOffsetX: 6,
+            labelOffsetY: 6,
+            auxiliary: def.auxiliary,
+          });
+        }
+        const pushOverlayLine = (
+          suffix: string,
+          line: { p1: Vec2; p2: Vec2; stdform: [number, number, number] },
+          color: string,
+          lineDash: 0 | 1 | 2 | 3
+        ) => {
+          const clipped = clipLineToBBox(line, bounds);
+          if (!clipped) return;
+          linears.push({
+            id: `${id}_${suffix}`,
+            name: suffix,
+            kind: 'line',
+            p1: clipped[0],
+            p2: clipped[1],
+            strokeColor: resolveStroke(color, true),
+            strokeWidth: Math.max(1, strokeWidth * 0.65),
+            dash: lineDash,
+            auxiliary: true,
+          });
+        };
+        if (def.showPrincipalAxes) {
+          a.principalAxes.forEach((ax, i) => pushOverlayLine(`axis${i}`, ax, '#64748b', 2));
+        }
+        if (def.showDirectrices) {
+          a.directrices.forEach((dr, i) => pushOverlayLine(`dir${i}`, dr, '#d97706', 1));
+        }
+        if ('showAsymptotes' in def && def.showAsymptotes) {
+          a.asymptotes.forEach((as, i) => pushOverlayLine(`asym${i}`, as, '#e11d48', 2));
+        }
+        if ('showCenter' in def && def.showCenter && (a.center || a.vertex)) {
+          const cPt = a.center ?? a.vertex!;
+          points.push({
+            id: `${id}_center`,
+            name: a.vertex ? 'V' : 'C',
+            x: cPt[0],
+            y: cPt[1],
+            radiusPt: 3.2,
+            fillColor: '#0f172a',
+            strokeColor: '#ffffff',
+            labelVisible: options.includeLabels,
+            labelOffsetX: 6,
+            labelOffsetY: 6,
+            auxiliary: true,
+          });
+        }
+        if (def.showVertices) {
+          a.vertices.forEach((v, i) =>
+            points.push({
+              id: `${id}_v${i}`,
+              name: `V${i + 1}`,
+              x: v[0],
+              y: v[1],
+              radiusPt: 3,
+              fillColor: '#059669',
+              strokeColor: '#ffffff',
+              labelVisible: options.includeLabels,
+              labelOffsetX: 6,
+              labelOffsetY: 6,
+              auxiliary: true,
+            })
+          );
+        }
+        if (def.showFoci) {
+          a.foci.forEach((f, i) =>
+            points.push({
+              id: `${id}_f${i}`,
+              name: `F${i + 1}`,
+              x: f[0],
+              y: f[1],
+              radiusPt: 3.2,
+              fillColor: '#e11d48',
+              strokeColor: '#ffffff',
+              labelVisible: options.includeLabels,
+              labelOffsetX: 6,
+              labelOffsetY: 6,
+              auxiliary: true,
+            })
+          );
+        }
+      }
+      emitCustomNonPointLabel(def, ev);
+      continue;
+    }
+
+    if (def.kind === 'conic_feature' && ev.kind === 'conic_feature') {
+      if (ev.shapeKind === 'point' && ev.x !== undefined && ev.y !== undefined) {
+        pushResolvedPoint(def, ev, ev.x, ev.y, {
+          radiusPt: def.style.pointSize,
+          fillColor: resolveStroke(def.style.fillColor, def.auxiliary),
+          strokeColor: '#ffffff',
+        });
+      } else if (ev.shapeKind === 'line' && ev.p1 && ev.p2 && ev.stdform) {
+        const clipped = clipLineToBBox(
+          { p1: ev.p1, p2: ev.p2, stdform: [ev.stdform[0], ev.stdform[1], ev.stdform[2]] },
+          bounds
+        );
+        if (clipped) {
+          linears.push({
+            id,
+            name: def.name,
+            kind: 'line',
+            p1: clipped[0],
+            p2: clipped[1],
+            strokeColor: resolveStroke(def.style.strokeColor, def.auxiliary),
+            strokeWidth,
+            dash,
+            auxiliary: def.auxiliary,
+          });
+        }
+        emitCustomNonPointLabel(def, ev);
+      }
       continue;
     }
 
@@ -542,9 +1015,80 @@ export function buildExportScene(
       continue;
     }
 
+    if (def.kind === 'inequality_region' && ev.kind === 'inequality_region' && ev.regionData) {
+      const hatchMode = def.hatchPattern ?? 'solid';
+      const effectiveFillOpacity =
+        hatchMode === 'none'
+          ? 0
+          : hatchMode === 'transparent'
+            ? Math.min(0.12, def.style.fillOpacity)
+            : hatchMode === 'solid'
+              ? def.style.fillOpacity
+              : Math.min(0.14, def.style.fillOpacity * 0.55);
+      regions.push({
+        id,
+        name: def.name,
+        fillPolygons: ev.regionData.fillPolygons,
+        hatchSegments: ev.regionData.hatchSegments,
+        solidBoundarySegments: ev.regionData.solidBoundarySegments,
+        dashedBoundarySegments: ev.regionData.dashedBoundarySegments,
+        fillColor: resolveFill(def.style.fillColor),
+        fillOpacity: effectiveFillOpacity * preset.fillOpacityScale,
+        strokeColor: resolveStroke(def.style.strokeColor, def.auxiliary),
+        strokeWidth,
+        hatchPattern: hatchMode,
+        showBoundary: def.showBoundary ?? true,
+        auxiliary: def.auxiliary,
+      });
+      emitCustomNonPointLabel(def, ev);
+      continue;
+    }
+
+    if (def.kind === 'numerical_analysis' && ev.kind === 'numerical_analysis') {
+      const shadePolys = ev.shadedPolygons ?? [];
+      if (shadePolys.length > 0) {
+        regions.push({
+          id,
+          name: def.name,
+          fillPolygons: shadePolys,
+          hatchSegments: [],
+          solidBoundarySegments: [],
+          dashedBoundarySegments: [],
+          fillColor: resolveFill(def.style.fillColor),
+          fillOpacity: def.style.fillOpacity * preset.fillOpacityScale,
+          strokeColor: resolveStroke(def.style.strokeColor, def.auxiliary),
+          strokeWidth,
+          hatchPattern: 'solid',
+          showBoundary: false,
+          auxiliary: def.auxiliary,
+        });
+      }
+      if (ev.vizPolygons && ev.vizPolygons.length > 0) {
+        for (let vi = 0; vi < ev.vizPolygons.length; vi++) {
+          const vp = ev.vizPolygons[vi]!;
+          if (vp.length >= 3) {
+            polygons.push({
+              id: `${id}_viz_${vi}`,
+              name: `${def.name}_viz_${vi}`,
+              vertices: vp,
+              strokeColor: resolveStroke(def.style.strokeColor, def.auxiliary),
+              strokeWidth: Math.max(0.7, strokeWidth * 0.65),
+              dash: 0,
+              fillColor: resolveFill(def.style.fillColor),
+              fillOpacity: Math.min(0.14, def.style.fillOpacity * 0.5) * preset.fillOpacityScale,
+              auxiliary: def.auxiliary,
+            });
+          }
+        }
+      }
+      emitCustomNonPointLabel(def, ev);
+      continue;
+    }
+
     if (def.kind === 'text_annotation' && ev.kind === 'text_annotation' && ev.x !== undefined && ev.y !== undefined) {
       if (options.includeLabels) {
-        texts.push({
+        emittedCustomLabelIds.add(def.id);
+    texts.push({
           id,
           name: def.name,
           x: ev.x,
@@ -560,12 +1104,28 @@ export function buildExportScene(
     }
   }
 
+  // Emit custom/manually-positioned non-point object labels (curves, polygons, circles, lines)
+  for (const id of doc.constructionOrder) {
+    const def = doc.objects[id];
+    if (!def || !def.visible || def.kind === 'text_annotation' || def.kind === 'inequality_region' || isPointKind(def.kind)) {
+      continue;
+    }
+    if (!options.includeAuxiliary && def.auxiliary) continue;
+    if (options.selectedOnly && options.selectedOnly.size > 0 && !options.selectedOnly.has(id)) continue;
+    const ev = evals.get(id);
+    if (!ev || ev.status !== 'defined') continue;
+    if (def.kind === 'conic_feature' && ev.kind === 'conic_feature' && ev.shapeKind === 'point') continue;
+    if (def.kind === 'transformed_object' && ev.kind === 'transformed_object' && ev.shapeKind === 'point') continue;
+    emitCustomNonPointLabel(def, ev);
+  }
+
   return {
     widthMm,
     heightMm,
     bounds,
     preset,
     options,
+    regions,
     points,
     linears,
     circles,
@@ -573,6 +1133,7 @@ export function buildExportScene(
     curves,
     markers,
     texts,
+    leaders,
     skippedUndefinedCount,
   };
 }

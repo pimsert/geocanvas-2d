@@ -1,5 +1,5 @@
 import type { ExportScene } from './exportScene';
-import { exportSceneToSvg } from './svgExporter';
+import { exportSceneToSvgAsync } from './svgExporter';
 
 export const MAX_PNG_DIMENSION = 10000;
 export const MAX_PNG_PIXELS = 40_000_000;
@@ -145,7 +145,7 @@ export async function exportSceneToPng(
     }
   }
 
-  const svgStr = exportSceneToSvg(scene);
+  const svgStr = await exportSceneToSvgAsync(scene);
   const svgBlob = new Blob([svgStr], { type: 'image/svg+xml;charset=utf-8' });
   const url = URL.createObjectURL(svgBlob);
 

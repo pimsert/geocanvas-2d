@@ -1,14 +1,21 @@
-# ThaiGeo Studio — Release Acceptance Checklist (`1.0.0`)
+# ThaiGeo Studio — Release Acceptance Checklist (`1.1.0-rc.2`)
 
 - [x] `npm ci`, `npm run lint`, `npm run typecheck`, `npm run build` pass cleanly
-- [x] `npm audit` reports `0` vulnerabilities
-- [x] Vitest suite passes (`20/20` files, `71/71` tests, `1,060` seeded math scenarios, 100–2,000 obj benchmarks)
-- [x] Dynamic `{{expr}}` annotation rename, undo/redo, and recovery verified
-- [x] Real browser `requestAnimationFrame` drag/slider benchmark executed (`16.7 ms` median / `0` dropped frames > 50 ms on Chromium)
-- [x] Real XeLaTeX compilation suite verified (`8/8` figures compiled with `-no-shell-escape`)
-- [x] Cross-browser GitHub Actions CI matrix verified (`Chromium 24/24`, `Firefox 24/24`, `WebKit 24/24`)
-- [x] Single-source version `1.0.0` displayed (outdated `Phase 6` badge removed)
-- [x] Thai & English user manuals, Quick Start guides, Command Reference, and 24-demo gallery finalized
-- [x] Integration, Production Deployment, and Rollback plans documented
-- [x] **Owner License Decision Applied**: No open-source license added; repository visibility preserved; `THIRD_PARTY_NOTICES.md` preserved
-- [ ] **Owner Approval**: Explicit approval of final `1.0.0` commit SHA to execute Stage B2 (merge PR #9 to `main`, Production deploy, `v1.0.0` tag & GitHub Release)
+- [x] `npm audit` and `npm audit --omit=dev` report `0` vulnerabilities (`0` new dependencies)
+- [x] Vitest suite passes (`34/34` files, `139/139` tests, `1,960+` seeded mathematical/metamorphic scenarios)
+- [x] Smooth analytic conics verified (`< 0.5 px` screen-space chord error near parabola vertices via viewport-aware adaptive subdivision; visually verified on board and compiled XeLaTeX PDF)
+- [x] Simplified single-field GeoGebra-style **Displayed label** (`ป้ายชื่อที่แสดงบนกราฟ`) with automatic `$...$` LaTeX detection and separate Reference Name (`B'`) verified
+- [x] Transformed point `B'` custom fraction `$\frac{A}{B}$` and manual offset verified end-to-end across board, TikZ, compiled XeLaTeX PDF, Hybrid PDF, and SVG
+- [x] Square Cartesian grid verified across all 8 viewports (`1920×1080` through `360×800`), zoom, reset, sidebar collapse, and exports
+- [x] Cross-browser GitHub Actions CI matrix verified (`Chromium 41/41`, `Firefox 41/41`, `WebKit 41/41`)
+- [x] Single authoritative version `1.1.0-rc.2` synchronized (`package.json` → `src/version.ts`)
+- [x] **Owner Policy Preserved**: No open-source license added; repository visibility unchanged; `THIRD_PARTY_NOTICES.md` preserved; `main`, Production, and `quadric-surfaces-3d` untouched
+- [ ] **Owner Approval**: Explicit approval of exact `1.1.0-rc.2` commit SHA before preparing stable `1.1.0`, merging to `main`, or deploying to Production
+
+
+## Phase A6.2 (`1.1.0-rc.3`) Checklist Additions
+- [x] All 10 required owner formulas verified in Standalone SVG (self-contained MathJax `<path>` glyphs, zero raw LaTeX, zero `foreignObject`).
+- [x] High-DPI PNG (300 DPI) & Hybrid Publication PDF visually inspected with stacked nested fractions, integrals, Thai text, inherited colors, and leader lines.
+- [x] TikZ/XeLaTeX chained Thai font fallback compiled & visually inspected (`พื้นที่ A = \pi r^2` visibly rendered).
+- [x] Dynamic object label values, object-color inheritance, optional leader lines, geometry stroke styles, and Save vs `.thaigeo` menu clarity verified.
+- [x] Owner manual acceptance of `1.1.0-rc.3` (`ee821fbf852945f36ee55ea33c1ea74b0f6b4a57`) completed (13/13 UAT items passed) and approved for stable `v1.1.0` release.

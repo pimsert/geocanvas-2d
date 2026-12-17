@@ -24,12 +24,14 @@ import {
   type ObjectId,
 } from '../../model/document';
 import { renderAnnotationToSafeHtml } from '../../../mathematics/latexSafety';
+import { degToRad, formatAngleLabel } from '../../../mathematics/polar';
 import {
   HIT_PX_DESKTOP,
   HIT_PX_TOUCH,
   approxEqual,
   distance2D,
 } from '../../validation/tolerances';
+import { computeSharedSquareGridStep } from '../../validation/gridMetrics';
 import type { ToolPreview } from '../../../stores/runtimeStore';
 import type { ActiveTool, ThemeMode } from '../../../stores/uiStore';
 import type { EngineCallbacks, GeometryEngine } from '../../engine/GeometryEngine';
@@ -157,6 +159,47 @@ function flattenSegmentsToXY(segments: readonly PolylineSegment[] | undefined): 
   return { xs, ys };
 }
 
+function flattenClosedPolygonsToXY(polygons: readonly (readonly Vec2[])[] | undefined): {
+  xs: number[];
+  ys: number[];
+} {
+  const xs: number[] = [];
+  const ys: number[] = [];
+  if (!polygons) return { xs, ys };
+  for (const poly of polygons) {
+    if (poly.length < 3) continue;
+    if (xs.length > 0) {
+      xs.push(Number.NaN);
+      ys.push(Number.NaN);
+    }
+    for (const pt of poly) {
+      xs.push(pt[0]);
+      ys.push(pt[1]);
+    }
+    xs.push(poly[0]![0]);
+    ys.push(poly[0]![1]);
+  }
+  return { xs, ys };
+}
+
+function flattenLinePairsToXY(segments: readonly (readonly [Vec2, Vec2])[] | undefined): {
+  xs: number[];
+  ys: number[];
+} {
+  const xs: number[] = [];
+  const ys: number[] = [];
+  if (!segments) return { xs, ys };
+  for (const [p1, p2] of segments) {
+    if (xs.length > 0) {
+      xs.push(Number.NaN);
+      ys.push(Number.NaN);
+    }
+    xs.push(p1[0], p2[0]);
+    ys.push(p1[1], p2[1]);
+  }
+  return { xs, ys };
+}
+
 function buildAngleArcXY(
   ev: EvaluatedObject | undefined
 ): { xs: number[]; ys: number[]; labelPos: Vec2; labelText: string } {
@@ -220,6 +263,8 @@ export class JSXGraphAdapter implements GeometryEngine {
   private readonly registry = new Map<ObjectId, RuntimeEntry>();
   private readonly runtimeToDoc = new Map<string, ObjectId>();
   private previewElements: JXG.GeometryElement[] = [];
+  private polarGridElements: JXG.GeometryElement[] = [];
+  private polarGridSignature = '';
 
   private dragSession: DragSession | null = null;
   private pointerDownScreen: { x: number; y: number } | null = null;
@@ -279,7 +324,9 @@ export class JSXGraphAdapter implements GeometryEngine {
           ticks: {
             strokeColor: palette.tickStroke,
             majorHeight: -1,
-            minorTicks: 1,
+            insertTicks: false,
+            ticksDistance: 2,
+            minorTicks: 0,
             label: {
               color: palette.tickLabel,
               offset: [-4, -14],
@@ -292,7 +339,9 @@ export class JSXGraphAdapter implements GeometryEngine {
           ticks: {
             strokeColor: palette.tickStroke,
             majorHeight: -1,
-            minorTicks: 1,
+            insertTicks: false,
+            ticksDistance: 2,
+            minorTicks: 0,
             label: {
               color: palette.tickLabel,
               offset: [10, 0],
@@ -303,6 +352,7 @@ export class JSXGraphAdapter implements GeometryEngine {
     });
 
     this.applyThemeColors();
+    this.syncSquareGrid();
     this.setAxesVisible(initialDoc.viewport.showAxes);
     this.setGridVisible(initialDoc.viewport.showGrid);
     this.bindBoardEvents();
@@ -351,6 +401,7 @@ export class JSXGraphAdapter implements GeometryEngine {
     }
 
     this.clearPreviewElements();
+    this.clearPolarGridElements();
     this.registry.clear();
     this.runtimeToDoc.clear();
     this.latestEvals.clear();
@@ -420,6 +471,9 @@ export class JSXGraphAdapter implements GeometryEngine {
           this.updateRuntimeEntry(def, existing, ev, isSelected, palette);
         }
       }
+
+      // 3. Synchronize Cartesian / Polar grid overlay
+      this.syncPolarGrid(doc);
     } finally {
       this.board.unsuspendUpdate();
     }
@@ -568,11 +622,19 @@ export class JSXGraphAdapter implements GeometryEngine {
 
   setGridVisible(visible: boolean): void {
     if (!this.board) return;
+    const gridMode = this.currentDoc?.viewport.gridMode ?? 'cartesian';
+    const showCart = visible && (gridMode === 'cartesian' || gridMode === 'both');
     const grids = this.board.grids as unknown as RuntimeElement[] | undefined;
     if (grids) {
       for (const grid of grids) {
-        grid.setAttribute({ visible });
+        grid.setAttribute({ visible: showCart });
       }
+    }
+    if (this.currentDoc) {
+      this.syncPolarGrid({
+        ...this.currentDoc,
+        viewport: { ...this.currentDoc.viewport, showGrid: visible },
+      });
     }
     this.board.update();
   }
@@ -825,7 +887,158 @@ export class JSXGraphAdapter implements GeometryEngine {
       return `${def.kind}:${shape}:${vLen}`;
     }
     if (def.kind === 'measurement') return `${def.kind}:${def.metric}`;
+    if (def.kind === 'general_conic') {
+      const cls = ev && ev.kind === 'general_conic' && ev.analysis ? ev.analysis.classification : 'none';
+      const flags = `${def.showPrincipalAxes ? 1 : 0}${def.showCenter ? 1 : 0}${def.showVertices ? 1 : 0}${def.showFoci ? 1 : 0}${def.showDirectrices ? 1 : 0}${def.showAsymptotes ? 1 : 0}`;
+      const a = ev && ev.kind === 'general_conic' ? ev.analysis : undefined;
+      const hash = a
+        ? `${a.center?.[0].toFixed(2) ?? ''},${a.center?.[1].toFixed(2) ?? ''},${a.vertex?.[0].toFixed(2) ?? ''},${a.rotationAngleRad.toFixed(2)},${a.semiMajor?.toFixed(2) ?? ''},${a.semiMinor?.toFixed(2) ?? ''},${a.focalParameter?.toFixed(2) ?? ''}`
+        : '';
+      return `${def.kind}:${cls}:${flags}:${hash}`;
+    }
+    if (def.kind === 'conic_feature') {
+      const shape = ev && ev.kind === 'conic_feature' ? ev.shapeKind ?? 'none' : 'none';
+      return `${def.kind}:${shape}`;
+    }
+    if (def.kind === 'polar_curve') {
+      return `${def.kind}:${def.showNegativeRadiusStyle ? 1 : 0}:${def.negativeRadiusColor ?? ''}`;
+    }
     return def.kind;
+  }
+
+  private clearPolarGridElements(): void {
+    if (!this.board) return;
+    for (const el of this.polarGridElements) {
+      if (this.board.objects[el.id]) {
+        this.board.removeObject(el);
+      }
+    }
+    this.polarGridElements = [];
+    this.polarGridSignature = '';
+  }
+
+  private syncPolarGrid(doc: GeometryDocument): void {
+    if (!this.board) return;
+    const showGrid = doc.viewport.showGrid;
+    const gridMode = doc.viewport.gridMode ?? 'cartesian';
+    const showCart = showGrid && (gridMode === 'cartesian' || gridMode === 'both');
+    const showPolar = showGrid && (gridMode === 'polar' || gridMode === 'both');
+
+    const grids = this.board.grids as unknown as RuntimeElement[] | undefined;
+    if (grids) {
+      for (const grid of grids) {
+        grid.setAttribute({ visible: showCart });
+      }
+    }
+
+    if (!showPolar) {
+      if (this.polarGridElements.length > 0) {
+        this.clearPolarGridElements();
+      }
+      return;
+    }
+
+    const [xMin, yMax, xMax, yMin] = this.currentViewportBBox;
+    const maxR = Math.max(
+      Math.hypot(xMin, yMax),
+      Math.hypot(xMax, yMax),
+      Math.hypot(xMin, yMin),
+      Math.hypot(xMax, yMin),
+      2
+    );
+    const rawStep = maxR / 6;
+    const pow10 = Math.pow(10, Math.floor(Math.log10(Math.max(1e-6, rawStep))));
+    const norm = rawStep / pow10;
+    const rStep = (norm <= 1.5 ? 1 : norm <= 3.5 ? 2 : norm <= 7.5 ? 5 : 10) * pow10;
+    const numRings = Math.min(12, Math.max(2, Math.ceil(maxR / rStep)));
+    const angleStepDeg = doc.viewport.polarAngleStepDeg ?? 30;
+    const angleUnit = doc.viewport.polarAngleUnit ?? 'rad';
+    const showLabels = doc.viewport.polarShowLabels !== false;
+
+    const sig = `${this.theme}:${rStep.toPrecision(4)}:${numRings}:${angleStepDeg}:${angleUnit}:${showLabels ? 1 : 0}`;
+    if (sig === this.polarGridSignature && this.polarGridElements.length > 0) {
+      return;
+    }
+
+    this.clearPolarGridElements();
+    this.polarGridSignature = sig;
+
+    const stroke = this.theme === 'dark' ? '#334155' : '#cbd5e1';
+    const labelColor = this.theme === 'dark' ? '#94a3b8' : '#64748b';
+    const outerR = numRings * rStep;
+
+    // Concentric circles
+    for (let k = 1; k <= numRings; k++) {
+      const rad = k * rStep;
+      const circle = this.board.create('circle', [[0, 0], rad], {
+        strokeColor: stroke,
+        strokeWidth: 0.9,
+        dash: 0,
+        fixed: true,
+        highlight: false,
+        withLabel: false,
+        layer: 1,
+      });
+      this.polarGridElements.push(circle);
+
+      if (showLabels && k <= 8) {
+        const lbl = this.board.create(
+          'text',
+          [rad + rStep * 0.08, rStep * 0.12, `${Number(rad.toFixed(3))}`],
+          {
+            fontSize: 10,
+            color: labelColor,
+            fixed: true,
+            highlight: false,
+            parse: false,
+            layer: 1,
+          }
+        ) as unknown as JXG.GeometryElement;
+        this.polarGridElements.push(lbl);
+      }
+    }
+
+    // Radial lines & angle labels
+    const labelR = Math.min(outerR * 0.72, Math.max(Math.min(Math.abs(xMax), Math.abs(yMax)) * 0.85, rStep * 2));
+    for (let deg = 0; deg < 360; deg += angleStepDeg) {
+      const ang = degToRad(deg);
+      const ray = this.board.create(
+        'segment',
+        [
+          [0, 0],
+          [outerR * Math.cos(ang), outerR * Math.sin(ang)],
+        ],
+        {
+          strokeColor: stroke,
+          strokeWidth: deg % 90 === 0 ? 1.0 : 0.75,
+          dash: deg % 90 === 0 ? 0 : 1,
+          fixed: true,
+          highlight: false,
+          withLabel: false,
+          layer: 1,
+        }
+      );
+      this.polarGridElements.push(ray);
+
+      if (showLabels && deg % (angleStepDeg === 15 ? 30 : angleStepDeg) === 0) {
+        const txt = formatAngleLabel(ang, angleUnit);
+        const lbl = this.board.create(
+          'text',
+          [labelR * Math.cos(ang), labelR * Math.sin(ang), txt],
+          {
+            fontSize: 10,
+            color: labelColor,
+            fixed: true,
+            highlight: false,
+            parse: false,
+            anchorX: 'middle',
+            anchorY: 'middle',
+            layer: 1,
+          }
+        ) as unknown as JXG.GeometryElement;
+        this.polarGridElements.push(lbl);
+      }
+    }
   }
 
   private removeRuntimeEntry(docId: ObjectId, entry: RuntimeEntry): void {
@@ -877,7 +1090,7 @@ export class JSXGraphAdapter implements GeometryEngine {
         highlightFillColor: def.style.fillColor,
         highlightStrokeColor: palette.selectedStroke,
         highlightStrokeWidth: 3,
-        withLabel: def.style.labelVisible,
+        withLabel: false,
         label: {
           color: palette.pointLabel,
           offset: [def.style.labelOffsetX, def.style.labelOffsetY],
@@ -921,7 +1134,7 @@ export class JSXGraphAdapter implements GeometryEngine {
           highlightFillColor: def.style.fillColor,
           highlightStrokeColor: palette.selectedStroke,
           highlightStrokeWidth: 3,
-          withLabel: def.style.labelVisible,
+          withLabel: false,
           label: {
             color: palette.pointLabel,
             offset: [def.style.labelOffsetX, def.style.labelOffsetY],
@@ -973,7 +1186,7 @@ export class JSXGraphAdapter implements GeometryEngine {
         strokeColor: isSelected ? palette.selectedStroke : def.style.strokeColor,
         strokeWidth: isSelected ? def.style.strokeWidth + 1.2 : def.style.strokeWidth,
         dash: def.style.dash,
-        withLabel: def.style.labelVisible,
+        withLabel: false,
         label: {
           color: palette.pointLabel,
           fontSize: def.style.fontSize,
@@ -1015,7 +1228,7 @@ export class JSXGraphAdapter implements GeometryEngine {
         dash: def.style.dash,
         fillColor: def.style.fillColor,
         fillOpacity: def.style.fillOpacity,
-        withLabel: def.style.labelVisible,
+        withLabel: false,
         label: {
           color: palette.pointLabel,
           fontSize: def.style.fontSize,
@@ -1079,7 +1292,7 @@ export class JSXGraphAdapter implements GeometryEngine {
           dash: def.style.dash,
           fixed: true,
         },
-        withLabel: def.style.labelVisible,
+        withLabel: false,
         label: {
           color: palette.pointLabel,
           fontSize: def.style.fontSize,
@@ -1207,7 +1420,7 @@ export class JSXGraphAdapter implements GeometryEngine {
             fillColor: def.style.fillColor,
             strokeColor: isSelected ? palette.selectedStroke : def.style.strokeColor,
             strokeWidth: isSelected ? def.style.strokeWidth + 1.2 : def.style.strokeWidth,
-            withLabel: def.style.labelVisible,
+            withLabel: false,
             label: {
               color: palette.pointLabel,
               offset: [def.style.labelOffsetX, def.style.labelOffsetY],
@@ -1261,7 +1474,7 @@ export class JSXGraphAdapter implements GeometryEngine {
           strokeColor: isSelected ? palette.selectedStroke : def.style.strokeColor,
           strokeWidth: isSelected ? def.style.strokeWidth + 1.2 : def.style.strokeWidth,
           dash: def.style.dash,
-          withLabel: def.style.labelVisible,
+          withLabel: false,
           label: { color: palette.pointLabel, fontSize: def.style.fontSize },
         });
         this.registry.set(def.id, {
@@ -1298,7 +1511,7 @@ export class JSXGraphAdapter implements GeometryEngine {
           dash: def.style.dash,
           fillColor: def.style.fillColor,
           fillOpacity: def.style.fillOpacity,
-          withLabel: def.style.labelVisible,
+          withLabel: false,
           label: { color: palette.pointLabel, fontSize: def.style.fontSize },
         });
         this.registry.set(def.id, {
@@ -1353,7 +1566,7 @@ export class JSXGraphAdapter implements GeometryEngine {
             dash: def.style.dash,
             fixed: true,
           },
-          withLabel: def.style.labelVisible,
+          withLabel: false,
           label: { color: palette.pointLabel, fontSize: def.style.fontSize },
         });
         this.registry.set(def.id, {
@@ -1367,10 +1580,258 @@ export class JSXGraphAdapter implements GeometryEngine {
       }
     }
 
-    // Phase 4: Function plots, parametric curves, and conics (discontinuity-aware NaN-separated polyline curve)
+    // Phase A1: Derived conic_feature (point or infinite line linked to parent general_conic)
+    if (def.kind === 'conic_feature') {
+      if (ev && ev.kind === 'conic_feature' && ev.shapeKind === 'line') {
+        const p1 = this.board.create(
+          'point',
+          [
+            () => {
+              const cur = this.latestEvals.get(def.id);
+              return cur && cur.kind === 'conic_feature' && cur.p1 ? cur.p1[0] : 0;
+            },
+            () => {
+              const cur = this.latestEvals.get(def.id);
+              return cur && cur.kind === 'conic_feature' && cur.p1 ? cur.p1[1] : 0;
+            },
+          ],
+          { visible: false, fixed: true, withLabel: false }
+        );
+        const p2 = this.board.create(
+          'point',
+          [
+            () => {
+              const cur = this.latestEvals.get(def.id);
+              return cur && cur.kind === 'conic_feature' && cur.p2 ? cur.p2[0] : 1;
+            },
+            () => {
+              const cur = this.latestEvals.get(def.id);
+              return cur && cur.kind === 'conic_feature' && cur.p2 ? cur.p2[1] : 0;
+            },
+          ],
+          { visible: false, fixed: true, withLabel: false }
+        );
+        auxiliaries.push(p1, p2);
+        const lin = this.board.create('line', [p1, p2], {
+          name: def.name,
+          visible,
+          fixed: true,
+          strokeColor: isSelected ? palette.selectedStroke : def.style.strokeColor,
+          strokeWidth: isSelected ? def.style.strokeWidth + 1.2 : def.style.strokeWidth,
+          dash: def.style.dash,
+          withLabel: false,
+          label: { color: palette.pointLabel, fontSize: def.style.fontSize },
+        });
+        this.registry.set(def.id, {
+          kind: def.kind,
+          primary: lin,
+          auxiliaries,
+          signature: this.objectSignature(def, ev),
+        });
+        this.runtimeToDoc.set(lin.id, def.id);
+        return;
+      }
+
+      const pt = this.board.create(
+        'point',
+        [
+          () => {
+            const cur = this.latestEvals.get(def.id);
+            return cur && cur.kind === 'conic_feature' && cur.x !== undefined ? cur.x : NaN;
+          },
+          () => {
+            const cur = this.latestEvals.get(def.id);
+            return cur && cur.kind === 'conic_feature' && cur.y !== undefined ? cur.y : NaN;
+          },
+        ],
+        {
+          name: def.name,
+          visible,
+          fixed: true,
+          size: isSelected ? def.style.pointSize + 1.5 : def.style.pointSize,
+          fillColor: def.style.fillColor,
+          strokeColor: isSelected ? palette.selectedStroke : def.style.strokeColor,
+          strokeWidth: isSelected ? def.style.strokeWidth + 1.2 : def.style.strokeWidth,
+          withLabel: false,
+          label: {
+            color: palette.pointLabel,
+            offset: [def.style.labelOffsetX, def.style.labelOffsetY],
+            fontSize: def.style.fontSize,
+          },
+        }
+      );
+      this.registry.set(def.id, {
+        kind: def.kind,
+        primary: pt,
+        auxiliaries,
+        signature: this.objectSignature(def, ev),
+      });
+      this.runtimeToDoc.set(pt.id, def.id);
+      return;
+    }
+
+    // Phase A2: Polar curves (positive-radius primary curve + optional dashed negative-radius auxiliary curve)
+    if (def.kind === 'polar_curve') {
+      const polarSegs = ev && ev.kind === 'polar_curve' ? ev.polarSegments ?? [] : [];
+      const splitNeg = Boolean(def.showNegativeRadiusStyle);
+      const posSegs = splitNeg
+        ? polarSegs.filter((s) => !s.isNegativeRadius).map((s) => s.points)
+        : polarSegs.map((s) => s.points);
+      const negSegs = splitNeg
+        ? polarSegs.filter((s) => s.isNegativeRadius).map((s) => s.points)
+        : [];
+      const posXY = flattenSegmentsToXY(posSegs);
+      const curve = this.board.create('curve', [posXY.xs, posXY.ys], {
+        name: def.name,
+        visible,
+        fixed: true,
+        strokeColor: isSelected ? palette.selectedStroke : def.style.strokeColor,
+        strokeWidth: isSelected ? def.style.strokeWidth + 1.2 : def.style.strokeWidth,
+        dash: def.style.dash,
+        withLabel: false,
+        label: { color: palette.pointLabel, fontSize: def.style.fontSize },
+      }) as unknown as JXG.GeometryElement;
+
+      if (splitNeg) {
+        const negXY = flattenSegmentsToXY(negSegs);
+        const negCurve = this.board.create('curve', [negXY.xs, negXY.ys], {
+          visible: visible && negXY.xs.length > 0,
+          fixed: true,
+          strokeColor: isSelected ? palette.selectedStroke : (def.negativeRadiusColor ?? '#e11d48'),
+          strokeWidth: isSelected ? def.style.strokeWidth + 1.2 : def.style.strokeWidth,
+          dash: 2,
+          withLabel: false,
+          highlight: false,
+        }) as unknown as JXG.GeometryElement;
+        auxiliaries.push(negCurve);
+      }
+
+      this.registry.set(def.id, {
+        kind: def.kind,
+        primary: curve,
+        auxiliaries,
+        signature: this.objectSignature(def, ev),
+      });
+      this.runtimeToDoc.set(curve.id, def.id);
+      return;
+    }
+
+    // Phase A4: Inequality / Boolean Vector Regions (fill polygons + vector hatch + solid/dashed boundaries)
+    if (def.kind === 'inequality_region') {
+      const regData = ev && ev.kind === 'inequality_region' ? ev.regionData : undefined;
+      const fillXY = flattenClosedPolygonsToXY(regData?.fillPolygons);
+      const hatchXY = flattenLinePairsToXY(regData?.hatchSegments);
+      const solidXY = flattenLinePairsToXY(regData?.solidBoundarySegments);
+      const dashedXY = flattenLinePairsToXY(regData?.dashedBoundarySegments);
+      const hatchMode = def.hatchPattern ?? 'solid';
+      const showBoundary = def.showBoundary ?? true;
+      const effectiveFillOpacity =
+        hatchMode === 'none'
+          ? 0
+          : hatchMode === 'transparent'
+            ? Math.min(0.12, def.style.fillOpacity)
+            : hatchMode === 'solid'
+              ? def.style.fillOpacity
+              : Math.min(0.14, def.style.fillOpacity * 0.55);
+
+      const fillCurve = this.board.create('curve', [fillXY.xs, fillXY.ys], {
+        name: def.name,
+        visible: visible && fillXY.xs.length > 0 && effectiveFillOpacity > 0,
+        fixed: true,
+        strokeWidth: 0,
+        strokeOpacity: 0,
+        fillColor: def.style.fillColor,
+        fillOpacity: effectiveFillOpacity,
+        withLabel: false,
+        highlight: false,
+      }) as unknown as JXG.GeometryElement;
+
+      const hatchCurve = this.board.create('curve', [hatchXY.xs, hatchXY.ys], {
+        visible: visible && hatchXY.xs.length > 0,
+        fixed: true,
+        strokeColor: def.style.strokeColor,
+        strokeWidth: 0.9,
+        strokeOpacity: 0.65,
+        withLabel: false,
+        highlight: false,
+      }) as unknown as JXG.GeometryElement;
+
+      const solidCurve = this.board.create('curve', [solidXY.xs, solidXY.ys], {
+        visible: visible && showBoundary && solidXY.xs.length > 0,
+        fixed: true,
+        strokeColor: isSelected ? palette.selectedStroke : def.style.strokeColor,
+        strokeWidth: isSelected ? def.style.strokeWidth + 1.2 : def.style.strokeWidth,
+        dash: 0,
+        withLabel: false,
+        highlight: false,
+      }) as unknown as JXG.GeometryElement;
+
+      const dashedCurve = this.board.create('curve', [dashedXY.xs, dashedXY.ys], {
+        visible: visible && showBoundary && dashedXY.xs.length > 0,
+        fixed: true,
+        strokeColor: isSelected ? palette.selectedStroke : def.style.strokeColor,
+        strokeWidth: isSelected ? def.style.strokeWidth + 1.2 : def.style.strokeWidth,
+        dash: 2,
+        withLabel: false,
+        highlight: false,
+      }) as unknown as JXG.GeometryElement;
+
+      auxiliaries.push(hatchCurve, solidCurve, dashedCurve);
+      this.registry.set(def.id, {
+        kind: def.kind,
+        primary: fillCurve,
+        auxiliaries,
+        signature: this.objectSignature(def, ev),
+      });
+      this.runtimeToDoc.set(fillCurve.id, def.id);
+      return;
+    }
+
+    // Phase A5: Numerical Analysis Shading & Quadrature Visualization Polygons
+    if (def.kind === 'numerical_analysis') {
+      const naEv = ev && ev.kind === 'numerical_analysis' ? ev : undefined;
+      const shadeXY = flattenClosedPolygonsToXY(naEv?.shadedPolygons);
+      const vizXY = flattenClosedPolygonsToXY(naEv?.vizPolygons);
+
+      const shadeCurve = this.board.create('curve', [shadeXY.xs, shadeXY.ys], {
+        name: def.name,
+        visible: visible && shadeXY.xs.length > 0,
+        fixed: true,
+        strokeWidth: 0,
+        strokeOpacity: 0,
+        fillColor: def.style.fillColor,
+        fillOpacity: def.style.fillOpacity,
+        withLabel: false,
+        highlight: false,
+      }) as unknown as JXG.GeometryElement;
+
+      const vizCurve = this.board.create('curve', [vizXY.xs, vizXY.ys], {
+        visible: visible && vizXY.xs.length > 0,
+        fixed: true,
+        strokeColor: isSelected ? palette.selectedStroke : def.style.strokeColor,
+        strokeWidth: 1.1,
+        fillColor: def.style.fillColor,
+        fillOpacity: Math.min(0.18, def.style.fillOpacity * 0.7),
+        withLabel: false,
+        highlight: false,
+      }) as unknown as JXG.GeometryElement;
+
+      auxiliaries.push(vizCurve);
+      this.registry.set(def.id, {
+        kind: def.kind,
+        primary: shadeCurve,
+        auxiliaries,
+        signature: this.objectSignature(def, ev),
+      });
+      this.runtimeToDoc.set(shadeCurve.id, def.id);
+      return;
+    }
+
+    // Phase 4 & A1: Function plots, parametric curves, and conics (discontinuity-aware NaN-separated polyline curve)
     if (
       def.kind === 'function_plot' ||
       def.kind === 'parametric_curve' ||
+      def.kind === 'implicit_curve' ||
       isConicKind(def.kind) ||
       isMarkerKind(def.kind)
     ) {
@@ -1383,9 +1844,69 @@ export class JSXGraphAdapter implements GeometryEngine {
         strokeColor: isSelected ? palette.selectedStroke : def.style.strokeColor,
         strokeWidth: isSelected ? def.style.strokeWidth + 1.2 : def.style.strokeWidth,
         dash: def.style.dash,
-        withLabel: def.style.labelVisible,
+        withLabel: false,
         label: { color: palette.pointLabel, fontSize: def.style.fontSize },
       }) as unknown as JXG.GeometryElement;
+
+      // Phase A1: Optional analytic overlays & single-point rendering for general_conic
+      if (def.kind === 'general_conic' && visible && ev && ev.kind === 'general_conic' && ev.analysis) {
+        const a = ev.analysis;
+        const addOverlayPoint = (pt: Vec2, fill: string, labelText?: string, size = 3.5) => {
+          const el = this.board!.create('point', [pt[0], pt[1]], {
+            name: labelText ?? '',
+            visible: true,
+            fixed: true,
+            size,
+            fillColor: fill,
+            strokeColor: '#ffffff',
+            strokeWidth: 1.2,
+            withLabel: Boolean(labelText),
+            highlight: false,
+            label: { color: palette.pointLabel, fontSize: 11, offset: [6, 6] },
+          });
+          auxiliaries.push(el);
+        };
+        const addOverlayLine = (p1: Vec2, p2: Vec2, stroke: string, dash: number, width = 1.2) => {
+          const el = this.board!.create('line', [p1, p2], {
+            visible: true,
+            fixed: true,
+            strokeColor: stroke,
+            strokeWidth: width,
+            dash,
+            withLabel: false,
+            highlight: false,
+          });
+          auxiliaries.push(el);
+        };
+
+        if (a.classification === 'single_point' && a.center) {
+          addOverlayPoint(a.center, def.style.strokeColor, def.style.labelVisible ? def.name : undefined, 4.5);
+        }
+        if (def.showPrincipalAxes) {
+          for (const ax of a.principalAxes) {
+            addOverlayLine(ax.p1, ax.p2, '#64748b', 2, 1.1);
+          }
+        }
+        if (def.showDirectrices) {
+          for (const dir of a.directrices) {
+            addOverlayLine(dir.p1, dir.p2, '#d97706', 1, 1.2);
+          }
+        }
+        if ('showAsymptotes' in def && def.showAsymptotes) {
+          for (const asym of a.asymptotes) {
+            addOverlayLine(asym.p1, asym.p2, '#e11d48', 2, 1.3);
+          }
+        }
+        if ('showCenter' in def && def.showCenter && (a.center || a.vertex)) {
+          addOverlayPoint(a.center ?? a.vertex!, '#0f172a', a.vertex ? 'V' : 'C', 3.5);
+        }
+        if (def.showVertices) {
+          a.vertices.forEach((v, idx) => addOverlayPoint(v, '#059669', `V${idx + 1}`, 3.2));
+        }
+        if (def.showFoci) {
+          a.foci.forEach((f, idx) => addOverlayPoint(f, '#e11d48', `F${idx + 1}`, 3.5));
+        }
+      }
 
       this.registry.set(def.id, {
         kind: def.kind,
@@ -1428,7 +1949,7 @@ export class JSXGraphAdapter implements GeometryEngine {
         fillColor: def.style.fillColor,
         strokeColor: isSelected ? palette.selectedStroke : def.style.strokeColor,
         strokeWidth: isSelected ? def.style.strokeWidth + 1.2 : def.style.strokeWidth,
-        withLabel: def.style.labelVisible,
+        withLabel: false,
         label: {
           color: palette.pointLabel,
           offset: [def.style.labelOffsetX, def.style.labelOffsetY],
@@ -1446,7 +1967,7 @@ export class JSXGraphAdapter implements GeometryEngine {
         fillColor: def.style.fillColor,
         strokeColor: isSelected ? palette.selectedStroke : def.style.strokeColor,
         strokeWidth: isSelected ? def.style.strokeWidth + 1.2 : def.style.strokeWidth,
-        withLabel: def.style.labelVisible,
+        withLabel: false,
         label: {
           color: palette.pointLabel,
           offset: [def.style.labelOffsetX, def.style.labelOffsetY],
@@ -1463,7 +1984,7 @@ export class JSXGraphAdapter implements GeometryEngine {
         strokeColor: isSelected ? palette.selectedStroke : def.style.strokeColor,
         strokeWidth: isSelected ? def.style.strokeWidth + 1.2 : def.style.strokeWidth,
         dash: def.style.dash,
-        withLabel: def.style.labelVisible,
+        withLabel: false,
         label: { color: palette.pointLabel, fontSize: def.style.fontSize },
       });
       return;
@@ -1478,7 +1999,7 @@ export class JSXGraphAdapter implements GeometryEngine {
         dash: def.style.dash,
         fillColor: def.style.fillColor,
         fillOpacity: def.style.fillOpacity,
-        withLabel: def.style.labelVisible,
+        withLabel: false,
         label: { color: palette.pointLabel, fontSize: def.style.fontSize },
       });
       return;
@@ -1491,7 +2012,7 @@ export class JSXGraphAdapter implements GeometryEngine {
         visible,
         fillColor: def.style.fillColor,
         fillOpacity: def.style.fillOpacity,
-        withLabel: def.style.labelVisible,
+        withLabel: false,
         label: { color: palette.pointLabel, fontSize: def.style.fontSize },
       });
       if (poly.borders) {
@@ -1552,7 +2073,7 @@ export class JSXGraphAdapter implements GeometryEngine {
           fillColor: def.style.fillColor,
           strokeColor: isSelected ? palette.selectedStroke : def.style.strokeColor,
           strokeWidth: isSelected ? def.style.strokeWidth + 1.2 : def.style.strokeWidth,
-          withLabel: def.style.labelVisible,
+          withLabel: false,
         });
       } else if (ev.shapeKind === 'polygon') {
         const poly = entry.primary as unknown as RuntimeElement & { borders?: RuntimeElement[] };
@@ -1561,7 +2082,7 @@ export class JSXGraphAdapter implements GeometryEngine {
           visible,
           fillColor: def.style.fillColor,
           fillOpacity: def.style.fillOpacity,
-          withLabel: def.style.labelVisible,
+          withLabel: false,
         });
         if (poly.borders) {
           for (const b of poly.borders) {
@@ -1582,7 +2103,128 @@ export class JSXGraphAdapter implements GeometryEngine {
           dash: def.style.dash,
           fillColor: def.style.fillColor,
           fillOpacity: def.style.fillOpacity,
-          withLabel: def.style.labelVisible,
+          withLabel: false,
+        });
+      }
+      return;
+    }
+
+    if (def.kind === 'polar_curve') {
+      const polarSegs = ev && ev.kind === 'polar_curve' ? ev.polarSegments ?? [] : [];
+      const splitNeg = Boolean(def.showNegativeRadiusStyle);
+      const posSegs = splitNeg
+        ? polarSegs.filter((s) => !s.isNegativeRadius).map((s) => s.points)
+        : polarSegs.map((s) => s.points);
+      const posXY = flattenSegmentsToXY(posSegs);
+      const curve = entry.primary as unknown as RuntimeElement & { dataX: number[]; dataY: number[] };
+      curve.dataX = posXY.xs;
+      curve.dataY = posXY.ys;
+      curve.setAttribute({
+        name: def.name,
+        visible,
+        strokeColor: isSelected ? palette.selectedStroke : def.style.strokeColor,
+        strokeWidth: isSelected ? def.style.strokeWidth + 1.2 : def.style.strokeWidth,
+        dash: def.style.dash,
+        withLabel: false,
+      });
+      if (splitNeg && entry.auxiliaries[0]) {
+        const negSegs = polarSegs.filter((s) => s.isNegativeRadius).map((s) => s.points);
+        const negXY = flattenSegmentsToXY(negSegs);
+        const negCurve = entry.auxiliaries[0] as unknown as RuntimeElement & {
+          dataX: number[];
+          dataY: number[];
+        };
+        negCurve.dataX = negXY.xs;
+        negCurve.dataY = negXY.ys;
+        negCurve.setAttribute({
+          visible: visible && negXY.xs.length > 0,
+          strokeColor: isSelected ? palette.selectedStroke : (def.negativeRadiusColor ?? '#e11d48'),
+          strokeWidth: isSelected ? def.style.strokeWidth + 1.2 : def.style.strokeWidth,
+        });
+      }
+      return;
+    }
+
+    if (def.kind === 'inequality_region') {
+      const regData = ev && ev.kind === 'inequality_region' ? ev.regionData : undefined;
+      const fillXY = flattenClosedPolygonsToXY(regData?.fillPolygons);
+      const hatchXY = flattenLinePairsToXY(regData?.hatchSegments);
+      const solidXY = flattenLinePairsToXY(regData?.solidBoundarySegments);
+      const dashedXY = flattenLinePairsToXY(regData?.dashedBoundarySegments);
+      const hatchMode = def.hatchPattern ?? 'solid';
+      const showBoundary = def.showBoundary ?? true;
+      const effectiveFillOpacity =
+        hatchMode === 'none'
+          ? 0
+          : hatchMode === 'transparent'
+            ? Math.min(0.12, def.style.fillOpacity)
+            : hatchMode === 'solid'
+              ? def.style.fillOpacity
+              : Math.min(0.14, def.style.fillOpacity * 0.55);
+
+      const fillCurve = entry.primary as unknown as RuntimeElement & { dataX: number[]; dataY: number[] };
+      fillCurve.dataX = fillXY.xs;
+      fillCurve.dataY = fillXY.ys;
+      fillCurve.setAttribute({
+        visible: visible && fillXY.xs.length > 0 && effectiveFillOpacity > 0,
+        fillColor: def.style.fillColor,
+        fillOpacity: effectiveFillOpacity,
+      });
+
+      const hatchCurve = entry.auxiliaries[0] as unknown as (RuntimeElement & { dataX: number[]; dataY: number[] }) | undefined;
+      if (hatchCurve) {
+        hatchCurve.dataX = hatchXY.xs;
+        hatchCurve.dataY = hatchXY.ys;
+        hatchCurve.setAttribute({
+          visible: visible && hatchXY.xs.length > 0,
+          strokeColor: def.style.strokeColor,
+        });
+      }
+
+      const solidCurve = entry.auxiliaries[1] as unknown as (RuntimeElement & { dataX: number[]; dataY: number[] }) | undefined;
+      if (solidCurve) {
+        solidCurve.dataX = solidXY.xs;
+        solidCurve.dataY = solidXY.ys;
+        solidCurve.setAttribute({
+          visible: visible && showBoundary && solidXY.xs.length > 0,
+          strokeColor: isSelected ? palette.selectedStroke : def.style.strokeColor,
+          strokeWidth: isSelected ? def.style.strokeWidth + 1.2 : def.style.strokeWidth,
+        });
+      }
+
+      const dashedCurve = entry.auxiliaries[2] as unknown as (RuntimeElement & { dataX: number[]; dataY: number[] }) | undefined;
+      if (dashedCurve) {
+        dashedCurve.dataX = dashedXY.xs;
+        dashedCurve.dataY = dashedXY.ys;
+        dashedCurve.setAttribute({
+          visible: visible && showBoundary && dashedXY.xs.length > 0,
+          strokeColor: isSelected ? palette.selectedStroke : def.style.strokeColor,
+          strokeWidth: isSelected ? def.style.strokeWidth + 1.2 : def.style.strokeWidth,
+        });
+      }
+      return;
+    }
+
+    if (def.kind === 'numerical_analysis') {
+      const naEv = ev && ev.kind === 'numerical_analysis' ? ev : undefined;
+      const shadeXY = flattenClosedPolygonsToXY(naEv?.shadedPolygons);
+      const vizXY = flattenClosedPolygonsToXY(naEv?.vizPolygons);
+      const shadeCurve = entry.primary as unknown as RuntimeElement & { dataX: number[]; dataY: number[] };
+      shadeCurve.dataX = shadeXY.xs;
+      shadeCurve.dataY = shadeXY.ys;
+      shadeCurve.setAttribute({
+        visible: visible && shadeXY.xs.length > 0,
+        fillColor: def.style.fillColor,
+        fillOpacity: def.style.fillOpacity,
+      });
+      const vizCurve = entry.auxiliaries[0] as unknown as (RuntimeElement & { dataX: number[]; dataY: number[] }) | undefined;
+      if (vizCurve) {
+        vizCurve.dataX = vizXY.xs;
+        vizCurve.dataY = vizXY.ys;
+        vizCurve.setAttribute({
+          visible: visible && vizXY.xs.length > 0,
+          strokeColor: isSelected ? palette.selectedStroke : def.style.strokeColor,
+          fillColor: def.style.fillColor,
         });
       }
       return;
@@ -1591,6 +2233,7 @@ export class JSXGraphAdapter implements GeometryEngine {
     if (
       def.kind === 'function_plot' ||
       def.kind === 'parametric_curve' ||
+      def.kind === 'implicit_curve' ||
       isConicKind(def.kind) ||
       isMarkerKind(def.kind)
     ) {
@@ -1605,7 +2248,7 @@ export class JSXGraphAdapter implements GeometryEngine {
         strokeColor: isSelected ? palette.selectedStroke : def.style.strokeColor,
         strokeWidth: isSelected ? def.style.strokeWidth + 1.2 : def.style.strokeWidth,
         dash: def.style.dash,
-        withLabel: def.style.labelVisible,
+        withLabel: false,
       });
     }
   }
@@ -1792,6 +2435,7 @@ export class JSXGraphAdapter implements GeometryEngine {
         if (!def) continue;
         this.updateRuntimeEntry(def, entry, this.latestEvals.get(id), id === this.selectedId, palette);
       }
+      this.syncPolarGrid(this.currentDoc);
     }
 
     this.board.update();
@@ -1900,8 +2544,58 @@ export class JSXGraphAdapter implements GeometryEngine {
     }
   }
 
+  private syncSquareGrid(): number {
+    if (!this.board) return 1;
+    const raw = this.board.getBoundingBox();
+    const bbox: BoundingBox = [
+      raw[0] ?? DEFAULT_BOUNDING_BOX[0],
+      raw[1] ?? DEFAULT_BOUNDING_BOX[1],
+      raw[2] ?? DEFAULT_BOUNDING_BOX[2],
+      raw[3] ?? DEFAULT_BOUNDING_BOX[3],
+    ];
+    const widthPx = Math.max(1, this.board.canvasWidth || this.container?.clientWidth || 800);
+    const heightPx = Math.max(1, this.board.canvasHeight || this.container?.clientHeight || 600);
+    const step = computeSharedSquareGridStep(bbox, widthPx, heightPx, 64);
+
+    const axes = this.board.defaultAxes as unknown as { x?: RuntimeAxis; y?: RuntimeAxis } | undefined;
+    if (axes?.x?.defaultTicks) {
+      axes.x.defaultTicks.setAttribute({
+        insertTicks: false,
+        ticksDistance: step,
+        minorTicks: 0,
+      });
+    }
+    if (axes?.y?.defaultTicks) {
+      axes.y.defaultTicks.setAttribute({
+        insertTicks: false,
+        ticksDistance: step,
+        minorTicks: 0,
+      });
+    }
+    const grids = this.board.grids as unknown as RuntimeElement[] | undefined;
+    if (grids) {
+      for (const grid of grids) {
+        grid.setAttribute({
+          majorStep: [step, step],
+        });
+      }
+    }
+    if (this.container) {
+      const unitX = Number.isFinite(this.board.unitX) ? this.board.unitX : 0;
+      const unitY = Number.isFinite(this.board.unitY) ? this.board.unitY : 0;
+      this.container.dataset.gridStepX = String(step);
+      this.container.dataset.gridStepY = String(step);
+      this.container.dataset.unitX = unitX.toFixed(6);
+      this.container.dataset.unitY = unitY.toFixed(6);
+      this.container.dataset.gridCellWidthPx = (step * unitX).toFixed(4);
+      this.container.dataset.gridCellHeightPx = (step * unitY).toFixed(4);
+    }
+    return step;
+  }
+
   private emitViewportMetrics(): void {
     if (!this.board) return;
+    this.syncSquareGrid();
     const raw = this.board.getBoundingBox();
     const bbox: BoundingBox = [
       raw[0] ?? DEFAULT_BOUNDING_BOX[0],
@@ -1918,13 +2612,22 @@ export class JSXGraphAdapter implements GeometryEngine {
     this.currentViewportBBox = bbox;
     this.callbacks.onViewportChange(bbox, zoomPercent, axisScaleRatio);
 
-    // Re-evaluate viewport-dependent curves (functions, parabolas, hyperbolas) on zoom/pan
+    // Re-evaluate viewport-dependent curves (functions, parabolas, hyperbolas, conics, polar) on zoom/pan
     if (this.currentDoc && !this.isUpdatingViewportCurves) {
+      this.syncPolarGrid(this.currentDoc);
       const hasViewportCurves = Object.values(this.currentDoc.objects).some(
         (o) =>
           o.kind === 'function_plot' ||
           o.kind === 'conic_parabola' ||
-          o.kind === 'conic_hyperbola'
+          o.kind === 'conic_hyperbola' ||
+          o.kind === 'general_conic' ||
+          o.kind === 'conic_five_points' ||
+          o.kind === 'parabola_four_points' ||
+          o.kind === 'polar_curve' ||
+          o.kind === 'implicit_curve' ||
+          o.kind === 'inequality_region' ||
+          o.kind === 'numerical_analysis' ||
+          o.kind === 'numerical_intersection'
       );
       if (hasViewportCurves) {
         this.isUpdatingViewportCurves = true;
@@ -1941,7 +2644,15 @@ export class JSXGraphAdapter implements GeometryEngine {
             if (
               def.kind === 'function_plot' ||
               def.kind === 'conic_parabola' ||
-              def.kind === 'conic_hyperbola'
+              def.kind === 'conic_hyperbola' ||
+              def.kind === 'general_conic' ||
+              def.kind === 'conic_five_points' ||
+              def.kind === 'parabola_four_points' ||
+              def.kind === 'polar_curve' ||
+              def.kind === 'implicit_curve' ||
+              def.kind === 'inequality_region' ||
+              def.kind === 'numerical_analysis' ||
+              def.kind === 'numerical_intersection'
             ) {
               this.updateRuntimeEntry(
                 def,

@@ -10,7 +10,11 @@ import {
   type GeometryDocument,
 } from '../geometry/model/document';
 import { parseExpression } from '../mathematics/expressionEngine';
+import { splitImplicitEquation } from '../mathematics/implicitExpression';
+import { parseInequalityString } from '../mathematics/inequalityExpression';
 import { validateAnnotationContent } from '../mathematics/latexSafety';
+import { POLAR_LIMITS } from '../mathematics/polar';
+import { splitConicEquation } from '../mathematics/quadraticPolynomial';
 import { APP_VERSION } from '../version';
 
 export const THAIGEO_FORMAT_ID = 'thaigeo.project' as const;
@@ -110,6 +114,66 @@ export function validateDocumentExpressions(
       obj.semiMajorExpr
     ) {
       exprs.push({ field: 'semiMajorExpr', value: obj.semiMajorExpr });
+    } else if (obj.kind === 'general_conic') {
+      if (obj.inputMode === 'coefficients' && obj.coeffExprs) {
+        for (const key of ['A', 'B', 'C', 'D', 'E', 'F'] as const) {
+          exprs.push({ field: `coeffExprs.${key}`, value: obj.coeffExprs[key] });
+        }
+      } else if (obj.inputMode === 'equation' && obj.equation) {
+        const split = splitConicEquation(obj.equation);
+        if (!split.ok) {
+          return { ok: false, message: `Invalid conic equation in "${obj.name}": ${split.message}` };
+        }
+        exprs.push({ field: 'equation.lhs', value: split.lhs });
+        if (split.rhs) exprs.push({ field: 'equation.rhs', value: split.rhs });
+      } else {
+        return {
+          ok: false,
+          message: `General conic "${obj.name}" is missing its authoritative ${obj.inputMode} definition.`,
+        };
+      }
+    } else if (obj.kind === 'polar_curve') {
+      if (!Number.isFinite(obj.thetaMin) || !Number.isFinite(obj.thetaMax) || obj.thetaMax <= obj.thetaMin) {
+        return {
+          ok: false,
+          message: `Polar curve "${obj.name}" has an invalid angular domain [${obj.thetaMin}, ${obj.thetaMax}].`,
+        };
+      }
+      if (obj.thetaMax - obj.thetaMin > POLAR_LIMITS.MAX_DOMAIN_SPAN_RAD + 1e-6) {
+        return {
+          ok: false,
+          message: `Polar curve "${obj.name}" exceeds maximum angular domain span.`,
+        };
+      }
+      exprs.push({ field: 'expression', value: obj.expression });
+    } else if (obj.kind === 'polar_point') {
+      exprs.push({ field: 'thetaExpr', value: obj.thetaExpr });
+    } else if (obj.kind === 'implicit_curve') {
+      const split = splitImplicitEquation(obj.equation);
+      if (!split.ok) {
+        return {
+          ok: false,
+          message: `Invalid implicit equation in "${obj.name}": ${split.message}`,
+        };
+      }
+      exprs.push({ field: 'equation.lhs', value: split.lhs });
+      if (split.rhs) exprs.push({ field: 'equation.rhs', value: split.rhs });
+    } else if (obj.kind === 'inequality_region') {
+      for (let i = 0; i < obj.constraints.length; i++) {
+        const parsedIneq = parseInequalityString(obj.constraints[i]!);
+        if (!parsedIneq.ok) {
+          return {
+            ok: false,
+            message: `Invalid inequality constraint #${i + 1} in "${obj.name}": ${parsedIneq.message}`,
+          };
+        }
+      }
+    } else if (obj.kind === 'numerical_analysis') {
+      if (obj.intervalMinExpr) exprs.push({ field: 'intervalMinExpr', value: obj.intervalMinExpr });
+      if (obj.intervalMaxExpr) exprs.push({ field: 'intervalMaxExpr', value: obj.intervalMaxExpr });
+      if (obj.evalPointExpr) exprs.push({ field: 'evalPointExpr', value: obj.evalPointExpr });
+    } else if (obj.kind === 'numerical_tangent') {
+      if (obj.atExpr) exprs.push({ field: 'atExpr', value: obj.atExpr });
     } else if (obj.kind === 'text_annotation') {
       // Subphase 7A hardening: validate LaTeX allowlist & dynamic {{expr}} placeholders on untrusted import
       const latexCheck = validateAnnotationContent(obj.text, obj.contentType ?? 'plain');
@@ -123,6 +187,22 @@ export function validateDocumentExpressions(
       let m: RegExpExecArray | null;
       while ((m = placeholderRe.exec(obj.text)) !== null) {
         exprs.push({ field: 'text{{expr}}', value: m[1]!.trim() });
+      }
+    }
+
+    // Phase A4: validate custom LaTeX / Mixed object captions on untrusted import
+    if (obj.style.labelCaption && (obj.style.labelMode === 'caption_latex' || obj.style.labelMode === 'caption_mixed')) {
+      const capMode = obj.style.labelMode === 'caption_latex' ? 'latex' : 'mixed';
+      const rawCap =
+        capMode === 'latex'
+          ? obj.style.labelCaption.trim().replace(/^\$\$|\$\$$/g, '').replace(/^\$|\$$/g, '').trim()
+          : obj.style.labelCaption;
+      const capCheck = validateAnnotationContent(rawCap, capMode);
+      if (!capCheck.ok) {
+        return {
+          ok: false,
+          message: `Unsafe label caption in "${obj.name}": ${capCheck.message}`,
+        };
       }
     }
 
@@ -261,11 +341,11 @@ export function parseAndValidateProjectFile(rawJson: string): ProjectImportResul
       };
     }
     const rawSchemaVer = typeof rawDoc.schemaVersion === 'number' ? rawDoc.schemaVersion : 0;
-    if (rawSchemaVer > 4) {
+    if (rawSchemaVer > 10) {
       return {
         ok: false,
         code: 'future_version',
-        message: `GeometryDocument schemaVersion ${rawSchemaVer} is newer than supported v4.`,
+        message: `GeometryDocument schemaVersion ${rawSchemaVer} is newer than supported v10.`,
       };
     }
 
@@ -328,18 +408,18 @@ export function parseAndValidateProjectFile(rawJson: string): ProjectImportResul
     return {
       ok: true,
       project: validated.data,
-      migratedFromSchema: rawSchemaVer !== 4 ? rawSchemaVer : undefined,
+      migratedFromSchema: rawSchemaVer !== 8 ? rawSchemaVer : undefined,
       wasRawDocument: false,
     };
   }
 
-  // Case 2: Historical raw GeometryDocument fixture (v1, v2, v3, or v4)
+  // Case 2: Historical raw GeometryDocument fixture (v1–v8)
   if ('schemaVersion' in rec && typeof rec.schemaVersion === 'number') {
-    if (rec.schemaVersion > 4) {
+    if (rec.schemaVersion > 10) {
       return {
         ok: false,
         code: 'future_version',
-        message: `GeometryDocument schemaVersion ${rec.schemaVersion} is newer than supported v4.`,
+        message: `GeometryDocument schemaVersion ${rec.schemaVersion} is newer than supported v10.`,
       };
     }
     let migratedDoc: GeometryDocument;
@@ -395,7 +475,7 @@ export function parseAndValidateProjectFile(rawJson: string): ProjectImportResul
     return {
       ok: true,
       project,
-      migratedFromSchema: rec.schemaVersion !== 4 ? rec.schemaVersion : undefined,
+      migratedFromSchema: rec.schemaVersion !== 5 ? rec.schemaVersion : undefined,
       wasRawDocument: true,
     };
   }

@@ -13,7 +13,13 @@ import { MESSAGES } from '../i18n/messages';
 import { useDocumentStore } from '../stores/documentStore';
 import { useRuntimeStore } from '../stores/runtimeStore';
 import { useUIStore } from '../stores/uiStore';
+import { ConicAnalysisSection } from './ConicAnalysisSection';
+import { ImplicitCurveSection } from './ImplicitCurveSection';
+import { InequalityRegionSection } from './InequalityRegionSection';
+import { MathematicalLabelEditor } from './MathematicalLabelEditor';
+import { NumericalMethodInspector } from './NumericalMethodInspector';
 import { formatEvaluatedSummary } from './ObjectExplorer';
+import { PolarCurveSection } from './PolarCurveSection';
 
 export function PropertiesInspector() {
   const locale = useUIStore((s) => s.locale);
@@ -73,6 +79,8 @@ export function PropertiesInspector() {
     ? isLinearKind(selectedObj.kind) ||
       selectedObj.kind === 'function_plot' ||
       selectedObj.kind === 'parametric_curve' ||
+      selectedObj.kind === 'polar_curve' ||
+      selectedObj.kind === 'implicit_curve' ||
       isConicKind(selectedObj.kind)
     : false;
   const isCir = selectedObj ? isCircleKind(selectedObj.kind) : false;
@@ -162,43 +170,30 @@ export function PropertiesInspector() {
         </div>
       ) : (
         <div className="flex-1 overflow-y-auto p-3.5 space-y-3.5">
-          {/* Stable ID */}
-          <div>
-            <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
-              {t.inspector.objectId}
-            </label>
+          {/* Compact Reference Name + Stable ID Header (distinct from Displayed Label) */}
+          <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700">
+            <div className="min-w-0">
+              <div className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">
+                {locale === 'th' ? 'ชื่ออ้างอิง (Reference)' : 'Reference Name'}
+              </div>
+              <div
+                data-testid="inspector-reference-name"
+                className="text-xs font-mono-math font-bold text-slate-800 dark:text-slate-100 truncate"
+              >
+                {selectedObj.name}
+              </div>
+            </div>
             <div
               data-testid="inspector-stable-id"
-              className="text-[11px] font-mono-math text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-800/70 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 truncate"
+              title={selectedObj.id}
+              className="text-[10px] font-mono-math text-slate-400 dark:text-slate-500 truncate max-w-[120px]"
             >
               {selectedObj.id}
             </div>
           </div>
 
-          {/* Label Name */}
-          <div>
-            <label
-              htmlFor="inspector-name-input"
-              className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1"
-            >
-              {t.inspector.name}
-            </label>
-            <input
-              key={`${selectedObj.id}:${selectedObj.name}`}
-              id="inspector-name-input"
-              data-testid="inspector-name-input"
-              type="text"
-              defaultValue={selectedObj.name}
-              maxLength={48}
-              onBlur={(e) => commitRename(e.currentTarget.value, e.currentTarget)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  commitRename(e.currentTarget.value, e.currentTarget);
-                }
-              }}
-              className="w-full px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-            />
-          </div>
+          {/* Primary Displayed Label (GeoGebra-style single field with auto LaTeX detection) */}
+          {!isTxt && <MathematicalLabelEditor key={selectedObj.id} obj={selectedObj} />}
 
           {/* Parent Objects (Clickable Dependency Navigation) */}
           {selectedObj.parents.length > 0 && (
@@ -238,6 +233,60 @@ export function PropertiesInspector() {
                 : formatEvaluatedSummary(selectedObj, evaluation, liveCoords)}
             </div>
           </div>
+
+          {/* Type-specific parameters: General Conic Analysis (Phase A1) */}
+          {selectedObj.kind === 'general_conic' && (
+            <ConicAnalysisSection
+              key={`${selectedObj.id}:${selectedObj.inputMode}:${selectedObj.equation ?? ''}:${selectedObj.coeffExprs ? Object.values(selectedObj.coeffExprs).join(',') : ''}`}
+              conic={selectedObj}
+              evaluation={evaluation?.kind === 'general_conic' ? evaluation : undefined}
+            />
+          )}
+
+          {/* Type-specific parameters: Polar Curve (Phase A2) */}
+          {selectedObj.kind === 'polar_curve' && (
+            <PolarCurveSection
+              key={`${selectedObj.id}:${selectedObj.variant}:${selectedObj.expression}:${selectedObj.thetaMin}:${selectedObj.thetaMax}:${selectedObj.angleUnit ?? 'rad'}`}
+              curve={selectedObj}
+              evaluation={evaluation?.kind === 'polar_curve' ? evaluation : undefined}
+            />
+          )}
+
+          {/* Type-specific parameters: Implicit Curve (Phase A3) */}
+          {selectedObj.kind === 'implicit_curve' && (
+            <ImplicitCurveSection
+              key={`${selectedObj.id}:${selectedObj.equation}:${selectedObj.quality ?? 'standard'}`}
+              curve={selectedObj}
+              evaluation={evaluation?.kind === 'implicit_curve' ? evaluation : undefined}
+            />
+          )}
+
+          {/* Type-specific parameters: Inequality Region (Phase A4) */}
+          {selectedObj.kind === 'inequality_region' && (
+            <InequalityRegionSection
+              key={`${selectedObj.id}:${selectedObj.constraints.join('|')}:${selectedObj.combineMode}:${selectedObj.hatchPattern ?? 'solid'}`}
+              region={selectedObj}
+              evaluation={evaluation?.kind === 'inequality_region' ? evaluation : undefined}
+            />
+          )}
+
+          {/* Type-specific parameters: Numerical Analysis / Tangent / Intersection (Phase A5) */}
+          {(selectedObj.kind === 'numerical_analysis' ||
+            selectedObj.kind === 'numerical_tangent' ||
+            selectedObj.kind === 'numerical_intersection') && (
+            <NumericalMethodInspector
+              key={`${selectedObj.id}:${selectedObj.kind}`}
+              obj={selectedObj}
+              evaluation={
+                evaluation &&
+                (evaluation.kind === 'numerical_analysis' ||
+                  evaluation.kind === 'numerical_tangent' ||
+                  evaluation.kind === 'numerical_intersection')
+                  ? evaluation
+                  : undefined
+              }
+            />
+          )}
 
           {/* Type-specific parameters: Fixed Radius */}
           {selectedObj.kind === 'circle_center_radius' && (
@@ -429,6 +478,84 @@ export function PropertiesInspector() {
             </div>
           )}
 
+          {/* Type-specific parameters: Conic Through 5 Points & Parabola Through 4 Points (Phase A5.1) */}
+          {(selectedObj.kind === 'conic_five_points' || selectedObj.kind === 'parabola_four_points') && (
+            <div className="p-2.5 rounded-lg border border-orange-200 dark:border-orange-900 bg-orange-50/50 dark:bg-orange-950/30 space-y-2">
+              <div className="text-[11px] font-semibold text-orange-800 dark:text-orange-300">
+                {selectedObj.kind === 'conic_five_points'
+                  ? locale === 'th'
+                    ? 'ภาคตัดกรวยผ่าน 5 จุด (5-Point Conic)'
+                    : '5-Point Dynamic Conic'
+                  : locale === 'th'
+                    ? 'พาราโบลาผ่าน 4 จุด (4-Point Parabola)'
+                    : '4-Point Dynamic Parabola'}
+              </div>
+              {evaluation &&
+                (evaluation.kind === 'conic_five_points' ||
+                  evaluation.kind === 'parabola_four_points') &&
+                evaluation.analysis && (
+                  <div className="text-[11px] font-mono-math text-slate-700 dark:text-slate-200 space-y-0.5">
+                    <div>
+                      {locale === 'th' ? 'ชนิด' : 'Type'}:{' '}
+                      <span className="font-semibold" data-testid="inspector-conic-classification">
+                        {evaluation.analysis.classification}
+                      </span>
+                    </div>
+                    {evaluation.maxPointResidual !== undefined && (
+                      <div>
+                        {locale === 'th' ? 'ค่าคลาดเคลื่อนสูงสุด' : 'Max residual'}:{' '}
+                        {evaluation.maxPointResidual.toExponential(2)}
+                      </div>
+                    )}
+                    {evaluation.kind === 'parabola_four_points' &&
+                      evaluation.solutionCount !== undefined && (
+                        <div>
+                          {locale === 'th' ? 'จำนวนคำตอบพาราโบลา' : 'Real parabola branches'}:{' '}
+                          <span data-testid="inspector-parabola-solutions">
+                            {evaluation.solutionCount}
+                          </span>
+                        </div>
+                      )}
+                    {evaluation.warnings && evaluation.warnings.length > 0 && (
+                      <div
+                        data-testid="inspector-conic-warnings"
+                        className="mt-1 text-[10px] text-amber-700 dark:text-amber-300 leading-snug"
+                      >
+                        {evaluation.warnings.join(' ')}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+              {selectedObj.kind === 'parabola_four_points' && (
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[11px] text-slate-600 dark:text-slate-300">
+                    {locale === 'th' ? 'สาขา:' : 'Branch:'}
+                  </span>
+                  {([0, 1] as const).map((bIdx) => (
+                    <button
+                      key={bIdx}
+                      type="button"
+                      data-testid={`inspector-parabola-branch-${bIdx}`}
+                      onClick={() =>
+                        updateObject(selectedObj.id, (o) =>
+                          o.kind === 'parabola_four_points' ? { ...o, branchIndex: bIdx } : o
+                        )
+                      }
+                      className={`px-2 py-0.5 rounded text-[11px] font-medium border cursor-pointer ${
+                        selectedObj.branchIndex === bIdx
+                          ? 'bg-orange-600 text-white border-orange-600'
+                          : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-700'
+                      }`}
+                    >
+                      {locale === 'th' ? `สาขา ${bIdx + 1}` : `Branch ${bIdx + 1}`}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
           {/* Type-specific parameters: Text Annotation */}
           {isTxt && (
             <div>
@@ -525,8 +652,22 @@ export function PropertiesInspector() {
             </div>
           )}
 
-          {/* Stroke Width & Line Style (Linear, Circle, Polygon) */}
-          {(isLin || isCir || isPoly) && (
+          {/* Stroke Width, Line Style & Stroke Opacity (Lines, Circles, Polygons, Curves & Conics; never overrides inequality strict boundaries) */}
+          {(isLin ||
+            isCir ||
+            isPoly ||
+            selectedObj.kind === 'function_plot' ||
+            selectedObj.kind === 'parametric_curve' ||
+            selectedObj.kind === 'polar_curve' ||
+            selectedObj.kind === 'implicit_curve' ||
+            selectedObj.kind === 'general_conic' ||
+            selectedObj.kind === 'conic_five_points' ||
+            selectedObj.kind === 'parabola_four_points' ||
+            selectedObj.kind === 'conic_parabola' ||
+            selectedObj.kind === 'conic_ellipse' ||
+            selectedObj.kind === 'conic_hyperbola' ||
+            (selectedObj.kind === 'transformed_object' && !isPt) ||
+            (selectedObj.kind === 'conic_feature' && !isPt)) && (
             <>
               <div>
                 <div className="flex items-center justify-between mb-1">
@@ -550,6 +691,33 @@ export function PropertiesInspector() {
                   value={selectedObj.style.strokeWidth}
                   onChange={(e) =>
                     updatePointStyle(selectedObj.id, { strokeWidth: Number(e.target.value) })
+                  }
+                  className="w-full accent-indigo-600 cursor-pointer"
+                />
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label
+                    htmlFor="inspector-stroke-opacity-range"
+                    className="text-[11px] font-semibold text-slate-500 dark:text-slate-400"
+                  >
+                    {locale === 'th' ? 'ความทึบเส้น' : 'Stroke Opacity'}
+                  </label>
+                  <span className="text-[11px] font-mono-math text-slate-500 dark:text-slate-400">
+                    {Math.round((selectedObj.style.strokeOpacity ?? 1) * 100)}%
+                  </span>
+                </div>
+                <input
+                  id="inspector-stroke-opacity-range"
+                  data-testid="inspector-stroke-opacity-range"
+                  type="range"
+                  min={0.1}
+                  max={1}
+                  step={0.05}
+                  value={selectedObj.style.strokeOpacity ?? 1}
+                  onChange={(e) =>
+                    updatePointStyle(selectedObj.id, { strokeOpacity: Number(e.target.value) })
                   }
                   className="w-full accent-indigo-600 cursor-pointer"
                 />
@@ -618,24 +786,44 @@ export function PropertiesInspector() {
             </div>
           )}
 
-          {/* Label visibility & Lock toggles */}
-          <div className="flex items-center justify-between gap-2 pt-1">
-            {!isTxt && (
-              <label className="inline-flex items-center gap-1.5 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
-                <input
-                  type="checkbox"
-                  data-testid="inspector-label-visible"
-                  checked={selectedObj.style.labelVisible}
-                  onChange={(e) =>
-                    updatePointStyle(selectedObj.id, { labelVisible: e.target.checked })
-                  }
-                  className="accent-indigo-600"
-                />
-                <span>{t.inspector.labelVisible}</span>
+          {/* Advanced Reference Rename (kept separate from Displayed Label) */}
+          <details className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/40 px-2.5 py-1.5">
+            <summary
+              data-testid="inspector-advanced-toggle"
+              className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 cursor-pointer select-none"
+            >
+              {locale === 'th' ? 'คุณสมบัติขั้นสูง (เปลี่ยนชื่ออ้างอิง)' : 'Advanced Properties (Rename Reference)'}
+            </summary>
+            <div className="mt-2 space-y-1">
+              <label
+                htmlFor="inspector-name-input"
+                className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400"
+              >
+                {locale === 'th'
+                  ? 'ชื่ออ้างอิงในคำสั่ง/สูตร (ไม่เปลี่ยนป้ายที่กำหนดเอง)'
+                  : 'Mathematical Reference Name (for commands/formulas)'}
               </label>
-            )}
+              <input
+                key={`${selectedObj.id}:${selectedObj.name}`}
+                id="inspector-name-input"
+                data-testid="inspector-name-input"
+                type="text"
+                defaultValue={selectedObj.name}
+                maxLength={48}
+                onBlur={(e) => commitRename(e.currentTarget.value, e.currentTarget)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    commitRename(e.currentTarget.value, e.currentTarget);
+                  }
+                }}
+                className="w-full px-2.5 py-1.5 text-xs font-mono-math rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              />
+            </div>
+          </details>
 
-            {isPt && (
+          {/* Lock toggle (Points only) */}
+          {isPt && (
+            <div className="flex items-center justify-end gap-2 pt-1">
               <button
                 type="button"
                 data-testid="inspector-lock-toggle"
@@ -645,8 +833,8 @@ export function PropertiesInspector() {
                 {selectedObj.locked ? <Lock className="w-3 h-3" /> : <Unlock className="w-3 h-3" />}
                 <span>{t.inspector.locked}</span>
               </button>
-            )}
-          </div>
+            </div>
+          )}
 
           {/* Visibility & Delete */}
           <div className="pt-2 border-t border-slate-200 dark:border-slate-800 flex items-center gap-2">

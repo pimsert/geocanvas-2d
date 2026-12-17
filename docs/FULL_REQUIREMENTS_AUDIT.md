@@ -15,3 +15,12 @@
 - **Object Kinds**: 41
 - **Demonstration Projects**: 24 (all 24 verified through hardened `.thaigeo` round-trip & LaTeX allowlist)
 - **Existing Test Assertions**: Zero assertions weakened across Phases 0–7.
+
+
+## v1.1.0-rc.1 Requirements Audit Summary (Phases A1–A6)
+- **A1 (General Conics)**: Implemented & verified (240 seeded metamorphic scenarios + 4 XeLaTeX figures).
+- **A2 (Polar Graphing)**: Implemented & verified (200 seeded metamorphic scenarios + 4 XeLaTeX figures).
+- **A3 (Implicit Curves)**: Implemented & verified (160 seeded metamorphic scenarios + 4 XeLaTeX figures).
+- **A4 (Inequalities & Draggable LaTeX Labels)**: Implemented & verified (120 seeded scenarios + 6 XeLaTeX figures + owner examples `$a_1$`, `$f(x)=x^2+3x+5$`, `$\frac{ax+b}{\sin x}$`).
+- **A5 (Numerical Calculus)**: Implemented & verified (120 seeded scaling scenarios + 0.03155% reference region error reproduced + 6 XeLaTeX figures).
+- **A5.1 (Owner Feedback)**: All 5 items (5-pt conic, 4-pt rotated parabola, dilation/transform interoperability, 12-category grouped toolbar, square Cartesian grid) implemented, hardened in A6 (`ab7a1d4`), and independently verified across 8 viewports, 3 browsers, and 35/35 XeLaTeX figures.

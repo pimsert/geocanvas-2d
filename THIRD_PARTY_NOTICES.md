@@ -55,3 +55,6 @@ SOFTWARE.
 - **katex** (`0.19.1`) — MIT License — Copyright (c) Khan Academy — Safe on-screen mathematical typography and locally bundled KaTeX fonts.
 - **jspdf** (`4.2.1`) — MIT License — Copyright (c) James Hall / Parallax — Client-side vector PDF generation.
 - **@types/katex** (`0.16.8`, devDependency) — MIT License — TypeScript definitions for KaTeX.
+
+## Phase A6.2 Additions (Apache License 2.0)
+- **mathjax-full** (`3.2.2`) — Apache License 2.0 — Copyright (c) The MathJax Consortium — Lazy-loaded, local-only TeX (`base` + `ams`) to self-contained SVG vector glyph path renderer (`fontCache: 'none'`) used exclusively during academic figure export (SVG, High-DPI PNG, and Hybrid Publication PDF). Zero external network requests and zero proprietary fonts redistributed.

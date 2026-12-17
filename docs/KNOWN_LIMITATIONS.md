@@ -10,3 +10,16 @@
    - `vendor-jsxgraph` is `1,037.31 kB` raw (`259.14 kB` gzip) as an upstream single bundle; its internal `jessiecode.js` contains a direct `eval` that is unreachable from ThaiGeo Studio.
 4. **Client-Side Only Scope**:
    - No cloud sync, authentication, backend database, 3D geometry, or symbolic CAS.
+
+
+## Additional Known Limitations (`v1.1.0-rc.1`)
+- **4-Point Parabola Branch Ordering**: Branches are deterministically sorted by canonical axis angle in $[0, \pi)$; near-merging branches or continuous rotation across $0/\pi$ may swap `branchIndex` 0 and 1 (explicitly disclosed via `inspector-conic-warnings`).
+- **Numerical Calculus Disclaimers**: Numerical integration, differentiation, root finding, and adaptive region area are finite-budget numerical approximations, not symbolic CAS proofs; singularities, clipping, and polar repeated traversal are explicitly disclosed via warnings.
+- **Mobile Physical Devices**: Responsive layouts and rendered square grids are verified across 8 Playwright emulated viewports (Chromium/Firefox/WebKit); physical iOS/Android hardware touch testing has not been performed.
+
+- **SVG Plain Text Math Fallback (`v1.1.0-rc.2`)**: Standalone SVG uses safe native `<text>` with readable Unicode/inline math fallback (e.g., `(A)/(B)`) without `<foreignObject>` HTML; use TikZ/XeLaTeX or Hybrid Publication PDF for full stacked LaTeX typography.
+
+
+## Phase A6.2 (`1.1.0-rc.3`) Notes
+- **Typography Engines**: On-screen board uses KaTeX (`0.19.1`), standalone SVG/PNG/Hybrid PDF export uses lazy-loaded MathJax SVG (`3.2.2`, `base` + `ams`, `fontCache: 'none'`), and TikZ uses XeLaTeX. Minor sub-pixel metric differences between KaTeX, MathJax, and XeLaTeX are mathematically normal and expected.
+- **Pure Vector ASCII PDF**: Continues to explicitly omit non-ASCII/Thai/LaTeX labels with honest pre-export warnings (use Hybrid Publication PDF or TikZ/XeLaTeX for full Thai & math typography).
