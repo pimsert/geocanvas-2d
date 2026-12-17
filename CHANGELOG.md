@@ -2,6 +2,13 @@
 
 All notable changes to **ThaiGeo Studio** are documented in this file.
 
+## [1.1.0] — 2026-12-17 (Stable Release — Advanced Graphing, Analytic Geometry & Publication Export Fidelity)
+
+Owner-approved stable release promoting verified `1.1.0-rc.3` (`ee821fbf852945f36ee55ea33c1ea74b0f6b4a57`) with zero functional changes between RC.3 and `1.1.0`. Includes all Phases A1–A6.2:
+- General rotated conics (`Conic`, `ConicThrough5`, `ParabolaThrough4` with adaptive smooth sampling), polar & implicit curves, 2D Boolean inequality regions with vector hatching, and numerical calculus.
+- Lazy-loaded MathJax SVG export renderer (`mathjax-full@3.2.2`, Apache-2.0) for faithful complex LaTeX in Standalone SVG, High-DPI PNG (150–1200 DPI), and Hybrid Publication PDF (300/600 DPI), plus TikZ/XeLaTeX cross-platform Thai font fallback cascade.
+- Simplified GeoGebra-style label editor, dynamic object label values, object-color inheritance, presentation-only leader lines, full geometry stroke controls, 12-category grouped toolbar, strictly square Cartesian grid, and clear browser-local Save vs portable `.thaigeo` file workflows.
+
 ## [1.1.0-rc.3] — 2026-12-16 (Mathematical Export Fidelity, Dynamic Object Labels, Leader Lines & Save UX)
 
 ### Added

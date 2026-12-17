@@ -21,4 +21,4 @@
 - **RESOLVED**: SVG/PNG LaTeX flattening (`formatReadableMathText`) replaced by lazy-loaded MathJax SVG vector glyph renderer (`mathjax-full@3.2.2`, `fontCache: 'none'`).
 - **RESOLVED**: Hybrid PDF single-fraction handwritten renderer retired in favor of 300/600 DPI MathJax SVG transparent label patches.
 - **RESOLVED**: Missing Thai text before math in TikZ fixed via cross-platform chained `\IfFontExistsTF` Thai font fallback cascade.
-- **Open Release Gate**: Explicit owner acceptance of `1.1.0-rc.3` SHA required before merging `main` or deploying Production.
+- **APPROVED**: Owner UAT on `1.1.0-rc.3` (`ee821fbf852945f36ee55ea33c1ea74b0f6b4a57`) passed 13/13 items; zero open release blockers for stable `v1.1.0`.

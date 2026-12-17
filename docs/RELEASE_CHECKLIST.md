@@ -18,4 +18,4 @@
 - [x] High-DPI PNG (300 DPI) & Hybrid Publication PDF visually inspected with stacked nested fractions, integrals, Thai text, inherited colors, and leader lines.
 - [x] TikZ/XeLaTeX chained Thai font fallback compiled & visually inspected (`พื้นที่ A = \pi r^2` visibly rendered).
 - [x] Dynamic object label values, object-color inheritance, optional leader lines, geometry stroke styles, and Save vs `.thaigeo` menu clarity verified.
-- [ ] Owner manual acceptance of `1.1.0-rc.3` on Vercel Preview before merging `main` and publishing `v1.1.0`.
+- [x] Owner manual acceptance of `1.1.0-rc.3` (`ee821fbf852945f36ee55ea33c1ea74b0f6b4a57`) completed (13/13 UAT items passed) and approved for stable `v1.1.0` release.

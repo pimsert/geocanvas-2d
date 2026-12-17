@@ -1,4 +1,4 @@
-# ThaiGeo Studio (`v1.1.0-rc.3`)
+# ThaiGeo Studio (`v1.1.0`)
 
 **ThaiGeo Studio** is an independently developed, 100% browser-based interactive 2D dynamic geometry, analytic conic, polar/implicit graphing, inequality region, numerical calculus, and academic vector export application designed for mathematics educators, students, and researchers (Thai & English).
 
