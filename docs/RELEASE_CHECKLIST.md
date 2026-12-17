@@ -25,4 +25,4 @@
 - [x] Non-destructive IndexedDB v1 → v2 upgrade (`decks`, `deckRecoveryDrafts`) preserving all existing standalone projects.
 - [x] Portable `.thaigeodeck` v1 format with prototype-pollution, future-version, graph, AST, and resource-limit validation.
 - [x] 5-slide interactive deck editor, slide independence, Classroom Presentation Mode (Reset Slide + explicit Save State), and 5-page Multipage Hybrid Publication PDF visually verified.
-- [ ] Owner manual acceptance of `1.2.0-rc.1` on Vercel Preview before merging `main` or publishing `v1.2.0`.
+- [x] Owner manual acceptance of `1.2.0-rc.1` (`0e3f86916b9246ef557befb0ab7528aef49092a2`) completed (17/17 UAT items passed) and approved for stable `v1.2.0` release.

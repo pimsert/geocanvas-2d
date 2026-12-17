@@ -2,6 +2,10 @@
 
 All notable changes to **ThaiGeo Studio** are documented in this file.
 
+## [1.2.0] — 2026-12-17 (Stable Release — Interactive Lesson Decks)
+
+Owner-approved stable release promoting verified `1.2.0-rc.1` (`0e3f86916b9246ef557befb0ab7528aef49092a2`, 17/17 manual UAT passed) with zero functional changes between RC.1 and `1.2.0`. Adds Interactive Lesson Decks, Classroom Presentation Mode with isolated per-slide temporary state & Reset/Explicit Save, non-destructive IndexedDB v2 storage, portable `.thaigeodeck` v1 files, and sequential Multipage Hybrid Publication PDF export.
+
 ## [1.2.0-rc.1] — 2026-12-17 (Interactive Lesson Decks)
 
 ### Added
