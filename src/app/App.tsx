@@ -1,5 +1,7 @@
 import { Suspense, lazy, useEffect, useRef } from 'react';
 import { CommandBar } from '../components/CommandBar';
+import { DeckPresentationBar } from '../components/DeckPresentationBar';
+import { DeckSlideRail } from '../components/DeckSlideRail';
 import { GeometryBoard } from '../components/GeometryBoard';
 import { Header } from '../components/Header';
 import { ObjectExplorer } from '../components/ObjectExplorer';
@@ -10,6 +12,7 @@ import { Toolbar } from '../components/Toolbar';
 import type { GeometryEngine } from '../geometry/engine/GeometryEngine';
 import { MESSAGES } from '../i18n/messages';
 import { defaultProjectRepository } from '../persistence/projectRepository';
+import { subscribeDeckCrossTabSync, useDeckStore } from '../stores/deckStore';
 import { useDocumentStore } from '../stores/documentStore';
 import { subscribeCrossTabSync, useProjectStore } from '../stores/projectStore';
 import { useRuntimeStore } from '../stores/runtimeStore';
@@ -27,6 +30,9 @@ const HistoryPanel = lazy(() =>
 );
 const ProjectLibraryModal = lazy(() =>
   import('../components/ProjectLibraryModal').then((m) => ({ default: m.ProjectLibraryModal }))
+);
+const LessonDeckModal = lazy(() =>
+  import('../components/LessonDeckModal').then((m) => ({ default: m.LessonDeckModal }))
 );
 const QuickHelpModal = lazy(() =>
   import('../components/QuickHelpModal').then((m) => ({ default: m.QuickHelpModal }))
@@ -60,6 +66,9 @@ export function App() {
   const dbRevision = useProjectStore((s) => s.dbRevision);
   const historyOpen = useProjectStore((s) => s.historyOpen);
   const libraryOpen = useProjectStore((s) => s.libraryOpen);
+  const activeDeck = useDeckStore((s) => s.activeDeck);
+  const deckModalOpen = useDeckStore((s) => s.deckModalOpen);
+  const deckRailOpen = useDeckStore((s) => s.railOpen);
   const t = MESSAGES[locale];
 
   // Initial load: check recovery drafts, project list, cross-tab sync, and saved UI preferences
@@ -80,7 +89,13 @@ export function App() {
     const unsub = subscribeCrossTabSync((projectId, remoteRev) => {
       useProjectStore.getState().notifyRemoteRevision(projectId, remoteRev);
     });
-    return () => unsub();
+    const unsubDeck = subscribeDeckCrossTabSync((deckId, remoteRev) => {
+      useDeckStore.getState().notifyRemoteRevision(deckId, remoteRev);
+    });
+    return () => {
+      unsub();
+      unsubDeck();
+    };
   }, []);
 
   // Debounced autosave + crash recovery draft snapshot (never fires on transient drags/animations)
@@ -114,13 +129,13 @@ export function App() {
     void defaultProjectRepository.savePreference('locale', locale);
   }, [locale]);
 
-  // Trigger board resize when side panels or presentation mode open/close
+  // Trigger board resize when side panels, deck rail, or presentation mode open/close
   useEffect(() => {
     const id = window.setTimeout(() => {
       engineRef.current?.resize();
     }, 30);
     return () => window.clearTimeout(id);
-  }, [explorerOpen, inspectorOpen, historyOpen, protocolOpen, presentationMode]);
+  }, [explorerOpen, inspectorOpen, historyOpen, protocolOpen, presentationMode, activeDeck, deckRailOpen]);
 
   // Global keyboard shortcuts (Escape, Enter for polygon finish, Ctrl/Cmd+Z, Ctrl/Cmd+Y)
   useEffect(() => {
@@ -280,6 +295,8 @@ export function App() {
       )}
 
       <div className="flex-1 flex relative min-h-0 overflow-hidden">
+        {!presentationMode && activeDeck && <DeckSlideRail />}
+
         {!presentationMode && explorerOpen && (
           <div className="absolute inset-y-0 left-0 z-20 lg:static lg:z-auto shadow-lg lg:shadow-none">
             <ObjectExplorer />
@@ -300,10 +317,13 @@ export function App() {
         )}
       </div>
 
+      {presentationMode && activeDeck && <DeckPresentationBar />}
+
       {!presentationMode && <CommandBar />}
       {!presentationMode && <StatusBar />}
       <Suspense fallback={null}>
         {libraryOpen && <ProjectLibraryModal onResetViewport={handleResetViewport} />}
+        {deckModalOpen && <LessonDeckModal />}
         {exportDialogOpen && <ExportFigureModal />}
         {helpOpen && <QuickHelpModal />}
       </Suspense>
