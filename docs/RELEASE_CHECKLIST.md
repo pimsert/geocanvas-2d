@@ -19,3 +19,10 @@
 - [x] TikZ/XeLaTeX chained Thai font fallback compiled & visually inspected (`พื้นที่ A = \pi r^2` visibly rendered).
 - [x] Dynamic object label values, object-color inheritance, optional leader lines, geometry stroke styles, and Save vs `.thaigeo` menu clarity verified.
 - [x] Owner manual acceptance of `1.1.0-rc.3` (`ee821fbf852945f36ee55ea33c1ea74b0f6b4a57`) completed (13/13 UAT items passed) and approved for stable `v1.1.0` release.
+
+
+## Phase A6.3 (`1.2.0-rc.1`) — Interactive Lesson Decks Checklist
+- [x] Non-destructive IndexedDB v1 → v2 upgrade (`decks`, `deckRecoveryDrafts`) preserving all existing standalone projects.
+- [x] Portable `.thaigeodeck` v1 format with prototype-pollution, future-version, graph, AST, and resource-limit validation.
+- [x] 5-slide interactive deck editor, slide independence, Classroom Presentation Mode (Reset Slide + explicit Save State), and 5-page Multipage Hybrid Publication PDF visually verified.
+- [ ] Owner manual acceptance of `1.2.0-rc.1` on Vercel Preview before merging `main` or publishing `v1.2.0`.

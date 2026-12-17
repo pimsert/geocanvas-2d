@@ -2,6 +2,14 @@
 
 All notable changes to **ThaiGeo Studio** are documented in this file.
 
+## [1.2.0-rc.1] — 2026-12-17 (Interactive Lesson Decks)
+
+### Added
+- **Interactive Lesson Decks (Phase A6.3)**: Teachers can organize up to 40 independent interactive geometry boards per deck (`src/persistence/lessonDeckFormat.ts`, `src/persistence/deckRepository.ts`, `src/stores/deckStore.ts`), with create/rename/duplicate/open/delete deck management, slide thumbnails, teaching notes, reordering, Project Library import, and batch `.thaigeo` multi-file slide import.
+- **Classroom Presentation Mode (`DeckPresentationBar.tsx`)**: Distraction-free interactive board with fullscreen toggle, Prev/Next & guarded Left/Right arrow navigation, Escape exit, per-slide temporary session state (never silently overwrites prepared teaching slides), **Reset Current Slide**, and explicit **Save Current State**.
+- **IndexedDB v2 & Portable `.thaigeodeck` Format**: Non-destructive Dexie v1 → v2 upgrade adding `decks` and `deckRecoveryDrafts` tables while preserving all existing standalone projects, plus versioned `.thaigeodeck` (`fileFormatVersion: 1`) import/export with prototype-pollution, graph, AST, and resource-limit validation.
+- **Multipage Hybrid Publication PDF Export (`exportDeckToMultipagePdfAsync`)**: Sequential bounded 1-page-per-slide Hybrid Publication PDF export with slide titles, page numbers, MathJax vector glyphs, Thai text, colors, leader lines, and dynamic labels.
+
 ## [1.1.0] — 2026-12-17 (Stable Release — Advanced Graphing, Analytic Geometry & Publication Export Fidelity)
 
 Owner-approved stable release promoting verified `1.1.0-rc.3` (`ee821fbf852945f36ee55ea33c1ea74b0f6b4a57`) with zero functional changes between RC.3 and `1.1.0`. Includes all Phases A1–A6.2:
