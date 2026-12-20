@@ -2,6 +2,21 @@
 
 All notable changes to **ThaiGeo Studio** are documented in this file.
 
+## [1.3.0-alpha.3] — Fidelity Corrections, Separate Workspaces, Unified Save & Batch Import (unreleased)
+
+- **Phase A2.1 (GeoGebra Import Fidelity)**:
+  - Fixed GeoGebra `angleStyle` mapping (`0` = 0°–360° CCW reflex-allowed, `1` = 0°–180° interior non-reflex, `2` = 180°–360° forced reflex), resolving both nearly-full-circle small angles and missing reflex angles (e.g. 302.7°).
+  - Added right-angle square rendering (`emphasizeRightAngle`) and `arcSizePx` scaling in both JSXGraph and academic exports (SVG, PNG, PDF, TikZ).
+  - Added dynamic `circular_sector` (`CircleSector`, `CircumcircularSector`) and `CircumcircularArc` with live parent dragging, area/perimeter evaluation, and filled+stroked exports.
+  - Improved label fidelity: inherited `objColor` (`labelColorMode: 'inherit_object'`), font size from GeoGebra `<font>` / `<gui>`, automatic subscript formatting (`A_1`, `I_a`), and manual offset preservation while keeping labels editable.
+  - Fixed empty `<output a1=""/>` handling so multi-output `Intersect`/`Tangent` commands no longer trigger false duplicate-output errors.
+- **Phase A3 (Separate Workspaces & Unified Save)**:
+  - Added visible Workspace Switcher between **Geometry Studio** and **Lesson Deck Studio** sharing the same Geometry Engine and Persistence Layer, with isolated active project, active deck, slide, selection, undo/redo history, and dirty state.
+  - Added **Unified Save Dialog** (`Save` button & `Ctrl+S`) with filename input, independent checkboxes for Device File (`.thaigeo` / `.thaigeodeck` via File Picker + download fallback) and Local Library (IndexedDB), separate status reporting per destination, honest File Picker cancellation handling, and preserved silent background autosave.
+  - Removed the "close Deck before importing GeoGebra" block in favor of contextual import actions (open in Geometry Studio or add as slide in active Deck).
+- **Phase A4 (Batch Import & Lesson Deck Integration)**:
+  - Added **Batch Import Modal** supporting multi-file selection and drag-and-drop of mixed `.ggb` and `.thaigeo` files with per-file Full / Partial / Failed status, isolated failure handling, resource limits, cancellation, slide renaming/reordering before confirmation, and 1-file-to-1-slide Deck creation/appending.
+
 ## [1.3.0-alpha.2] — Circular Arcs & Oriented Angles (unreleased)
 
 - Native dynamic circular arcs, semicircles and CCW three-point angles, with exact supporting-circle intersection and arc-domain filtering.
