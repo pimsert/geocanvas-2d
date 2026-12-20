@@ -25,7 +25,7 @@ test.describe('Phase A6.2 — Export Fidelity, Dynamic Labels, Leader Lines & Sa
     await expect(page.getByTestId('menu-save')).toContainText('บันทึกลงคลังโครงงาน');
     await expect(page.getByTestId('menu-save-as')).toContainText('บันทึกเป็นโครงงานใหม่');
     await expect(page.getByTestId('menu-download-file')).toContainText('บันทึกเป็นไฟล์ (.thaigeo)');
-    await expect(page.getByTestId('menu-import-file')).toContainText('เปิดไฟล์ (.thaigeo)');
+    await expect(page.getByTestId('menu-import-file')).toContainText('เปิดไฟล์ (.thaigeo / .ggb)');
     await page.getByTestId('btn-file-menu').click();
 
     // 2. Construct geometry via Command Bar (points, segment, circle, polygon, transformed point Bp)
