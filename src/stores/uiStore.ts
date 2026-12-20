@@ -57,6 +57,7 @@ export type ActiveTool =
   | 'text';
 
 export type ThemeMode = 'light' | 'dark';
+export type WorkspaceMode = 'geometry' | 'deck';
 
 export interface UIStoreState {
   activeTool: ActiveTool;
@@ -76,6 +77,9 @@ export interface UIStoreState {
   rotateAngleInput: string;
   dilateFactorInput: string;
 
+  activeWorkspace: WorkspaceMode;
+  unifiedSaveOpen: boolean;
+  batchImportOpen: boolean;
   protocolOpen: boolean;
   exportDialogOpen: boolean;
   helpOpen: boolean;
@@ -111,6 +115,9 @@ export interface UIStoreState {
   setMarkerCountInput: (count: 1 | 2 | 3) => void;
   setRotateAngleInput: (expr: string) => void;
   setDilateFactorInput: (expr: string) => void;
+  setActiveWorkspace: (ws: WorkspaceMode) => void;
+  setUnifiedSaveOpen: (open: boolean) => void;
+  setBatchImportOpen: (open: boolean) => void;
   setProtocolOpen: (open: boolean) => void;
   setExportDialogOpen: (open: boolean) => void;
   setHelpOpen: (open: boolean) => void;
@@ -147,6 +154,9 @@ export const useUIStore = create<UIStoreState>((set) => ({
   markerCountInput: 1,
   rotateAngleInput: '45°',
   dilateFactorInput: '2',
+  activeWorkspace: 'geometry',
+  unifiedSaveOpen: false,
+  batchImportOpen: false,
   protocolOpen: false,
   exportDialogOpen: false,
   helpOpen: false,
@@ -204,6 +214,9 @@ export const useUIStore = create<UIStoreState>((set) => ({
   setMarkerCountInput: (markerCountInput) => set({ markerCountInput }),
   setRotateAngleInput: (rotateAngleInput) => set({ rotateAngleInput }),
   setDilateFactorInput: (dilateFactorInput) => set({ dilateFactorInput }),
+  setActiveWorkspace: (activeWorkspace) => set({ activeWorkspace }),
+  setUnifiedSaveOpen: (unifiedSaveOpen) => set({ unifiedSaveOpen }),
+  setBatchImportOpen: (batchImportOpen) => set({ batchImportOpen }),
   setProtocolOpen: (protocolOpen) => set({ protocolOpen }),
   setExportDialogOpen: (exportDialogOpen) => set({ exportDialogOpen }),
   setHelpOpen: (helpOpen) => set({ helpOpen }),

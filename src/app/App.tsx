@@ -37,6 +37,9 @@ const LessonDeckModal = lazy(() =>
 const QuickHelpModal = lazy(() =>
   import('../components/QuickHelpModal').then((m) => ({ default: m.QuickHelpModal }))
 );
+const UnifiedSaveModal = lazy(() =>
+  import('../components/UnifiedSaveModal').then((m) => ({ default: m.UnifiedSaveModal }))
+);
 
 export function App() {
   const engineRef = useRef<GeometryEngine | null>(null);
@@ -58,6 +61,8 @@ export function App() {
   const setProtocolOpen = useUIStore((s) => s.setProtocolOpen);
   const exportDialogOpen = useUIStore((s) => s.exportDialogOpen);
   const helpOpen = useUIStore((s) => s.helpOpen);
+  const activeWorkspace = useUIStore((s) => s.activeWorkspace);
+  const unifiedSaveOpen = useUIStore((s) => s.unifiedSaveOpen);
 
   const getCascadeDeleteIds = useDocumentStore((s) => s.getCascadeDeleteIds);
   const deleteObject = useDocumentStore((s) => s.deleteObject);
@@ -98,14 +103,17 @@ export function App() {
     };
   }, []);
 
-  // Debounced autosave + crash recovery draft snapshot (never fires on transient drags/animations)
+  // Debounced autosave + crash recovery draft snapshot (never fires on transient drags/animations or inside Deck Studio)
   useEffect(() => {
+    if (activeWorkspace !== 'geometry') return;
     if (currentRevision <= lastSavedRevision) return;
     const draftTimer = window.setTimeout(() => {
+      if (useUIStore.getState().activeWorkspace !== 'geometry') return;
       void useProjectStore.getState().saveDraftSnapshot(useDocumentStore.getState().document);
     }, 600);
 
     const autosaveTimer = window.setTimeout(() => {
+      if (useUIStore.getState().activeWorkspace !== 'geometry') return;
       const ps = useProjectStore.getState();
       if (ps.dbRevision > 0 && ps.currentRevision > ps.lastSavedRevision && !ps.conflict) {
         void ps.saveCurrentProject(useDocumentStore.getState().document);
@@ -116,7 +124,7 @@ export function App() {
       window.clearTimeout(draftTimer);
       window.clearTimeout(autosaveTimer);
     };
-  }, [currentRevision, lastSavedRevision, dbRevision]);
+  }, [activeWorkspace, currentRevision, lastSavedRevision, dbRevision]);
 
   // Sync dark mode class and document lang attribute + persist global user preferences
   useEffect(() => {
@@ -195,15 +203,15 @@ export function App() {
         return;
       }
 
-      // Phase 5 file & editing shortcuts (never intercept when typing inside inputs)
+      // Phase 5 & v1.3 A3 file shortcuts: Ctrl+S opens Unified Save Dialog
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
         e.preventDefault();
-        const ps = useProjectStore.getState();
-        const doc = useDocumentStore.getState().document;
-        if (e.shiftKey) {
+        if (e.shiftKey && useUIStore.getState().activeWorkspace === 'geometry') {
+          const ps = useProjectStore.getState();
+          const doc = useDocumentStore.getState().document;
           void ps.saveAsNewProject(doc, `${ps.title} (Copy)`);
         } else {
-          void ps.saveCurrentProject(doc);
+          useUIStore.getState().setUnifiedSaveOpen(true);
         }
         return;
       }
@@ -295,7 +303,38 @@ export function App() {
       )}
 
       <div className="flex-1 flex relative min-h-0 overflow-hidden">
-        {!presentationMode && activeDeck && <DeckSlideRail />}
+        {!presentationMode && activeWorkspace === 'deck' && activeDeck && <DeckSlideRail />}
+        {!presentationMode && activeWorkspace === 'deck' && !activeDeck && (
+          <aside
+            data-testid="deck-workspace-empty"
+            className="w-64 shrink-0 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 flex flex-col gap-3 text-xs"
+          >
+            <div className="font-bold text-sm text-slate-900 dark:text-slate-100">
+              {locale === 'th' ? 'Lesson Deck Studio' : 'Lesson Deck Studio'}
+            </div>
+            <p className="text-slate-500 dark:text-slate-400 leading-relaxed">
+              {locale === 'th'
+                ? 'สร้างหรือเปิดชุดสื่อการสอนเพื่อจัดลำดับสไลด์ นำเข้าไฟล์ และเข้าสู่โหมดนำเสนอ งานใน Geometry Studio ของคุณถูกเก็บรักษาไว้ปลอดภัย'
+                : 'Create or open a Lesson Deck to organize slides, import files, and present. Your Geometry Studio work is safely preserved.'}
+            </p>
+            <button
+              type="button"
+              data-testid="deck-empty-create"
+              onClick={() => void useDeckStore.getState().createDeck(locale === 'th' ? 'ชุดสื่อการสอนใหม่' : 'New Lesson Deck', true)}
+              className="h-9 px-3 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-semibold cursor-pointer"
+            >
+              {locale === 'th' ? '+ สร้างชุดสื่อใหม่จากรูปปัจจุบัน' : '+ Create Deck from Current Figure'}
+            </button>
+            <button
+              type="button"
+              data-testid="deck-empty-open-manager"
+              onClick={() => useDeckStore.getState().setDeckModalOpen(true)}
+              className="h-9 px-3 rounded-lg border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 font-medium cursor-pointer"
+            >
+              {locale === 'th' ? 'เปิดคลังชุดสื่อ / นำเข้า .thaigeodeck' : 'Open Deck Library / .thaigeodeck'}
+            </button>
+          </aside>
+        )}
 
         {!presentationMode && explorerOpen && (
           <div className="absolute inset-y-0 left-0 z-20 lg:static lg:z-auto shadow-lg lg:shadow-none">
@@ -326,6 +365,7 @@ export function App() {
         {deckModalOpen && <LessonDeckModal />}
         {exportDialogOpen && <ExportFigureModal />}
         {helpOpen && <QuickHelpModal />}
+        {unifiedSaveOpen && <UnifiedSaveModal />}
       </Suspense>
 
       {/* Dependency-Aware Cascade Deletion Confirmation Dialog */}

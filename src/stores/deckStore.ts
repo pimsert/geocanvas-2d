@@ -105,6 +105,9 @@ export interface DeckStoreState {
 
   addBlankSlide: (title?: string) => boolean;
   addCurrentBoardAsSlide: (title?: string) => boolean;
+  addDocumentAsSlide: (doc: GeometryDocument, title?: string) => boolean;
+  addDocumentsAsSlides: (items: Array<{ title: string; document: GeometryDocument }>) => number;
+  createDeckWithSlides: (title: string, items: Array<{ title: string; document: GeometryDocument }>) => Promise<LessonDeck | null>;
   addProjectsFromLibrary: (projectIds: string[]) => Promise<number>;
   importThaigeoFilesAsSlides: (files: Array<{ name: string; content: string }>) => {
     added: number;
@@ -198,6 +201,7 @@ export const useDeckStore = create<DeckStoreState>((set, get) => ({
       deckModalOpen: false,
     });
     loadSlideOntoBoard(saved.data.slides[0]!.document);
+    useUIStore.getState().setActiveWorkspace('deck');
     await get().refreshDecks();
     return saved.data;
   },
@@ -221,6 +225,7 @@ export const useDeckStore = create<DeckStoreState>((set, get) => ({
     if (deck.slides[0]) {
       loadSlideOntoBoard(deck.slides[0].document);
     }
+    useUIStore.getState().setActiveWorkspace('deck');
     return true;
   },
 
@@ -436,6 +441,109 @@ export const useDeckStore = create<DeckStoreState>((set, get) => ({
     });
     loadSlideOntoBoard(newSlide.document);
     return true;
+  },
+
+  addDocumentAsSlide: (doc, title) => {
+    const deck = get().activeDeck;
+    if (!deck || deck.slides.length >= MAX_SLIDES_PER_DECK) return false;
+    if (useUIStore.getState().activeWorkspace === 'deck') {
+      get().syncCurrentSlideFromBoard();
+    }
+    const updatedDeck = get().activeDeck!;
+    const locale = useUIStore.getState().locale;
+    const slideNum = updatedDeck.slides.length + 1;
+    const newSlide = createLessonSlide({
+      title: title?.trim() || (locale === 'th' ? `สไลด์ ${slideNum}` : `Slide ${slideNum}`),
+      document: structuredClone(doc),
+    });
+    const nextSlides = [...updatedDeck.slides, newSlide];
+    set({
+      activeDeck: { ...updatedDeck, slides: nextSlides, updatedAt: newSlide.updatedAt },
+      activeSlideIndex: nextSlides.length - 1,
+      saveStatus: 'unsaved',
+    });
+    if (useUIStore.getState().activeWorkspace === 'deck') {
+      loadSlideOntoBoard(newSlide.document);
+    }
+    return true;
+  },
+
+  addDocumentsAsSlides: (items) => {
+    const deck = get().activeDeck;
+    if (!deck || items.length === 0) return 0;
+    if (useUIStore.getState().activeWorkspace === 'deck') {
+      get().syncCurrentSlideFromBoard();
+    }
+    const updatedDeck = get().activeDeck!;
+    const remaining = MAX_SLIDES_PER_DECK - updatedDeck.slides.length;
+    if (remaining <= 0) return 0;
+    const toAdd = items.slice(0, remaining);
+    const newSlides = toAdd.map((item, idx) =>
+      createLessonSlide({
+        title: item.title.trim() || `Slide ${updatedDeck.slides.length + idx + 1}`,
+        document: structuredClone(item.document),
+      })
+    );
+    const nextSlides = [...updatedDeck.slides, ...newSlides];
+    const lastIdx = nextSlides.length - 1;
+    set({
+      activeDeck: { ...updatedDeck, slides: nextSlides, updatedAt: new Date().toISOString() },
+      activeSlideIndex: lastIdx,
+      saveStatus: 'unsaved',
+    });
+    if (useUIStore.getState().activeWorkspace === 'deck' && newSlides[newSlides.length - 1]) {
+      loadSlideOntoBoard(newSlides[newSlides.length - 1]!.document);
+    }
+    return newSlides.length;
+  },
+
+  createDeckWithSlides: async (title, items) => {
+    const locale = useUIStore.getState().locale;
+    const now = new Date().toISOString();
+    const capped = items.slice(0, MAX_SLIDES_PER_DECK);
+    const slides =
+      capped.length > 0
+        ? capped.map((item, idx) =>
+            createLessonSlide({
+              title: item.title.trim() || (locale === 'th' ? `สไลด์ ${idx + 1}` : `Slide ${idx + 1}`),
+              document: structuredClone(item.document),
+            })
+          )
+        : [
+            createLessonSlide({
+              title: locale === 'th' ? 'สไลด์ 1' : 'Slide 1',
+              document: createEmptyDocument(locale),
+            }),
+          ];
+    const newDeck: LessonDeck = {
+      deckId: generateObjectId('deck'),
+      title: title.trim() || (locale === 'th' ? 'ชุดสื่อการสอนใหม่' : 'New Lesson Deck'),
+      description: '',
+      createdAt: now,
+      updatedAt: now,
+      revision: 0,
+      slides,
+    };
+    const saved = await get().repository.saveDeck(newDeck);
+    if (!saved.ok) {
+      set({ saveStatus: 'failed', statusMessage: saved.message });
+      return null;
+    }
+    broadcastDeckRevision(saved.data.deckId, saved.data.revision);
+    set({
+      activeDeck: saved.data,
+      activeSlideIndex: 0,
+      railOpen: true,
+      saveStatus: 'saved',
+      conflict: null,
+      presentationDrafts: {},
+      deckModalOpen: false,
+    });
+    useUIStore.getState().setActiveWorkspace('deck');
+    loadSlideOntoBoard(saved.data.slides[0]!.document);
+    useUIStore.getState().setActiveWorkspace('deck');
+    await get().refreshDecks();
+    return saved.data;
   },
 
   addCurrentBoardAsSlide: (title) => {

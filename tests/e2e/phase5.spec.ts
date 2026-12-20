@@ -28,6 +28,11 @@ test.describe('ThaiGeo Studio — Phase 5 Persistence, Project Library, Recovery
     }
     await expect(page.getByTestId('explorer-count')).toHaveText('3');
     await page.getByTestId('btn-quick-save').click();
+    await expect(page.getByTestId('unified-save-modal')).toBeVisible();
+    await page.getByTestId('unified-save-to-file').uncheck();
+    await page.getByTestId('unified-save-confirm').click();
+    await expect(page.getByTestId('unified-save-library-status')).toHaveAttribute('data-status', 'saved');
+    await page.getByTestId('unified-save-cancel').click();
     await expect(page.getByTestId('save-status-badge')).toContainText(/บันทึกแล้ว|Saved/);
 
     // 3. Reload page & reopen saved project from real Chromium IndexedDB
@@ -126,6 +131,9 @@ test.describe('ThaiGeo Studio — Phase 5 Persistence, Project Library, Recovery
 
     // 3. Save project, then simulate two-tab conflict via a second page in the same BrowserContext
     await page.getByTestId('btn-quick-save').click();
+    await page.getByTestId('unified-save-to-file').uncheck();
+    await page.getByTestId('unified-save-confirm').click();
+    await page.getByTestId('unified-save-cancel').click();
     await expect(page.getByTestId('save-status-badge')).toContainText(/บันทึกแล้ว|Saved/);
 
     const page2 = await context.newPage();
@@ -134,6 +142,9 @@ test.describe('ThaiGeo Studio — Phase 5 Persistence, Project Library, Recovery
     await page2.getByTestId('menu-open-library').click();
     await page2.locator('[data-testid^="open-project-"]').first().click();
     await page2.getByTestId('btn-quick-save').click();
+    await page2.getByTestId('unified-save-to-file').uncheck();
+    await page2.getByTestId('unified-save-confirm').click();
+    await page2.getByTestId('unified-save-cancel').click();
 
     // Tab 1 should receive BroadcastChannel revision conflict warning without silent overwrite
     await expect(page.getByTestId('conflict-banner')).toBeVisible();

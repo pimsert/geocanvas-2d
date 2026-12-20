@@ -20,6 +20,7 @@ import {
 } from '../persistence/projectRepository';
 import type { GgbImportReport } from '../persistence/geogebra/importer';
 import { useDeckStore } from '../stores/deckStore';
+import { switchWorkspace } from '../stores/workspaceManager';
 import { useDocumentStore } from '../stores/documentStore';
 import { useProjectStore } from '../stores/projectStore';
 import { useUIStore } from '../stores/uiStore';
@@ -198,10 +199,6 @@ export function ProjectLibraryModal({ onResetViewport }: ProjectLibraryModalProp
 
   const handleImportFile = async (file: File) => {
     if (/\.ggb$/i.test(file.name)) {
-      if (deckOpen) {
-        setFeedback({kind:'error', text:isTh?'กรุณาปิด Deck ก่อนนำเข้า GeoGebra':'Close the lesson deck before importing GeoGebra.'});
-        return;
-      }
       const epoch = ++importEpoch.current;
       setGgbBusy(true);
       setGgbReport(null);
@@ -248,10 +245,14 @@ export function ProjectLibraryModal({ onResetViewport }: ProjectLibraryModalProp
   };
 
   const confirmGgb = async () => {
-    if (!ggbReport || ggbBusy || useDeckStore.getState().activeDeck) return;
+    if (!ggbReport || ggbBusy) return;
     setGgbBusy(true);
     const epoch = importEpoch.current;
     try {
+      // Switch safely to Geometry Studio first so any active Deck slide edits are preserved
+      if (useUIStore.getState().activeWorkspace === 'deck') {
+        switchWorkspace('geometry');
+      }
       const current = useProjectStore.getState();
       if (current.currentRevision !== current.lastSavedRevision) {
         const saved = await saveCurrentProject(useDocumentStore.getState().document);
@@ -265,7 +266,7 @@ export function ProjectLibraryModal({ onResetViewport }: ProjectLibraryModalProp
         document:doc,
       });
       if (!res.ok) throw new Error(res.message);
-      if (epoch !== importEpoch.current || useProjectStore.getState().projectId !== current.projectId || useProjectStore.getState().currentRevision !== current.currentRevision || useDeckStore.getState().activeDeck) return;
+      if (epoch !== importEpoch.current) return;
       loadDocument(res.data.document);
       setActiveProjectState({
         projectId:res.data.projectId,title:res.data.title,description:res.data.description,
@@ -281,6 +282,24 @@ export function ProjectLibraryModal({ onResetViewport }: ProjectLibraryModalProp
       if (epoch === importEpoch.current) setFeedback({kind:'error',text:err instanceof Error?err.message:String(err)});
     } finally {
       if (epoch === importEpoch.current) setGgbBusy(false);
+    }
+  };
+
+  const confirmGgbIntoDeck = () => {
+    if (!ggbReport || ggbBusy) return;
+    const deckStore = useDeckStore.getState();
+    if (!deckStore.activeDeck) return;
+    const added = deckStore.addDocumentAsSlide(ggbReport.document, ggbReport.document.metadata.title);
+    if (added) {
+      switchWorkspace('deck');
+      setGgbReport(null);
+      setFeedback(null);
+      setLibraryOpen(false);
+    } else {
+      setFeedback({
+        kind: 'error',
+        text: isTh ? 'ไม่สามารถเพิ่มสไลด์ได้ (ถึงขีดจำกัดสไลด์สูงสุด)' : 'Could not add slide (deck slide limit reached).',
+      });
     }
   };
 
@@ -419,8 +438,11 @@ export function ProjectLibraryModal({ onResetViewport }: ProjectLibraryModalProp
               </div>
             )}
             <div className="flex flex-wrap gap-2 mt-2">
-              <button type="button" disabled={ggbBusy} data-testid="ggb-confirm-import" onClick={()=>void confirmGgb()} className="px-3 py-1.5 rounded-lg bg-indigo-600 text-white font-semibold disabled:opacity-50">{isTh?'ยืนยันและเปิดโครงงานใหม่':'Confirm and open new project'}</button>
-              <button type="button" disabled={ggbBusy} data-testid="ggb-cancel-import" onClick={()=>setGgbReport(null)} className="px-3 py-1.5 rounded-lg border border-slate-400">{isTh?'ยกเลิก':'Cancel'}</button>
+              <button type="button" disabled={ggbBusy} data-testid="ggb-confirm-import" onClick={()=>void confirmGgb()} className="px-3 py-1.5 rounded-lg bg-indigo-600 text-white font-semibold disabled:opacity-50 cursor-pointer">{isTh?'ยืนยันและเปิดใน Geometry Studio':'Confirm & Open in Geometry Studio'}</button>
+              {deckOpen && (
+                <button type="button" disabled={ggbBusy} data-testid="ggb-confirm-add-to-deck" onClick={confirmGgbIntoDeck} className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-semibold disabled:opacity-50 cursor-pointer">{isTh?'เพิ่มเป็นสไลด์ใหม่ใน Deck':'Add as Slide to Active Deck'}</button>
+              )}
+              <button type="button" disabled={ggbBusy} data-testid="ggb-cancel-import" onClick={()=>setGgbReport(null)} className="px-3 py-1.5 rounded-lg border border-slate-400 cursor-pointer">{isTh?'ยกเลิก':'Cancel'}</button>
             </div>
           </section>
         )}

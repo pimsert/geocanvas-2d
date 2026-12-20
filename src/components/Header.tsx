@@ -30,6 +30,7 @@ import { useDocumentStore } from '../stores/documentStore';
 import { useDeckStore } from '../stores/deckStore';
 import { useProjectStore } from '../stores/projectStore';
 import { useUIStore } from '../stores/uiStore';
+import { addCurrentGeometryToDeck, switchWorkspace } from '../stores/workspaceManager';
 import { APP_VERSION } from '../version';
 
 interface HeaderProps {
@@ -77,6 +78,8 @@ export function Header({ onResetViewport }: HeaderProps) {
   const setHelpOpen = useUIStore((s) => s.setHelpOpen);
   const presentationMode = useUIStore((s) => s.presentationMode);
   const setPresentationMode = useUIStore((s) => s.setPresentationMode);
+  const activeWorkspace = useUIStore((s) => s.activeWorkspace);
+  const setUnifiedSaveOpen = useUIStore((s) => s.setUnifiedSaveOpen);
   const saveCurrentProject = useProjectStore((s) => s.saveCurrentProject);
   const saveAsNewProject = useProjectStore((s) => s.saveAsNewProject);
   const downloadCurrentProject = useProjectStore((s) => s.downloadCurrentProject);
@@ -181,6 +184,49 @@ export function Header({ onResetViewport }: HeaderProps) {
         </div>
 
         <div className="hidden sm:block w-px h-5 bg-slate-200 dark:bg-slate-700 mx-1" />
+
+        {/* Phase A3: Separate Workspaces Switcher */}
+        <div
+          data-testid="workspace-switcher"
+          role="tablist"
+          aria-label={isTh ? 'เลือกพื้นที่ทำงาน' : 'Workspace Switcher'}
+          className="inline-flex items-center p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-medium shrink-0"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeWorkspace === 'geometry'}
+            data-testid="workspace-tab-geometry"
+            onClick={() => switchWorkspace('geometry')}
+            className={`px-2 py-1 rounded-md transition cursor-pointer ${
+              activeWorkspace === 'geometry'
+                ? 'bg-white dark:bg-slate-900 text-indigo-700 dark:text-indigo-300 shadow-xs font-semibold'
+                : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+            }`}
+          >
+            {isTh ? 'Geometry Studio' : 'Geometry Studio'}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeWorkspace === 'deck'}
+            data-testid="workspace-tab-deck"
+            onClick={() => switchWorkspace('deck')}
+            className={`px-2 py-1 rounded-md transition cursor-pointer inline-flex items-center gap-1 ${
+              activeWorkspace === 'deck'
+                ? 'bg-white dark:bg-slate-900 text-indigo-700 dark:text-indigo-300 shadow-xs font-semibold'
+                : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+            }`}
+          >
+            <Layers className="w-3 h-3" />
+            <span>{isTh ? 'Lesson Deck Studio' : 'Lesson Deck Studio'}</span>
+            {activeDeck && (
+              <span className="px-1 rounded-full bg-indigo-100 dark:bg-indigo-900/60 text-indigo-700 dark:text-indigo-200 text-[10px]">
+                {activeDeck.slides.length}
+              </span>
+            )}
+          </button>
+        </div>
 
         <div className="flex items-center gap-0.5">
           {/* File Menu */}
@@ -301,16 +347,30 @@ export function Header({ onResetViewport }: HeaderProps) {
                 >
                   {isTh ? 'เปิดไฟล์ (.thaigeo / .ggb)' : 'Open Project File (.thaigeo / .ggb)'}
                 </button>
+                {activeWorkspace === 'geometry' && (
+                  <button
+                    type="button"
+                    data-testid="menu-add-to-deck"
+                    onClick={() => {
+                      setFileMenuOpen(false);
+                      void addCurrentGeometryToDeck();
+                    }}
+                    className="w-full text-left px-3 py-1.5 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 flex items-center gap-1.5 cursor-pointer text-indigo-700 dark:text-indigo-300"
+                  >
+                    <Layers className="w-3.5 h-3.5 shrink-0" />
+                    <span>{isTh ? 'เพิ่มรูปนี้เข้า Lesson Deck' : 'Add Current Figure to Lesson Deck'}</span>
+                  </button>
+                )}
               </div>
             )}
           </div>
 
           <button
             type="button"
-            onClick={() => void saveCurrentProject(currentDoc)}
+            onClick={() => setUnifiedSaveOpen(true)}
             className={iconBtnClass()}
-            title={isTh ? 'บันทึกโครงงาน (Ctrl+S)' : 'Save Project (Ctrl+S)'}
-            aria-label={isTh ? 'บันทึกโครงงาน' : 'Save Project'}
+            title={isTh ? 'บันทึกงาน (Ctrl+S)' : 'Save (Ctrl+S)'}
+            aria-label={isTh ? 'บันทึกงาน' : 'Save'}
             data-testid="btn-quick-save"
           >
             <Save className="w-4 h-4" />

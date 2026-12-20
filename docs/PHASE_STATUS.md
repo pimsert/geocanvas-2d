@@ -14,4 +14,4 @@
 | **Phase 8 (Stage B1)** | `phase-8-production-release` | **Final `1.0.0` Prepared (PR #9 Draft → `main`)** | Version `1.0.0`, no OSS license added per owner, awaiting final SHA approval |
 | **Phase 8 (Stage B2)** | *(Pending Final SHA Approval)* | Not Executed | Merge to `main`, Production deploy, `v1.0.0` release tag |
 
-| **v1.3 Import Preview** | `feat/v1.3-ggb-import` | Alpha — Phase A2.1 complete | 338/338 core corpus (6 files) + 23/27 extended fixtures (774/934); fixed angleStyle 0/1/2, right-angle squares, dynamic `circular_sector`, label color/font/subscript; Phase A3/A4 next |
+| **v1.3 Import Preview** | `feat/v1.3-ggb-import` | Alpha — Phase A2.1 & A3 complete | A2.1: 338/338 core + 23/27 extended fixtures, angleStyle 0/1/2, right-angle squares, dynamic `circular_sector`, label fidelity; A3: Geometry Studio & Lesson Deck Studio workspaces, Unified Save Dialog, contextual import; Phase A4 next |
