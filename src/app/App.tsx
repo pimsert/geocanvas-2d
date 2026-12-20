@@ -4,7 +4,7 @@ import { DeckPresentationBar } from '../components/DeckPresentationBar';
 import { DeckSlideRail } from '../components/DeckSlideRail';
 import { GeometryBoard } from '../components/GeometryBoard';
 import { Header } from '../components/Header';
-import { ObjectContextMenu } from '../components/ObjectContextMenu';
+import { isUserLockedForBulkDelete, ObjectContextMenu } from '../components/ObjectContextMenu';
 import { ObjectExplorer } from '../components/ObjectExplorer';
 import { ProjectBanners } from '../components/ProjectBanners';
 import { PropertiesInspector } from '../components/PropertiesInspector';
@@ -57,6 +57,9 @@ export function App() {
   const inspectorOpen = useUIStore((s) => s.inspectorOpen);
   const pendingDeleteId = useUIStore((s) => s.pendingDeleteId);
   const setPendingDeleteId = useUIStore((s) => s.setPendingDeleteId);
+  const pendingDeleteIds = useUIStore((s) => s.pendingDeleteIds);
+  const setPendingDeleteIds = useUIStore((s) => s.setPendingDeleteIds);
+  const clearSelection = useUIStore((s) => s.clearSelection);
   const setSelectedId = useUIStore((s) => s.setSelectedId);
   const setActiveTool = useUIStore((s) => s.setActiveTool);
   const presentationMode = useUIStore((s) => s.presentationMode);
@@ -74,7 +77,9 @@ export function App() {
   const setPendingGuardAction = useUIStore((s) => s.setPendingGuardAction);
 
   const getCascadeDeleteIds = useDocumentStore((s) => s.getCascadeDeleteIds);
+  const getMultiCascadeDeleteIds = useDocumentStore((s) => s.getMultiCascadeDeleteIds);
   const deleteObject = useDocumentStore((s) => s.deleteObject);
+  const deleteMultipleObjects = useDocumentStore((s) => s.deleteMultipleObjects);
   const currentRevision = useProjectStore((s) => s.currentRevision);
   const lastSavedRevision = useProjectStore((s) => s.lastSavedRevision);
   const dbRevision = useProjectStore((s) => s.dbRevision);
@@ -192,23 +197,46 @@ export function App() {
       }
 
       if (e.key === 'Escape') {
-        if (useUIStore.getState().pendingDeleteId) {
-          useUIStore.getState().setPendingDeleteId(null);
+        const ui = useUIStore.getState();
+        if (ui.pendingDeleteId || ui.pendingDeleteIds) {
+          ui.setPendingDeleteId(null);
+          ui.setPendingDeleteIds(null);
           return;
         }
         if (toolControllerRef.current.hasInProgressStep()) {
           toolControllerRef.current.cancel();
           useRuntimeStore.getState().setPreview(null);
-          useUIStore.getState().setToolStepState({
+          ui.setToolStepState({
             hint: null,
             canFinishPolygon: false,
             hasInProgressStep: false,
           });
-          useUIStore.getState().setInvalidFeedback(null);
+          ui.setInvalidFeedback(null);
+        } else if (ui.selectedIds.length > 0) {
+          ui.clearSelection();
         } else {
           setActiveTool('select');
         }
         return;
+      }
+
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'a') {
+        const ui = useUIStore.getState();
+        if (
+          !ui.presentationMode &&
+          !ui.unifiedSaveOpen &&
+          !ui.batchImportOpen &&
+          !ui.exportDialogOpen &&
+          !ui.helpOpen &&
+          !useProjectStore.getState().libraryOpen &&
+          !useDeckStore.getState().deckModalOpen
+        ) {
+          e.preventDefault();
+          const doc = useDocumentStore.getState().document;
+          const visibleIds = doc.constructionOrder.filter((id) => doc.objects[id]?.visible);
+          ui.setSelectedIds(visibleIds);
+          return;
+        }
       }
 
       if (e.key === 'Enter' && toolControllerRef.current.getActiveTool() === 'polygon') {
@@ -257,8 +285,21 @@ export function App() {
         const ui = useUIStore.getState();
         if (ui.selectedIds.length > 1) {
           e.preventDefault();
-          useDocumentStore.getState().deleteMultipleObjects(ui.selectedIds);
-          ui.clearSelection();
+          const doc = useDocumentStore.getState().document;
+          const deletable = ui.selectedIds.filter((id) => {
+            const obj = doc.objects[id];
+            return Boolean(obj) && !isUserLockedForBulkDelete(obj!);
+          });
+          if (deletable.length === 0) return;
+          const cascadeIds = useDocumentStore.getState().getMultiCascadeDeleteIds(deletable);
+          const delSet = new Set(deletable);
+          const hasExtraDependents = cascadeIds.some((cid) => !delSet.has(cid));
+          if (hasExtraDependents) {
+            ui.setPendingDeleteIds(deletable);
+          } else {
+            useDocumentStore.getState().deleteMultipleObjects(deletable);
+            ui.clearSelection();
+          }
         } else if (ui.selectedId) {
           e.preventDefault();
           const affected = useDocumentStore.getState().getCascadeDeleteIds(ui.selectedId);
@@ -281,7 +322,12 @@ export function App() {
     engineRef.current?.resetViewport();
   };
 
-  const pendingAffectedCount = pendingDeleteId ? getCascadeDeleteIds(pendingDeleteId).length : 0;
+  const pendingAffectedCount = pendingDeleteId
+    ? getCascadeDeleteIds(pendingDeleteId).length
+    : pendingDeleteIds && pendingDeleteIds.length > 0
+      ? getMultiCascadeDeleteIds(pendingDeleteIds).length
+      : 0;
+  const hasPendingDelete = Boolean(pendingDeleteId || (pendingDeleteIds && pendingDeleteIds.length > 0));
   const isDeckEmptyState = !presentationMode && activeWorkspace === 'deck' && !activeDeck;
 
   return (
@@ -531,7 +577,7 @@ export function App() {
       <ObjectContextMenu />
 
       {/* Dependency-Aware Cascade Deletion Confirmation Dialog */}
-      {pendingDeleteId && (
+      {hasPendingDelete && (
         <div
           role="dialog"
           aria-modal="true"
@@ -552,7 +598,10 @@ export function App() {
               <button
                 type="button"
                 data-testid="cascade-delete-cancel"
-                onClick={() => setPendingDeleteId(null)}
+                onClick={() => {
+                  setPendingDeleteId(null);
+                  setPendingDeleteIds(null);
+                }}
                 className="px-3 py-1.5 rounded-lg text-xs font-medium border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
               >
                 {t.explorer.cancelBtn}
@@ -561,11 +610,17 @@ export function App() {
                 type="button"
                 data-testid="cascade-delete-confirm"
                 onClick={() => {
-                  const deleted = deleteObject(pendingDeleteId);
-                  if (deleted.includes(useUIStore.getState().selectedId ?? '')) {
-                    setSelectedId(null);
+                  if (pendingDeleteIds && pendingDeleteIds.length > 0) {
+                    deleteMultipleObjects(pendingDeleteIds);
+                    clearSelection();
+                    setPendingDeleteIds(null);
+                  } else if (pendingDeleteId) {
+                    const deleted = deleteObject(pendingDeleteId);
+                    if (deleted.includes(useUIStore.getState().selectedId ?? '')) {
+                      setSelectedId(null);
+                    }
+                    setPendingDeleteId(null);
                   }
-                  setPendingDeleteId(null);
                 }}
                 className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-rose-600 hover:bg-rose-500 text-white cursor-pointer"
               >

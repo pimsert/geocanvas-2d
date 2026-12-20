@@ -578,10 +578,14 @@ export function ObjectExplorer() {
                   }
                 }}
                 onContextMenu={(e) => {
-                  if (useUIStore.getState().presentationMode) return;
+                  const ui = useUIStore.getState();
+                  if (ui.presentationMode) return;
                   e.preventDefault();
                   e.stopPropagation();
-                  setSelectedId(id);
+                  const preserveMulti = ui.selectedIds.length > 1 && ui.selectedIds.includes(id);
+                  if (!preserveMulti) {
+                    setSelectedId(id);
+                  }
                   openContextMenu({
                     objectId: id,
                     x: e.clientX,
@@ -735,7 +739,11 @@ export function ObjectExplorer() {
                     onClick={(e) => {
                       e.stopPropagation();
                       const rect = e.currentTarget.getBoundingClientRect();
-                      setSelectedId(id);
+                      const ui = useUIStore.getState();
+                      const preserveMulti = ui.selectedIds.length > 1 && ui.selectedIds.includes(id);
+                      if (!preserveMulti) {
+                        setSelectedId(id);
+                      }
                       openContextMenu({
                         objectId: id,
                         x: rect.right,

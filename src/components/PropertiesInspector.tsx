@@ -18,6 +18,7 @@ import { ImplicitCurveSection } from './ImplicitCurveSection';
 import { InequalityRegionSection } from './InequalityRegionSection';
 import { MathematicalLabelEditor } from './MathematicalLabelEditor';
 import { NumericalMethodInspector } from './NumericalMethodInspector';
+import { isUserLockedForBulkDelete, supportsObjectLabel } from './ObjectContextMenu';
 import { formatEvaluatedSummary } from './ObjectExplorer';
 import { PolarCurveSection } from './PolarCurveSection';
 
@@ -29,6 +30,7 @@ export function PropertiesInspector() {
   const setSelectedId = useUIStore((s) => s.setSelectedId);
   const clearSelection = useUIStore((s) => s.clearSelection);
   const setPendingDeleteId = useUIStore((s) => s.setPendingDeleteId);
+  const setPendingDeleteIds = useUIStore((s) => s.setPendingDeleteIds);
 
   const allObjects = useDocumentStore((s) => s.document.objects);
   const selectedObj = selectedId ? allObjects[selectedId] ?? null : null;
@@ -37,11 +39,13 @@ export function PropertiesInspector() {
   const setObjectLocked = useDocumentStore((s) => s.setObjectLocked);
   const updatePointStyle = useDocumentStore((s) => s.updatePointStyle);
   const batchUpdateStyle = useDocumentStore((s) => s.batchUpdateStyle);
+  const batchUpdateColor = useDocumentStore((s) => s.batchUpdateColor);
   const batchSetVisibility = useDocumentStore((s) => s.batchSetVisibility);
   const cloneSubgraph = useDocumentStore((s) => s.cloneSubgraph);
   const deleteMultipleObjects = useDocumentStore((s) => s.deleteMultipleObjects);
   const updateObject = useDocumentStore((s) => s.updateObject);
   const getCascadeDeleteIds = useDocumentStore((s) => s.getCascadeDeleteIds);
+  const getMultiCascadeDeleteIds = useDocumentStore((s) => s.getMultiCascadeDeleteIds);
   const deleteObject = useDocumentStore((s) => s.deleteObject);
 
   const liveCoords = useRuntimeStore((s) =>
@@ -110,72 +114,176 @@ export function PropertiesInspector() {
         </button>
       </div>
 
-      {selectedIds.length > 1 ? (
-        <div data-testid="inspector-multi-selection" className="flex-1 overflow-y-auto p-3.5 space-y-4">
-          <div className="text-xs font-bold text-indigo-600 dark:text-indigo-400">
-            {selectedIds.length} {locale === 'th' ? 'วัตถุที่เลือกพร้อมกัน' : 'objects selected'}
-          </div>
-          <div>
-            <span className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1.5">
-              {t.inspector.color}
-            </span>
-            <div className="flex items-center gap-2 flex-wrap">
-              {COLOR_PALETTE.map((hex) => (
+      {selectedIds.length > 1 ? (() => {
+        const multiObjs = selectedIds
+          .map((id) => allObjects[id])
+          .filter((o): o is NonNullable<typeof o> => Boolean(o));
+        const visSet = new Set(multiObjs.map((o) => o.visible));
+        const visMixed = visSet.size > 1;
+        const labelObjs = multiObjs.filter((o) => supportsObjectLabel(o.kind));
+        const labelIds = labelObjs.map((o) => o.id);
+        const labelVisSet = new Set(labelObjs.map((o) => o.style.labelVisible));
+        const labelVisMixed = labelVisSet.size > 1;
+        const colorSet = new Set(
+          multiObjs.map((o) => (isPointKind(o.kind) ? o.style.fillColor : o.style.strokeColor))
+        );
+        const colorMixed = colorSet.size > 1;
+        const lockedCount = multiObjs.filter((o) => isUserLockedForBulkDelete(o)).length;
+        const deletableIds = multiObjs
+          .filter((o) => !isUserLockedForBulkDelete(o))
+          .map((o) => o.id);
+
+        return (
+          <div data-testid="inspector-multi-selection" className="flex-1 overflow-y-auto p-3.5 space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-xs font-bold text-indigo-600 dark:text-indigo-400">
+                {multiObjs.length} {locale === 'th' ? 'วัตถุที่เลือกพร้อมกัน' : 'objects selected'}
+              </div>
+              <button
+                type="button"
+                onClick={clearSelection}
+                className="text-[11px] text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+              >
+                {locale === 'th' ? 'ล้าง' : 'Clear'}
+              </button>
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between mb-1.5">
+                <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                  {t.inspector.color}
+                </span>
+                {colorMixed && (
+                  <span
+                    data-testid="multi-color-mixed"
+                    className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400"
+                  >
+                    {locale === 'th' ? 'หลายสี' : 'Mixed'}
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-2 flex-wrap">
+                {COLOR_PALETTE.map((hex) => (
+                  <button
+                    key={hex}
+                    type="button"
+                    data-testid={`multi-color-${hex}`}
+                    onClick={() => batchUpdateColor(selectedIds, hex)}
+                    className="w-6 h-6 rounded-full border-2 border-white dark:border-slate-800 hover:scale-110 transition cursor-pointer"
+                    style={{ backgroundColor: hex }}
+                  />
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                  {locale === 'th' ? 'การแสดงวัตถุ' : 'Object Visibility'}
+                </span>
+                {visMixed && (
+                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400">
+                    {locale === 'th' ? 'ผสม' : 'Mixed'}
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-2">
                 <button
-                  key={hex}
                   type="button"
-                  data-testid={`multi-color-${hex}`}
-                  onClick={() => batchUpdateStyle(selectedIds, { strokeColor: hex, fillColor: hex })}
-                  className="w-6 h-6 rounded-full border-2 border-white dark:border-slate-800 hover:scale-110 transition cursor-pointer"
-                  style={{ backgroundColor: hex }}
-                />
-              ))}
+                  data-testid="multi-show-all"
+                  onClick={() => batchSetVisibility(selectedIds, true)}
+                  className="flex-1 py-1.5 rounded-lg text-xs font-medium border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer"
+                >
+                  {t.inspector.visible}
+                </button>
+                <button
+                  type="button"
+                  data-testid="multi-hide-all"
+                  onClick={() => batchSetVisibility(selectedIds, false)}
+                  className="flex-1 py-1.5 rounded-lg text-xs font-medium border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer"
+                >
+                  {t.inspector.hidden}
+                </button>
+              </div>
+            </div>
+
+            {labelIds.length > 0 && (
+              <div className="space-y-1.5 pt-2 border-t border-slate-200 dark:border-slate-800">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                    {locale === 'th' ? 'ป้ายชื่อ (Labels)' : 'Labels'}
+                  </span>
+                  {labelVisMixed && (
+                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400">
+                      {locale === 'th' ? 'ผสม' : 'Mixed'}
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    data-testid="multi-show-labels"
+                    onClick={() => batchUpdateStyle(labelIds, { labelVisible: true })}
+                    className="flex-1 py-1.5 rounded-lg text-[11px] font-medium border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer"
+                  >
+                    {locale === 'th' ? 'แสดงป้ายชื่อ' : 'Show Labels'}
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="multi-hide-labels"
+                    onClick={() => batchUpdateStyle(labelIds, { labelVisible: false })}
+                    className="flex-1 py-1.5 rounded-lg text-[11px] font-medium border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer"
+                  >
+                    {locale === 'th' ? 'ซ่อนป้ายชื่อ' : 'Hide Labels'}
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  data-testid="multi-label-match-color"
+                  onClick={() => batchUpdateStyle(labelIds, { labelColorMode: 'inherit_object' })}
+                  className="w-full py-1.5 rounded-lg text-[11px] font-medium border border-indigo-200 dark:border-indigo-800 bg-indigo-50/70 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-950/70 cursor-pointer"
+                >
+                  {locale === 'th' ? 'ใช้สีป้ายชื่อตามสีวัตถุ' : 'Match Label Color to Object'}
+                </button>
+              </div>
+            )}
+
+            <div className="flex items-center gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
+              <button
+                type="button"
+                data-testid="multi-clone-btn"
+                onClick={() => {
+                  const cloned = cloneSubgraph(selectedIds);
+                  if (cloned.length > 0) useUIStore.getState().setSelectedIds(cloned);
+                }}
+                className="flex-1 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white cursor-pointer"
+              >
+                {locale === 'th' ? 'โคลนทั้งหมด' : 'Clone All'}
+              </button>
+              <button
+                type="button"
+                data-testid="multi-delete-btn"
+                disabled={deletableIds.length === 0}
+                onClick={() => {
+                  const cascadeIds = getMultiCascadeDeleteIds(deletableIds);
+                  const delSet = new Set(deletableIds);
+                  const hasExtraDependents = cascadeIds.some((cid) => !delSet.has(cid));
+                  if (hasExtraDependents) {
+                    setPendingDeleteIds(deletableIds);
+                  } else {
+                    deleteMultipleObjects(deletableIds);
+                    clearSelection();
+                  }
+                }}
+                className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-rose-600 hover:bg-rose-500 text-white disabled:opacity-40 cursor-pointer"
+              >
+                {t.inspector.delete}
+                {lockedCount > 0 ? ` (${deletableIds.length})` : ''}
+              </button>
             </div>
           </div>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              data-testid="multi-show-all"
-              onClick={() => batchSetVisibility(selectedIds, true)}
-              className="flex-1 py-1.5 rounded-lg text-xs font-medium border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 cursor-pointer"
-            >
-              {t.inspector.visible}
-            </button>
-            <button
-              type="button"
-              data-testid="multi-hide-all"
-              onClick={() => batchSetVisibility(selectedIds, false)}
-              className="flex-1 py-1.5 rounded-lg text-xs font-medium border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 cursor-pointer"
-            >
-              {t.inspector.hidden}
-            </button>
-          </div>
-          <div className="flex items-center gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
-            <button
-              type="button"
-              data-testid="multi-clone-btn"
-              onClick={() => {
-                const cloned = cloneSubgraph(selectedIds);
-                if (cloned.length > 0) useUIStore.getState().setSelectedIds(cloned);
-              }}
-              className="flex-1 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 text-white cursor-pointer"
-            >
-              {locale === 'th' ? 'โคลนทั้งหมด' : 'Clone All'}
-            </button>
-            <button
-              type="button"
-              data-testid="multi-delete-btn"
-              onClick={() => {
-                deleteMultipleObjects(selectedIds);
-                clearSelection();
-              }}
-              className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-rose-600 text-white cursor-pointer"
-            >
-              {t.inspector.delete}
-            </button>
-          </div>
-        </div>
-      ) : !selectedObj ? (
+        );
+      })() : !selectedObj ? (
         <div className="flex-1 flex items-center justify-center p-5 text-center text-xs text-slate-400 dark:text-slate-500 leading-relaxed">
           {t.inspector.empty}
         </div>

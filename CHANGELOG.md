@@ -2,6 +2,18 @@
 
 All notable changes to **ThaiGeo Studio** are documented in this file.
 
+## [1.3.0-alpha.7] — Mathematical Label Editing & Bulk Object Selection Refinement (unreleased)
+
+- **Phase A4.5 — Task 1 (Context Menu: Edit Mathematical Label)**:
+  - Replaced `Rename` in `ObjectContextMenu.tsx` with **Edit Label / LaTeX** (`แก้ไขป้ายชื่อ / LaTeX`), opening a compact popover with Live KaTeX Preview, quick math symbol buttons (`A₁`, `A'`, `α`, `θ`, `a/b`, `AB̄`, `√x`, `π`), Enter/Escape handling, and **Reset to Reference Name** — without opening Properties Inspector.
+  - Strictly edits Display Label (`labelMode`/`labelCaption`) while preserving Reference Name, Object ID, and DAG dependencies (e.g. `Midpoint(A, B)`), keeping Reference Rename safely inside Properties Inspector → Advanced Properties.
+- **Phase A4.5 — Task 2 (Default Label Color: Match Object Color)**:
+  - Updated default geometric styles (`DEFAULT_POINT_STYLE`, `DEFAULT_LINE_STYLE`, `DEFAULT_CIRCLE_STYLE`, `DEFAULT_POLYGON_STYLE`) to `labelColorMode: 'inherit_object'` so new objects automatically match their label color to the object's stroke/point color (without fill-opacity fading) and dynamically follow color changes across Light/Dark mode and SVG/PNG/PDF/TikZ exports.
+  - Preserved legacy saved projects' explicit/contrast label colors and GeoGebra import color fidelity.
+- **Phase A4.5 — Task 3 (Extend Existing Multi-Selection & Bulk Context Menu)**:
+  - Added Canvas `Ctrl/Cmd + Click` toggle selection, `Shift + Drag` Marquee Selection (`hitTestBoxWorld`), `Ctrl/Cmd + A` select-all (only when Canvas/app has focus, never in inputs/textareas), `Escape` to clear selection, multi-object Canvas/Label highlight, and minimal Status Bar selection count badge.
+  - Preserved multi-selection when right-clicking an already-selected object (opening **Bulk Context Menu**: Hide/Show All, Hide/Show All Labels, Change Color, Match Label Color to Object, Selected Properties, Duplicate Selection, Delete Selection with locked-object protection & Cascade Delete Warning, Clear Selection), and enhanced Multi-Selection Inspector with Mixed Value indicators and single-transaction Undo/Redo.
+
 ## [1.3.0-alpha.6] — Object Context Menu & On-Demand Properties Inspector (unreleased)
 
 - **Phase A4.4 — Task 1 (Object Context Menu)**:

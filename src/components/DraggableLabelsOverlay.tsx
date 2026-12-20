@@ -49,6 +49,7 @@ export function DraggableLabelsOverlay({
   const evaluations = useRuntimeStore((s) => s.evaluations);
   const transientCoords = useRuntimeStore((s) => s.transientCoords);
   const selectedId = useUIStore((s) => s.selectedId);
+  const selectedIds = useUIStore((s) => s.selectedIds);
   const setSelectedId = useUIStore((s) => s.setSelectedId);
   const theme = useUIStore((s) => s.theme);
   const playbackVisibleIds = useUIStore((s) => s.playbackVisibleIds);
@@ -166,9 +167,9 @@ export function DraggableLabelsOverlay({
         estW,
         estH,
         fontSize: def.style.fontSize,
-        color: resolveObjectLabelColor(def, { theme }),
+        color: resolveObjectLabelColor(def, { theme, evaluation: ev }),
         locked: Boolean(def.style.labelLocked),
-        isSelected: id === selectedId,
+        isSelected: selectedIds.includes(id) || id === selectedId,
       });
     }
     return list;
@@ -186,6 +187,7 @@ export function DraggableLabelsOverlay({
     boardHeight,
     theme,
     selectedId,
+    selectedIds,
     playbackVisibleIds,
     presentationMode,
     hideAuxiliaryInPresentation,

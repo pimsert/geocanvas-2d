@@ -1034,6 +1034,7 @@ export const DEFAULT_POINT_STYLE: GeoStyle = {
   labelOffsetX: 8,
   labelOffsetY: 10,
   fontSize: 13,
+  labelColorMode: 'inherit_object',
 };
 
 export const DEFAULT_CONSTRAINED_POINT_STYLE: GeoStyle = {
@@ -1064,6 +1065,7 @@ export const DEFAULT_LINE_STYLE: GeoStyle = {
   labelOffsetX: 8,
   labelOffsetY: 10,
   fontSize: 12,
+  labelColorMode: 'inherit_object',
 };
 
 export const DEFAULT_CONSTRUCTED_LINE_STYLE: GeoStyle = {
@@ -1101,6 +1103,7 @@ export const DEFAULT_CIRCLE_STYLE: GeoStyle = {
   labelOffsetX: 8,
   labelOffsetY: 10,
   fontSize: 12,
+  labelColorMode: 'inherit_object',
 };
 
 export const DEFAULT_POLYGON_STYLE: GeoStyle = {
@@ -1114,6 +1117,7 @@ export const DEFAULT_POLYGON_STYLE: GeoStyle = {
   labelOffsetX: 8,
   labelOffsetY: 10,
   fontSize: 12,
+  labelColorMode: 'inherit_object',
 };
 
 export const DEFAULT_FUNCTION_STYLE: GeoStyle = {

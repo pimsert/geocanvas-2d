@@ -18,12 +18,24 @@ export function GeometryBoard({ engineRef, toolControllerRef }: GeometryBoardPro
   const containerRef = useRef<HTMLDivElement | null>(null);
   const longPressTimerRef = useRef<number | null>(null);
   const longPressStartRef = useRef<{ x: number; y: number } | null>(null);
+  const marqueeRef = useRef<{
+    startClientX: number;
+    startClientY: number;
+    additive: boolean;
+  } | null>(null);
+  const [marqueeRect, setMarqueeRect] = useState<{
+    left: number;
+    top: number;
+    width: number;
+    height: number;
+  } | null>(null);
 
   const document = useDocumentStore((s) => s.document);
   const setAxesVisible = useDocumentStore((s) => s.setAxesVisible);
   const setGridVisible = useDocumentStore((s) => s.setGridVisible);
   const setSnapToGrid = useDocumentStore((s) => s.setSnapToGrid);
   const selectedId = useUIStore((s) => s.selectedId);
+  const selectedIds = useUIStore((s) => s.selectedIds);
   const activeTool = useUIStore((s) => s.activeTool);
   const theme = useUIStore((s) => s.theme);
   const locale = useUIStore((s) => s.locale);
@@ -69,8 +81,14 @@ export function GeometryBoard({ engineRef, toolControllerRef }: GeometryBoardPro
     if (!el) return;
 
     const adapter = new JSXGraphAdapter({
-      onBoardClick: (world, hitObjectId) => {
+      onBoardClick: (world, hitObjectId, modifiers) => {
         const ui = useUIStore.getState();
+        if (ui.activeTool === 'select' && modifiers?.ctrlOrMeta) {
+          if (hitObjectId) {
+            ui.toggleSelectedId(hitObjectId);
+          }
+          return;
+        }
         const docState = useDocumentStore.getState();
         const result = toolControllerRef.current.handleClick({
           world,
@@ -164,8 +182,8 @@ export function GeometryBoard({ engineRef, toolControllerRef }: GeometryBoardPro
 
   // Synchronize document & selection without recreating the board
   useEffect(() => {
-    engineRef.current?.syncDocument(document, selectedId);
-  }, [document, selectedId, engineRef]);
+    engineRef.current?.syncDocument(document, selectedId, selectedIds);
+  }, [document, selectedId, selectedIds, engineRef]);
 
   // Synchronize transient slider overrides without recreating the board or flooding history
   useEffect(() => {
@@ -254,7 +272,10 @@ export function GeometryBoard({ engineRef, toolControllerRef }: GeometryBoardPro
     if (hitId) {
       e.preventDefault();
       e.stopPropagation();
-      ui.setSelectedId(hitId);
+      const preserveMulti = ui.selectedIds.length > 1 && ui.selectedIds.includes(hitId);
+      if (!preserveMulti) {
+        ui.setSelectedId(hitId);
+      }
       ui.openContextMenu({
         objectId: hitId,
         x: e.clientX,
@@ -267,23 +288,58 @@ export function GeometryBoard({ engineRef, toolControllerRef }: GeometryBoardPro
   };
 
   const handleBoardPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    const ui = useUIStore.getState();
+    if (ui.presentationMode) return;
+
+    // Shift + Drag on empty canvas in Select mode -> Marquee Selection (without affecting Pan or Drag Point)
+    if (
+      e.pointerType !== 'touch' &&
+      e.button === 0 &&
+      e.shiftKey &&
+      ui.activeTool === 'select' &&
+      !useRuntimeStore.getState().draggingId
+    ) {
+      const engine = engineRef.current;
+      const world = engine ? engine.screenToWorld(e.clientX, e.clientY) : null;
+      const hitId = world && engine ? engine.hitTestWorld(world, false) : null;
+      if (!hitId && containerRef.current) {
+        e.preventDefault();
+        e.stopPropagation();
+        marqueeRef.current = {
+          startClientX: e.clientX,
+          startClientY: e.clientY,
+          additive: Boolean(e.ctrlKey || e.metaKey),
+        };
+        const rect = containerRef.current.getBoundingClientRect();
+        setMarqueeRect({
+          left: e.clientX - rect.left,
+          top: e.clientY - rect.top,
+          width: 0,
+          height: 0,
+        });
+        return;
+      }
+    }
+
     if (e.pointerType !== 'touch') return;
-    if (useUIStore.getState().presentationMode) return;
     clearLongPress();
     const startX = e.clientX;
     const startY = e.clientY;
     longPressStartRef.current = { x: startX, y: startY };
     longPressTimerRef.current = window.setTimeout(() => {
       longPressTimerRef.current = null;
-      const ui = useUIStore.getState();
-      if (ui.presentationMode || useRuntimeStore.getState().draggingId) return;
+      const curUi = useUIStore.getState();
+      if (curUi.presentationMode || useRuntimeStore.getState().draggingId) return;
       const engine = engineRef.current;
       if (!engine) return;
       const world = engine.screenToWorld(startX, startY);
       const hitId = world ? engine.hitTestWorld(world, true) : null;
       if (hitId) {
-        ui.setSelectedId(hitId);
-        ui.openContextMenu({
+        const preserveMulti = curUi.selectedIds.length > 1 && curUi.selectedIds.includes(hitId);
+        if (!preserveMulti) {
+          curUi.setSelectedId(hitId);
+        }
+        curUi.openContextMenu({
           objectId: hitId,
           x: startX,
           y: startY,
@@ -294,12 +350,58 @@ export function GeometryBoard({ engineRef, toolControllerRef }: GeometryBoardPro
   };
 
   const handleBoardPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (marqueeRef.current && containerRef.current) {
+      e.preventDefault();
+      const rect = containerRef.current.getBoundingClientRect();
+      const x1 = marqueeRef.current.startClientX - rect.left;
+      const y1 = marqueeRef.current.startClientY - rect.top;
+      const x2 = e.clientX - rect.left;
+      const y2 = e.clientY - rect.top;
+      setMarqueeRect({
+        left: Math.min(x1, x2),
+        top: Math.min(y1, y2),
+        width: Math.abs(x2 - x1),
+        height: Math.abs(y2 - y1),
+      });
+      return;
+    }
+
     if (!longPressStartRef.current || longPressTimerRef.current === null) return;
     const dx = e.clientX - longPressStartRef.current.x;
     const dy = e.clientY - longPressStartRef.current.y;
     if (dx * dx + dy * dy > 100) {
       clearLongPress();
     }
+  };
+
+  const handleBoardPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (marqueeRef.current) {
+      const m = marqueeRef.current;
+      marqueeRef.current = null;
+      setMarqueeRect(null);
+      const dist = Math.hypot(e.clientX - m.startClientX, e.clientY - m.startClientY);
+      if (dist >= 4 && engineRef.current) {
+        const w1 = engineRef.current.screenToWorld(m.startClientX, m.startClientY);
+        const w2 = engineRef.current.screenToWorld(e.clientX, e.clientY);
+        if (w1 && w2) {
+          const hits = engineRef.current.hitTestBoxWorld(w1[0], w1[1], w2[0], w2[1]);
+          const ui = useUIStore.getState();
+          if (m.additive) {
+            ui.setSelectedIds([...ui.selectedIds, ...hits]);
+          } else {
+            ui.setSelectedIds(hits);
+          }
+        }
+      }
+      return;
+    }
+    clearLongPress();
+  };
+
+  const handleBoardPointerCancel = () => {
+    marqueeRef.current = null;
+    setMarqueeRect(null);
+    clearLongPress();
   };
 
   const hintText = draggingId
@@ -313,14 +415,28 @@ export function GeometryBoard({ engineRef, toolControllerRef }: GeometryBoardPro
         id="thaigeo-board-canvas"
         data-testid="geometry-board"
         onContextMenu={handleBoardContextMenu}
-        onPointerDown={handleBoardPointerDown}
+        onPointerDownCapture={handleBoardPointerDown}
         onPointerMove={handleBoardPointerMove}
-        onPointerUp={clearLongPress}
-        onPointerCancel={clearLongPress}
+        onPointerUp={handleBoardPointerUp}
+        onPointerCancel={handleBoardPointerCancel}
         className={`thaigeo-board w-full h-full ${
           activeTool === 'select' ? 'cursor-grab active:cursor-grabbing' : 'cursor-crosshair'
         }`}
       />
+
+      {/* Phase A4.5: Shift+Drag Marquee Selection Box */}
+      {marqueeRect && marqueeRect.width > 2 && marqueeRect.height > 2 && (
+        <div
+          data-testid="marquee-selection-box"
+          style={{
+            left: marqueeRect.left,
+            top: marqueeRect.top,
+            width: marqueeRect.width,
+            height: marqueeRect.height,
+          }}
+          className="pointer-events-none absolute z-20 rounded border border-indigo-500 bg-indigo-500/12 border-dashed"
+        />
+      )}
 
       {/* GeoGebra-style Draggable & LaTeX Mathematical Labels Overlay (Phase A4) */}
       <DraggableLabelsOverlay

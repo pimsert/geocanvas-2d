@@ -72,6 +72,7 @@ export interface DocumentStoreState {
   deleteObject: (id: ObjectId) => ObjectId[];
   deleteMultipleObjects: (ids: readonly ObjectId[]) => ObjectId[];
   batchUpdateStyle: (ids: readonly ObjectId[], patch: PointStylePatch) => boolean;
+  batchUpdateColor: (ids: readonly ObjectId[], hex: string) => boolean;
   batchSetVisibility: (ids: readonly ObjectId[], visible: boolean) => boolean;
   cloneSubgraph: (ids: readonly ObjectId[], offset?: readonly [number, number]) => ObjectId[];
   createGroup: (name: string, objectIds: readonly ObjectId[]) => string | null;
@@ -528,6 +529,46 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => ({
     }
     if (entries.length === 0) return false;
     const cmd = new BatchUpdateObjectsCommand(entries, `Style ${entries.length} object(s)`);
+    set({
+      document: cmd.apply(document),
+      undoStack: pushHistory(undoStack, cmd),
+      redoStack: [],
+    });
+    useProjectStore.getState().markDirty();
+    return true;
+  },
+
+  batchUpdateColor: (ids, hex) => {
+    const { document, undoStack } = get();
+    const entries: Array<{ before: GeoObjectDefinition; after: GeoObjectDefinition }> = [];
+    for (const id of ids) {
+      const existing = document.objects[id];
+      if (!existing) continue;
+      const isPointLike =
+        existing.kind === 'free_point' ||
+        existing.kind === 'point_on_object' ||
+        existing.kind === 'intersection_point' ||
+        existing.kind === 'midpoint_two_points' ||
+        existing.kind === 'midpoint_segment' ||
+        existing.kind === 'orthogonal_projection' ||
+        existing.kind === 'tangent_point' ||
+        existing.kind === 'polygon_vertex' ||
+        existing.kind === 'triangle_center' ||
+        existing.kind === 'point_expression' ||
+        existing.kind === 'polar_point' ||
+        existing.kind === 'numerical_intersection' ||
+        existing.style.strokeColor?.toLowerCase() === '#ffffff';
+      const stylePatch: PointStylePatch = isPointLike
+        ? { fillColor: hex }
+        : { strokeColor: hex, fillColor: hex };
+      const after = { ...existing, style: { ...existing.style, ...stylePatch } };
+      const parsed = GeoObjectDefinitionSchema.safeParse(after);
+      if (parsed.success) {
+        entries.push({ before: existing, after: parsed.data });
+      }
+    }
+    if (entries.length === 0) return false;
+    const cmd = new BatchUpdateObjectsCommand(entries, `Color ${entries.length} object(s)`);
     set({
       document: cmd.apply(document),
       undoStack: pushHistory(undoStack, cmd),

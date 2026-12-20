@@ -51,20 +51,21 @@ test('Phase A4.4: Object Context Menu (Canvas & Explorer) & On-Demand Properties
   await page.keyboard.press('Escape');
   await expect(ctxMenu).toHaveCount(0);
 
-  // 3. Right-click Point A again -> Rename via inline form, then Undo/Redo
+  // 3. Right-click Point A again -> Edit Label / LaTeX via compact popover (keeps Reference Name A!), then Undo/Redo
   await page.mouse.click(centerX, centerY, { button: 'right' });
   await expect(ctxMenu).toBeVisible();
-  await page.getByTestId('ctx-rename').click();
-  await page.getByTestId('ctx-rename-input').fill('O');
-  await page.getByTestId('ctx-rename-confirm').click();
+  await page.getByTestId('ctx-edit-label').click();
+  await page.getByTestId('ctx-label-input').fill('$O_1$');
+  await page.getByTestId('ctx-label-confirm').click();
   await expect(ctxMenu).toHaveCount(0);
-  await expect(items.nth(0)).toContainText('O');
-
-  // Undo restores name A, Redo restores O
-  await page.getByTestId('btn-undo').click();
   await expect(items.nth(0)).toContainText('A');
+  await expect(page.getByTestId('draggable-labels-overlay').locator('.katex').first()).toBeVisible();
+
+  // Undo restores original label, Redo restores KaTeX label
+  await page.getByTestId('btn-undo').click();
+  await expect(page.getByTestId('draggable-labels-overlay').locator('.katex')).toHaveCount(0);
   await page.getByTestId('btn-redo').click();
-  await expect(items.nth(0)).toContainText('O');
+  await expect(page.getByTestId('draggable-labels-overlay').locator('.katex').first()).toBeVisible();
 
   // 4. Right-click Circle row in Explorer -> Hide Object -> then re-open Context Menu on hidden row -> Show Object
   const circleRow = items.nth(3);

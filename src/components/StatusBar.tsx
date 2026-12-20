@@ -5,6 +5,7 @@ import { useUIStore } from '../stores/uiStore';
 
 export function StatusBar() {
   const locale = useUIStore((s) => s.locale);
+  const selectedCount = useUIStore((s) => s.selectedIds.length);
   const objectCount = useDocumentStore((s) => s.document.constructionOrder.length);
   const historyCount = useDocumentStore((s) => s.undoStack.length);
   const pointerCoords = useRuntimeStore((s) => s.pointerCoords);
@@ -22,6 +23,14 @@ export function StatusBar() {
         <span data-testid="status-objects">
           {t.statusBar.objects}: <strong className="font-mono-math">{objectCount}</strong>
         </span>
+        {selectedCount > 0 && (
+          <span
+            data-testid="status-selection-count"
+            className="px-1.5 py-0.5 rounded bg-indigo-100 dark:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300 font-semibold"
+          >
+            {locale === 'th' ? `เลือก ${selectedCount}` : `${selectedCount} selected`}
+          </span>
+        )}
         <span data-testid="status-history" className="hidden sm:inline">
           {t.statusBar.history}: <strong className="font-mono-math">{historyCount}</strong>
         </span>

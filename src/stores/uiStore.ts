@@ -149,6 +149,7 @@ export interface UIStoreState {
   hasInProgressStep: boolean;
   invalidFeedback: string | null;
   pendingDeleteId: ObjectId | null;
+  pendingDeleteIds: ObjectId[] | null;
 
   setActiveTool: (tool: ActiveTool) => void;
   setSelectedId: (id: ObjectId | null) => void;
@@ -193,6 +194,7 @@ export interface UIStoreState {
   }) => void;
   setInvalidFeedback: (msg: string | null) => void;
   setPendingDeleteId: (id: ObjectId | null) => void;
+  setPendingDeleteIds: (ids: ObjectId[] | null) => void;
 }
 
 const initialLayouts = loadWorkspaceLayouts();
@@ -233,6 +235,7 @@ export const useUIStore = create<UIStoreState>((set) => ({
   hasInProgressStep: false,
   invalidFeedback: null,
   pendingDeleteId: null,
+  pendingDeleteIds: null,
 
   setActiveTool: (activeTool) =>
     set({
@@ -363,4 +366,5 @@ export const useUIStore = create<UIStoreState>((set) => ({
     set({ toolStepHintOverride: hint, canFinishPolygon, hasInProgressStep }),
   setInvalidFeedback: (invalidFeedback) => set({ invalidFeedback }),
   setPendingDeleteId: (pendingDeleteId) => set({ pendingDeleteId }),
+  setPendingDeleteIds: (pendingDeleteIds) => set({ pendingDeleteIds }),
 }));

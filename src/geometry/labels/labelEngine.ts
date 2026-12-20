@@ -85,7 +85,10 @@ const POINT_LIKE_KINDS = new Set<string>([
 export function resolveInheritedObjectColor(def: GeoObjectDefinition, ev?: EvaluatedObject): string {
   const isPoint =
     POINT_LIKE_KINDS.has(def.kind) ||
-    (ev !== undefined && 'x' in ev && ev.x !== undefined && 'y' in ev && ev.y !== undefined);
+    (ev !== undefined && 'x' in ev && ev.x !== undefined && 'y' in ev && ev.y !== undefined) ||
+    (def.style.strokeColor?.toLowerCase() === '#ffffff' &&
+      Boolean(def.style.fillColor) &&
+      def.style.fillColor.toLowerCase() !== '#ffffff');
   if (isPoint) {
     return def.style.fillColor || def.style.strokeColor || '#2563eb';
   }
@@ -112,13 +115,18 @@ function isVeryDarkHex(hex: string): boolean {
  */
 export function resolveObjectLabelColor(
   def: GeoObjectDefinition,
-  opts: { theme?: 'light' | 'dark'; fallbackColor?: string; grayscale?: boolean } = {}
+  opts: {
+    theme?: 'light' | 'dark';
+    fallbackColor?: string;
+    grayscale?: boolean;
+    evaluation?: EvaluatedObject;
+  } = {}
 ): string {
   const fallback = opts.fallbackColor ?? (opts.theme === 'dark' ? '#f8fafc' : '#0f172a');
   if (opts.grayscale) return '#0f172a';
   const mode = def.style.labelColorMode;
   if (mode === 'inherit_object') {
-    const col = resolveInheritedObjectColor(def);
+    const col = resolveInheritedObjectColor(def, opts.evaluation);
     if (opts.theme === 'dark' && isVeryDarkHex(col)) return '#e2e8f0';
     return col;
   }

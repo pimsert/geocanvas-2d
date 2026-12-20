@@ -295,6 +295,7 @@ export class JSXGraphAdapter implements GeometryEngine {
   private activeTool: ActiveTool = 'select';
   private theme: ThemeMode = 'light';
   private selectedId: ObjectId | null = null;
+  private selectedIdSet = new Set<ObjectId>();
 
   private readonly registry = new Map<ObjectId, RuntimeEntry>();
   private readonly runtimeToDoc = new Map<string, ObjectId>();
@@ -464,10 +465,17 @@ export class JSXGraphAdapter implements GeometryEngine {
     return this.board !== null;
   }
 
-  syncDocument(doc: GeometryDocument, selectedId: ObjectId | null): void {
+  syncDocument(
+    doc: GeometryDocument,
+    selectedId: ObjectId | null,
+    selectedIds?: readonly ObjectId[]
+  ): void {
     if (!this.board) return;
     this.currentDoc = doc;
     this.selectedId = selectedId;
+    this.selectedIdSet = new Set<ObjectId>(
+      selectedIds && selectedIds.length > 0 ? selectedIds : selectedId ? [selectedId] : []
+    );
 
     this.latestEvals = evaluateDocument(doc, this.currentOverrides, this.currentViewportBBox);
     this.publishEvaluations();
@@ -498,7 +506,7 @@ export class JSXGraphAdapter implements GeometryEngine {
         const def = doc.objects[docId];
         if (!def) continue;
         const ev = this.latestEvals.get(docId);
-        const isSelected = docId === selectedId;
+        const isSelected = this.selectedIdSet.has(docId);
         const existing = this.registry.get(docId);
 
         if (!existing) {
@@ -532,7 +540,7 @@ export class JSXGraphAdapter implements GeometryEngine {
       for (const [id, entry] of this.registry.entries()) {
         const def = this.currentDoc.objects[id];
         if (!def) continue;
-        this.updateRuntimeEntry(def, entry, this.latestEvals.get(id), id === this.selectedId, palette);
+        this.updateRuntimeEntry(def, entry, this.latestEvals.get(id), this.selectedIdSet.has(id), palette);
       }
     } finally {
       this.board.unsuspendUpdate();
@@ -546,7 +554,7 @@ export class JSXGraphAdapter implements GeometryEngine {
     this.playbackVisibleIds = opts.playbackVisibleIds;
     this.hideAuxiliaryOverride = opts.hideAuxiliary;
     if (this.currentDoc && this.board) {
-      this.syncDocument(this.currentDoc, this.selectedId);
+      this.syncDocument(this.currentDoc, this.selectedId, Array.from(this.selectedIdSet));
     }
   }
 
@@ -933,6 +941,109 @@ export class JSXGraphAdapter implements GeometryEngine {
     }
 
     return null;
+  }
+
+  hitTestBoxWorld(minX: number, minY: number, maxX: number, maxY: number): ObjectId[] {
+    if (!this.currentDoc) return [];
+    const loX = Math.min(minX, maxX);
+    const hiX = Math.max(minX, maxX);
+    const loY = Math.min(minY, maxY);
+    const hiY = Math.max(minY, maxY);
+    const ptInBox = (px: number, py: number) => px >= loX && px <= hiX && py >= loY && py <= hiY;
+    const segInBox = (a: Vec2, b: Vec2): boolean => {
+      if (ptInBox(a[0], a[1]) || ptInBox(b[0], b[1])) return true;
+      const mx = (a[0] + b[0]) / 2;
+      const my = (a[1] + b[1]) / 2;
+      if (ptInBox(mx, my)) return true;
+      // Liang-Barsky / bbox overlap + edge check
+      const segMinX = Math.min(a[0], b[0]);
+      const segMaxX = Math.max(a[0], b[0]);
+      const segMinY = Math.min(a[1], b[1]);
+      const segMaxY = Math.max(a[1], b[1]);
+      if (segMaxX < loX || segMinX > hiX || segMaxY < loY || segMinY > hiY) return false;
+      // Sample 4 points along segment for fast reliable intersection
+      for (let k = 1; k <= 3; k++) {
+        const t = k / 4;
+        if (ptInBox(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)) return true;
+      }
+      return false;
+    };
+
+    const hits: ObjectId[] = [];
+    for (const id of this.currentDoc.constructionOrder) {
+      const def = this.currentDoc.objects[id];
+      const ev = this.latestEvals.get(id);
+      if (!def || !def.visible || !ev || ev.status !== 'defined') continue;
+
+      let matched = false;
+      if ('x' in ev && ev.x !== undefined && ev.y !== undefined) {
+        matched = ptInBox(ev.x, ev.y);
+      } else if (
+        (ev.kind === 'segment_two_points' || ev.kind === 'vector_two_points') &&
+        ev.p1 &&
+        ev.p2
+      ) {
+        matched = segInBox(ev.p1, ev.p2);
+      } else if (isCircleKind(ev.kind) && 'center' in ev && ev.center && ev.radius !== undefined) {
+        const [cx, cy] = ev.center;
+        const r = ev.radius;
+        const closestX = Math.max(loX, Math.min(cx, hiX));
+        const closestY = Math.max(loY, Math.min(cy, hiY));
+        const dist = distance2D(cx, cy, closestX, closestY);
+        const insideCircle =
+          distance2D(cx, cy, loX, loY) < r &&
+          distance2D(cx, cy, hiX, loY) < r &&
+          distance2D(cx, cy, loX, hiY) < r &&
+          distance2D(cx, cy, hiX, hiY) < r;
+        matched = dist <= r && !insideCircle;
+        if (!matched && ptInBox(cx, cy)) matched = true;
+      } else if (isPolygonKind(ev.kind) && 'vertices' in ev && ev.vertices && ev.vertices.length >= 3) {
+        matched = ev.vertices.some((v, idx) =>
+          segInBox(v, ev.vertices![(idx + 1) % ev.vertices!.length]!)
+        );
+      } else if ('segments' in ev && ev.segments && ev.segments.length > 0) {
+        outer: for (const poly of ev.segments) {
+          for (let i = 0; i < poly.length; i++) {
+            const p = poly[i]!;
+            if (ptInBox(p[0], p[1])) {
+              matched = true;
+              break outer;
+            }
+          }
+        }
+      } else if (ev.kind === 'measurement' && ev.angleVertices) {
+        const v = ev.angleVertices[1];
+        matched = ptInBox(v[0], v[1]);
+      } else if (ev.kind === 'transformed_object') {
+        if (ev.p1 && ev.p2) matched = segInBox(ev.p1, ev.p2);
+        else if (ev.center && ev.radius !== undefined) {
+          matched = ptInBox(ev.center[0], ev.center[1]);
+        } else if (ev.vertices && ev.vertices.length >= 3) {
+          matched = ev.vertices.some((v, idx) =>
+            segInBox(v, ev.vertices![(idx + 1) % ev.vertices!.length]!)
+          );
+        }
+      } else if (isInfiniteLineKind(ev.kind) && 'p1' in ev && ev.p1 && ev.p2) {
+        // Check if infinite line passes through the marquee box by evaluating sign at 4 corners
+        const [x1, y1] = ev.p1;
+        const [x2, y2] = ev.p2;
+        const dx = x2 - x1;
+        const dy = y2 - y1;
+        const corners: Vec2[] = [
+          [loX, loY],
+          [hiX, loY],
+          [hiX, hiY],
+          [loX, hiY],
+        ];
+        const signs = corners.map(([cx, cy]) => (cx - x1) * dy - (cy - y1) * dx);
+        const hasPos = signs.some((s) => s >= 0);
+        const hasNeg = signs.some((s) => s <= 0);
+        matched = hasPos && hasNeg;
+      }
+
+      if (matched) hits.push(id);
+    }
+    return hits;
   }
 
   getRuntimeId(docId: ObjectId): string | undefined {
@@ -2372,6 +2483,7 @@ export class JSXGraphAdapter implements GeometryEngine {
   ): void {
     pt.on('down', (e?: Event) => {
       if (e && 'button' in e && (e as MouseEvent).button !== 0) return;
+      if (e && ((e as MouseEvent).ctrlKey || (e as MouseEvent).metaKey || (e as MouseEvent).shiftKey)) return;
       if (this.activeTool !== 'select') return;
       const def = this.currentDoc?.objects[docId];
       if (!def || def.locked) return;
@@ -2546,7 +2658,7 @@ export class JSXGraphAdapter implements GeometryEngine {
       for (const [id, entry] of this.registry.entries()) {
         const def = this.currentDoc.objects[id];
         if (!def) continue;
-        this.updateRuntimeEntry(def, entry, this.latestEvals.get(id), id === this.selectedId, palette);
+        this.updateRuntimeEntry(def, entry, this.latestEvals.get(id), this.selectedIdSet.has(id), palette);
       }
       this.syncPolarGrid(this.currentDoc);
     }
@@ -2597,7 +2709,11 @@ export class JSXGraphAdapter implements GeometryEngine {
 
       const isTouch = e.type.startsWith('touch') || ('pointerType' in e && (e as PointerEvent).pointerType === 'touch');
       const hitId = this.hitTestWorld([x, y], isTouch);
-      this.callbacks.onBoardClick([x, y], hitId);
+      const me = e as MouseEvent;
+      this.callbacks.onBoardClick([x, y], hitId, {
+        ctrlOrMeta: Boolean(me.ctrlKey || me.metaKey),
+        shift: Boolean(me.shiftKey),
+      });
     });
 
     this.board.on('move', (e: Event) => {
@@ -2777,7 +2893,7 @@ export class JSXGraphAdapter implements GeometryEngine {
                 def,
                 entry,
                 this.latestEvals.get(id),
-                id === this.selectedId,
+                this.selectedIdSet.has(id),
                 palette
               );
             }

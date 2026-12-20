@@ -426,6 +426,7 @@ export function buildExportScene(
     const labelColor = resolveObjectLabelColor(def, {
       fallbackColor: preset.labelColor,
       grayscale: preset.monochrome,
+      evaluation: ev,
     });
     const labelFontSize = def.style.fontSize * preset.fontSizeScale;
     const labelVisible = options.includeLabels && def.style.labelVisible && !lbl.hidden;
@@ -480,6 +481,7 @@ export function buildExportScene(
     const labelColor = resolveObjectLabelColor(def, {
       fallbackColor: preset.labelColor,
       grayscale: preset.monochrome,
+      evaluation: ev,
     });
     const labelFontSize = def.style.fontSize * preset.fontSizeScale;
     emittedCustomLabelIds.add(def.id);
