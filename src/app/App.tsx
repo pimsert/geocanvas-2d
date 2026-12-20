@@ -4,6 +4,7 @@ import { DeckPresentationBar } from '../components/DeckPresentationBar';
 import { DeckSlideRail } from '../components/DeckSlideRail';
 import { GeometryBoard } from '../components/GeometryBoard';
 import { Header } from '../components/Header';
+import { ObjectContextMenu } from '../components/ObjectContextMenu';
 import { ObjectExplorer } from '../components/ObjectExplorer';
 import { ProjectBanners } from '../components/ProjectBanners';
 import { PropertiesInspector } from '../components/PropertiesInspector';
@@ -525,6 +526,9 @@ export function App() {
           </div>
         </div>
       )}
+
+      {/* Phase A4.4: Object Context Menu (Canvas & Explorer) */}
+      <ObjectContextMenu />
 
       {/* Dependency-Aware Cascade Deletion Confirmation Dialog */}
       {pendingDeleteId && (

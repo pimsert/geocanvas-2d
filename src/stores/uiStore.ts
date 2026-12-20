@@ -59,11 +59,16 @@ export type ActiveTool =
 export type ThemeMode = 'light' | 'dark';
 export type WorkspaceMode = 'geometry' | 'deck';
 
+export interface ObjectContextMenuState {
+  objectId: ObjectId;
+  x: number;
+  y: number;
+  source: 'canvas' | 'explorer';
+}
+
 export interface WorkspaceLayoutPref {
   explorerOpen: boolean;
   inspectorOpen: boolean;
-  inspectorUserCollapsed: boolean;
-  inspectorAutoOpened: boolean;
 }
 
 const LAYOUT_STORAGE_KEY = 'thaigeo-workspace-layout-v1';
@@ -74,14 +79,10 @@ function defaultWorkspaceLayouts(): Record<WorkspaceMode, WorkspaceLayoutPref> {
     geometry: {
       explorerOpen: !narrow,
       inspectorOpen: false,
-      inspectorUserCollapsed: false,
-      inspectorAutoOpened: false,
     },
     deck: {
       explorerOpen: !narrow,
       inspectorOpen: false,
-      inspectorUserCollapsed: false,
-      inspectorAutoOpened: false,
     },
   };
 }
@@ -120,6 +121,7 @@ export interface UIStoreState {
   explorerOpen: boolean;
   inspectorOpen: boolean;
   workspaceLayouts: Record<WorkspaceMode, WorkspaceLayoutPref>;
+  contextMenu: ObjectContextMenuState | null;
 
   circleRadiusInput: number;
   regularSidesInput: number;
@@ -161,6 +163,8 @@ export interface UIStoreState {
   toggleExplorer: () => void;
   setInspectorOpen: (open: boolean) => void;
   toggleInspector: () => void;
+  openContextMenu: (menu: ObjectContextMenuState) => void;
+  closeContextMenu: () => void;
 
   setCircleRadiusInput: (r: number) => void;
   setRegularSidesInput: (n: number) => void;
@@ -202,6 +206,7 @@ export const useUIStore = create<UIStoreState>((set) => ({
   explorerOpen: initialLayouts.geometry.explorerOpen,
   inspectorOpen: initialLayouts.geometry.inspectorOpen,
   workspaceLayouts: initialLayouts,
+  contextMenu: null,
 
   circleRadiusInput: 3,
   regularSidesInput: 5,
@@ -238,31 +243,7 @@ export const useUIStore = create<UIStoreState>((set) => ({
       invalidFeedback: null,
     }),
   setSelectedId: (selectedId) =>
-    set((s) => {
-      const ws = s.activeWorkspace;
-      const cur = s.workspaceLayouts[ws];
-      const narrow = typeof window !== 'undefined' && window.innerWidth < 1024;
-      const shouldAutoOpen =
-        selectedId !== null &&
-        !cur.inspectorOpen &&
-        !cur.inspectorUserCollapsed &&
-        !cur.inspectorAutoOpened &&
-        !narrow;
-      if (shouldAutoOpen) {
-        const nextLayouts: Record<WorkspaceMode, WorkspaceLayoutPref> = {
-          ...s.workspaceLayouts,
-          [ws]: { ...cur, inspectorOpen: true, inspectorAutoOpened: true },
-        };
-        persistWorkspaceLayouts(nextLayouts);
-        return {
-          selectedId,
-          selectedIds: [selectedId],
-          inspectorOpen: true,
-          workspaceLayouts: nextLayouts,
-        };
-      }
-      return { selectedId, selectedIds: selectedId ? [selectedId] : [] };
-    }),
+    set({ selectedId, selectedIds: selectedId ? [selectedId] : [] }),
   toggleSelectedId: (id) =>
     set((s) => {
       const exists = s.selectedIds.includes(id);
@@ -307,13 +288,15 @@ export const useUIStore = create<UIStoreState>((set) => ({
     }),
   setInspectorOpen: (inspectorOpen) =>
     set((s) => {
+      if (inspectorOpen && s.presentationMode) {
+        return {};
+      }
       const ws = s.activeWorkspace;
       const nextLayouts: Record<WorkspaceMode, WorkspaceLayoutPref> = {
         ...s.workspaceLayouts,
         [ws]: {
           ...s.workspaceLayouts[ws],
           inspectorOpen,
-          inspectorUserCollapsed: !inspectorOpen,
         },
       };
       persistWorkspaceLayouts(nextLayouts);
@@ -321,19 +304,27 @@ export const useUIStore = create<UIStoreState>((set) => ({
     }),
   toggleInspector: () =>
     set((s) => {
-      const ws = s.activeWorkspace;
       const nextOpen = !s.inspectorOpen;
+      if (nextOpen && s.presentationMode) {
+        return {};
+      }
+      const ws = s.activeWorkspace;
       const nextLayouts: Record<WorkspaceMode, WorkspaceLayoutPref> = {
         ...s.workspaceLayouts,
         [ws]: {
           ...s.workspaceLayouts[ws],
           inspectorOpen: nextOpen,
-          inspectorUserCollapsed: !nextOpen,
         },
       };
       persistWorkspaceLayouts(nextLayouts);
       return { inspectorOpen: nextOpen, workspaceLayouts: nextLayouts };
     }),
+  openContextMenu: (contextMenu) =>
+    set((s) => {
+      if (s.presentationMode) return {};
+      return { contextMenu };
+    }),
+  closeContextMenu: () => set({ contextMenu: null }),
 
   setCircleRadiusInput: (circleRadiusInput) => set({ circleRadiusInput }),
   setRegularSidesInput: (regularSidesInput) => set({ regularSidesInput }),
@@ -350,6 +341,7 @@ export const useUIStore = create<UIStoreState>((set) => ({
         activeWorkspace,
         explorerOpen: targetLayout.explorerOpen,
         inspectorOpen: targetLayout.inspectorOpen,
+        contextMenu: null,
       };
     }),
   setUnifiedSaveOpen: (unifiedSaveOpen) => set({ unifiedSaveOpen }),
@@ -359,7 +351,11 @@ export const useUIStore = create<UIStoreState>((set) => ({
   setProtocolOpen: (protocolOpen) => set({ protocolOpen }),
   setExportDialogOpen: (exportDialogOpen) => set({ exportDialogOpen }),
   setHelpOpen: (helpOpen) => set({ helpOpen }),
-  setPresentationMode: (presentationMode) => set({ presentationMode }),
+  setPresentationMode: (presentationMode) =>
+    set((s) => ({
+      presentationMode,
+      contextMenu: presentationMode ? null : s.contextMenu,
+    })),
   setHideAuxiliaryInPresentation: (hideAuxiliaryInPresentation) => set({ hideAuxiliaryInPresentation }),
   setPlaybackVisibleIds: (playbackVisibleIds) => set({ playbackVisibleIds }),
 

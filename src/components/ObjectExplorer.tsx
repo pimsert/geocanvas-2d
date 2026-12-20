@@ -11,6 +11,7 @@ import {
   FunctionSquare,
   Hexagon,
   Minus,
+  MoreVertical,
   MoveUpRight,
   Pause,
   Pentagon,
@@ -251,6 +252,7 @@ export function ObjectExplorer() {
   const setSelectedIds = useUIStore((s) => s.setSelectedIds);
   const clearSelection = useUIStore((s) => s.clearSelection);
   const setPendingDeleteId = useUIStore((s) => s.setPendingDeleteId);
+  const openContextMenu = useUIStore((s) => s.openContextMenu);
 
   const objects = useDocumentStore((s) => s.document.objects);
   const order = useDocumentStore((s) => s.document.constructionOrder);
@@ -575,6 +577,18 @@ export function ObjectExplorer() {
                     setSelectedId(id);
                   }
                 }}
+                onContextMenu={(e) => {
+                  if (useUIStore.getState().presentationMode) return;
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setSelectedId(id);
+                  openContextMenu({
+                    objectId: id,
+                    x: e.clientX,
+                    y: e.clientY,
+                    source: 'explorer',
+                  });
+                }}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' || e.key === ' ') {
                     e.preventDefault();
@@ -715,6 +729,26 @@ export function ObjectExplorer() {
                     className="p-1 rounded text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
                   >
                     {obj.visible ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      const rect = e.currentTarget.getBoundingClientRect();
+                      setSelectedId(id);
+                      openContextMenu({
+                        objectId: id,
+                        x: rect.right,
+                        y: rect.bottom + 4,
+                        source: 'explorer',
+                      });
+                    }}
+                    title={isTh ? 'เมนูเพิ่มเติม' : 'More Actions'}
+                    aria-label={isTh ? 'เมนูเพิ่มเติม' : 'More Actions'}
+                    data-testid={`explorer-menu-${id}`}
+                    className="p-1 rounded text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                  >
+                    <MoreVertical className="w-3.5 h-3.5" />
                   </button>
                   <button
                     type="button"

@@ -2,6 +2,16 @@
 
 All notable changes to **ThaiGeo Studio** are documented in this file.
 
+## [1.3.0-alpha.6] — Object Context Menu & On-Demand Properties Inspector (unreleased)
+
+- **Phase A4.4 — Task 1 (Object Context Menu)**:
+  - Added floating `ObjectContextMenu` (`src/components/ObjectContextMenu.tsx`) triggered by right-clicking geometric objects on the Canvas (`GeometryBoard.tsx`), touch long-press (~520ms) on Canvas, right-clicking rows in `ObjectExplorer`, or clicking the touch-friendly `⋯` action button on Explorer rows (including hidden objects).
+  - Supports Show/Hide Object, Show/Hide Label (shown only for label-capable object kinds), inline Rename, Object Properties (opens Inspector on demand), and Delete Object (with cascade delete confirmation), fully integrated with existing selection, hit-testing (extended to angles, polar/implicit curves, markers, and circular sector interiors), commands, and Undo/Redo.
+  - Suppresses native browser context menu on object hit, clamps menu position within viewport bounds, closes on `Escape` or outside click, supports Light/Dark mode and Thai/English, and is strictly blocked in Presentation Mode.
+- **Phase A4.4 — Task 2 (On-Demand Properties Inspector)**:
+  - Removed all automatic opening of `PropertiesInspector` on object creation or selection (both in `uiStore.ts` and `Toolbar.tsx`), preventing unexpected Canvas jumps during creation or dragging across Geometry Studio and Lesson Deck Studio.
+  - `PropertiesInspector` starts collapsed by default and opens only on explicit user demand (Context Menu → Object Properties or `btn-toggle-inspector`); when open, selecting another object updates Inspector normally; Presentation Mode never opens Inspector.
+
 ## [1.3.0-alpha.5] — Minimal Workspace & Presentation UX Refinement (unreleased)
 
 - **Phase A4.3 — Task 1 (Horizontal Lesson Deck Filmstrip)**:

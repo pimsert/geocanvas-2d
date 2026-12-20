@@ -28,8 +28,9 @@ test.describe('Phase A4: Draggable LaTeX Labels, Inequalities & Vector Regions',
     await expect(labelO).toBeVisible();
     await expect(labelO).toContainText('จุดศูนย์กลาง');
 
-    // Select p_a1 by clicking its label and verify parent coords are (2.000, 0.000)
+    // Select p_a1 by clicking its label, open Inspector on demand, and verify parent coords are (2.000, 0.000)
     await labelA1.click();
+    await page.getByTestId('btn-toggle-inspector').click();
     await expect(page.getByTestId('inspector-coords')).toContainText('(2.000, 0.000)');
     await expect(page.getByTestId('math-label-editor')).toBeVisible();
     await page.getByTestId('label-advanced-toggle').click();
@@ -94,6 +95,7 @@ test.describe('Phase A4: Draggable LaTeX Labels, Inequalities & Vector Regions',
     await page.getByTestId('param-ineq-input').fill('1 <= x^2 + y^2 <= 4');
     await page.getByTestId('param-ineq-create-btn').click();
 
+    await page.getByTestId('btn-toggle-inspector').click();
     await expect(page.getByTestId('inspector-inequality-region-section')).toBeVisible();
     await expect(page.getByTestId('region-eval-badge')).toBeVisible();
 

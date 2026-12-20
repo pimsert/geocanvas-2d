@@ -221,7 +221,6 @@ export function Toolbar() {
   const dilateFactorInput = useUIStore((s) => s.dilateFactorInput);
   const setDilateFactorInput = useUIStore((s) => s.setDilateFactorInput);
   const setSelectedId = useUIStore((s) => s.setSelectedId);
-  const setInspectorOpen = useUIStore((s) => s.setInspectorOpen);
 
   const [conicEqInput, setConicEqInput] = useState('5*x^2 + 6*x*y + 5*y^2 = 8');
   const [conicError, setConicError] = useState<string | null>(null);
@@ -316,7 +315,6 @@ export function Toolbar() {
       useDocumentStore.getState().commitBatchCreate(res.created, 'Create inequality region');
       if (res.selectId) {
         setSelectedId(res.selectId);
-        setInspectorOpen(true);
       }
       setActiveTool('select');
     }
@@ -334,7 +332,6 @@ export function Toolbar() {
       useDocumentStore.getState().commitBatchCreate(res.created, 'Create implicit curve');
       if (res.selectId) {
         setSelectedId(res.selectId);
-        setInspectorOpen(true);
       }
       setActiveTool('select');
     }
@@ -353,7 +350,6 @@ export function Toolbar() {
       useDocumentStore.getState().commitBatchCreate(res.created, 'Create polar curve');
       if (res.selectId) {
         setSelectedId(res.selectId);
-        setInspectorOpen(true);
       }
       setActiveTool('select');
     }
@@ -371,7 +367,6 @@ export function Toolbar() {
       useDocumentStore.getState().commitBatchCreate(res.created, 'Create general conic');
       if (res.selectId) {
         setSelectedId(res.selectId);
-        setInspectorOpen(true);
       }
       setActiveTool('select');
     }

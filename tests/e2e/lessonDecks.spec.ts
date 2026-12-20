@@ -48,6 +48,7 @@ test.describe('Phase A6.3 — Interactive Lesson Decks E2E', () => {
     await runCmd('R = Point(3, 0)');
     await runCmd('c1 = Circle(O, R)');
     await page.locator('[data-testid^="explorer-item-"]').filter({ hasText: /^O\b/ }).first().click();
+    await page.getByTestId('btn-toggle-inspector').click();
     await page.getByTestId('label-caption-input').fill('พื้นที่ $A=\\pi r^2$');
     await page.getByTestId('label-caption-input').press('Enter');
 

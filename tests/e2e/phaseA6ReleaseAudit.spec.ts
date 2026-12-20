@@ -194,8 +194,9 @@ test.describe('Phase A6 — 8-Viewport Square Grid, Geometry Circularity, A11y F
     const medianMs = samplesMs[Math.floor(samplesMs.length / 2)]!;
     const p95Ms = samplesMs[Math.min(samplesMs.length - 1, Math.floor(samplesMs.length * 0.95))]!;
 
-    // Owner LaTeX label examples via single primary Displayed Label input (no mode select or Apply button)
+    // Owner LaTeX label examples via single primary Displayed Label input (open Inspector on demand)
     await page.getByTestId('explorer-item-' + (await page.locator('[data-testid^="explorer-item-"]').first().getAttribute('data-testid'))!.replace('explorer-item-', '')).click();
+    await page.getByTestId('btn-toggle-inspector').click();
     const captionInput = page.getByTestId('label-caption-input');
     for (const tex of ['$a_1$', '$f(x)=x^2+3x+5$', '$\\frac{ax+b}{\\sin x}$']) {
       await captionInput.fill(tex);

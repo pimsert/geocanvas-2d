@@ -15,7 +15,8 @@ test.describe('Phase A2: Polar Coordinates, Polar Curves & Dynamic Polar Graphin
     await expect(page.getByTestId('tool-params-polar')).toBeVisible();
     await page.getByTestId('param-polar-create-btn').click();
 
-    // 2. Inspector opens with PolarCurveSection
+    // 2. Open Inspector on demand with PolarCurveSection
+    await page.getByTestId('btn-toggle-inspector').click();
     await expect(page.getByTestId('polar-curve-section')).toBeVisible();
     await expect(page.getByTestId('polar-latex-preview')).toBeVisible();
 
@@ -79,9 +80,9 @@ test.describe('Phase A2: Polar Coordinates, Polar Curves & Dynamic Polar Graphin
     await expect(page.getByTestId('export-tikz-code')).toContainText('\\begin{tikzpicture}');
     await page.keyboard.press('Escape');
 
-    // 4. Collapse both sidebars with polar grid active and verify full-width SVG (hotfix ee9c8ba)
+    // 4. Collapse explorer (inspector is already collapsed by default) with polar grid active and verify full-width SVG (hotfix ee9c8ba)
     await page.getByTestId('btn-toggle-explorer').click();
-    await page.getByTestId('btn-toggle-inspector').click();
+    await expect(page.getByTestId('properties-inspector')).toHaveCount(0);
     await page.waitForTimeout(250);
 
     const metrics = await page.evaluate(() => {

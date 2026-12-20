@@ -49,7 +49,7 @@ describe('Phase A4.3 — Filmstrip Scalability (1, 7, 30, 100 slides) & Per-Work
     }
   });
 
-  test('Properties Inspector starts collapsed, auto-opens once on first selection, respects manual collapse, and isolates per workspace', () => {
+  test('Properties Inspector starts collapsed, stays collapsed on selection (on-demand), and isolates per workspace', () => {
     window.localStorage.clear();
     // Reset store layout state cleanly
     useUIStore.setState({
@@ -57,32 +57,32 @@ describe('Phase A4.3 — Filmstrip Scalability (1, 7, 30, 100 slides) & Per-Work
       explorerOpen: true,
       inspectorOpen: false,
       workspaceLayouts: {
-        geometry: { explorerOpen: true, inspectorOpen: false, inspectorUserCollapsed: false, inspectorAutoOpened: false },
-        deck: { explorerOpen: true, inspectorOpen: false, inspectorUserCollapsed: false, inspectorAutoOpened: false },
+        geometry: { explorerOpen: true, inspectorOpen: false },
+        deck: { explorerOpen: true, inspectorOpen: false },
       },
     });
 
     // Starts collapsed
     expect(useUIStore.getState().inspectorOpen).toBe(false);
 
-    // First selection in Geometry Studio -> auto-opens
+    // Selecting objects in Geometry Studio must NOT auto-open Inspector (Phase A4.4 On-Demand)
     useUIStore.getState().setSelectedId('pt_1');
-    expect(useUIStore.getState().inspectorOpen).toBe(true);
-
-    // User manually collapses -> stays collapsed on subsequent selections!
-    useUIStore.getState().toggleInspector();
     expect(useUIStore.getState().inspectorOpen).toBe(false);
     useUIStore.getState().setSelectedId('pt_2');
     expect(useUIStore.getState().inspectorOpen).toBe(false);
 
-    // Switching to Lesson Deck Studio has its own independent layout preference
+    // Explicit user toggle opens Inspector in Geometry Studio
+    useUIStore.getState().toggleInspector();
+    expect(useUIStore.getState().inspectorOpen).toBe(true);
+
+    // Switching to Lesson Deck Studio has its own independent layout preference (still collapsed)
     useUIStore.getState().setActiveWorkspace('deck');
     expect(useUIStore.getState().inspectorOpen).toBe(false);
     useUIStore.getState().setSelectedId('pt_slide_1');
-    expect(useUIStore.getState().inspectorOpen).toBe(true);
-
-    // Switching back to Geometry Studio restores user's collapsed preference
-    useUIStore.getState().setActiveWorkspace('geometry');
     expect(useUIStore.getState().inspectorOpen).toBe(false);
+
+    // Switching back to Geometry Studio restores user's open preference
+    useUIStore.getState().setActiveWorkspace('geometry');
+    expect(useUIStore.getState().inspectorOpen).toBe(true);
   });
 });

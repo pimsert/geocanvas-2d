@@ -10,14 +10,16 @@ test('Phase A4.3: Horizontal Filmstrip, Minimal Explorer/Inspector, Single-Row P
   await page.goto('/');
   await expect(page.getByTestId('geometry-board')).toBeVisible();
 
-  // 1. Minimal Inspector: collapsed by default on fresh workspace, auto-opens on first object creation, respects manual collapse
+  // 1. Minimal On-Demand Inspector: collapsed by default on fresh workspace, stays collapsed on object creation, opens only on demand
   await expect(page.getByTestId('properties-inspector')).toHaveCount(0);
   const cmdInput = page.getByTestId('command-input');
   await cmdInput.fill('A = Point(1, 1)');
   await cmdInput.press('Enter');
-  await expect(page.getByTestId('properties-inspector')).toBeVisible();
+  await expect(page.getByTestId('properties-inspector')).toHaveCount(0);
 
-  // Manually collapse Inspector -> selecting/creating another object must NOT reopen it
+  // Explicit toggle opens Inspector, and collapsing keeps it collapsed on subsequent object creations
+  await page.getByTestId('btn-toggle-inspector').click();
+  await expect(page.getByTestId('properties-inspector')).toBeVisible();
   await page.getByTestId('btn-toggle-inspector').click();
   await expect(page.getByTestId('properties-inspector')).toHaveCount(0);
   await cmdInput.fill('B = Point(3, 2)');

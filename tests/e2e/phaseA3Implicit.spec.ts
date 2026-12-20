@@ -16,7 +16,8 @@ test.describe('Phase A3: General Implicit Curves, Marching Squares & Numerical T
     await expect(page.getByTestId('tool-params-implicit')).toBeVisible();
     await page.getByTestId('param-implicit-create-btn').click();
 
-    // 2. Inspector opens with ImplicitCurveSection showing sampled contour status
+    // 2. Open Inspector on demand with ImplicitCurveSection showing sampled contour status
+    await page.getByTestId('btn-toggle-inspector').click();
     await expect(page.getByTestId('implicit-curve-section')).toBeVisible();
     await expect(page.getByTestId('implicit-latex-preview')).toBeVisible();
     await expect(page.getByTestId('implicit-status-badge')).toContainText(/Sampled|ประมาณเชิงตัวเลข/);
@@ -71,9 +72,9 @@ test.describe('Phase A3: General Implicit Curves, Marching Squares & Numerical T
     await expect(page.getByTestId('export-tikz-code')).toContainText('\\begin{tikzpicture}');
     await page.keyboard.press('Escape');
 
-    // 4. Collapse both sidebars and verify full-width SVG (hotfix ee9c8ba preservation)
+    // 4. Collapse explorer (inspector is already collapsed by default) and verify full-width SVG (hotfix ee9c8ba preservation)
     await page.getByTestId('btn-toggle-explorer').click();
-    await page.getByTestId('btn-toggle-inspector').click();
+    await expect(page.getByTestId('properties-inspector')).toHaveCount(0);
     await page.waitForTimeout(250);
 
     const metrics = await page.evaluate(() => {

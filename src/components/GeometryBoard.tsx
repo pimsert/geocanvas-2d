@@ -16,6 +16,8 @@ interface GeometryBoardProps {
 
 export function GeometryBoard({ engineRef, toolControllerRef }: GeometryBoardProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const longPressTimerRef = useRef<number | null>(null);
+  const longPressStartRef = useRef<{ x: number; y: number } | null>(null);
 
   const document = useDocumentStore((s) => s.document);
   const setAxesVisible = useDocumentStore((s) => s.setAxesVisible);
@@ -231,6 +233,75 @@ export function GeometryBoard({ engineRef, toolControllerRef }: GeometryBoardPro
     useUIStore.getState().setInvalidFeedback(null);
   };
 
+  const clearLongPress = () => {
+    if (longPressTimerRef.current !== null) {
+      window.clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+    longPressStartRef.current = null;
+  };
+
+  useEffect(() => clearLongPress, []);
+
+  const handleBoardContextMenu = (e: React.MouseEvent<HTMLDivElement>) => {
+    const ui = useUIStore.getState();
+    if (ui.presentationMode) return;
+    if (useRuntimeStore.getState().draggingId) return;
+    const engine = engineRef.current;
+    if (!engine) return;
+    const world = engine.screenToWorld(e.clientX, e.clientY);
+    const hitId = world ? engine.hitTestWorld(world, false) : null;
+    if (hitId) {
+      e.preventDefault();
+      e.stopPropagation();
+      ui.setSelectedId(hitId);
+      ui.openContextMenu({
+        objectId: hitId,
+        x: e.clientX,
+        y: e.clientY,
+        source: 'canvas',
+      });
+    } else if (ui.contextMenu) {
+      ui.closeContextMenu();
+    }
+  };
+
+  const handleBoardPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType !== 'touch') return;
+    if (useUIStore.getState().presentationMode) return;
+    clearLongPress();
+    const startX = e.clientX;
+    const startY = e.clientY;
+    longPressStartRef.current = { x: startX, y: startY };
+    longPressTimerRef.current = window.setTimeout(() => {
+      longPressTimerRef.current = null;
+      const ui = useUIStore.getState();
+      if (ui.presentationMode || useRuntimeStore.getState().draggingId) return;
+      const engine = engineRef.current;
+      if (!engine) return;
+      const world = engine.screenToWorld(startX, startY);
+      const hitId = world ? engine.hitTestWorld(world, true) : null;
+      if (hitId) {
+        ui.setSelectedId(hitId);
+        ui.openContextMenu({
+          objectId: hitId,
+          x: startX,
+          y: startY,
+          source: 'canvas',
+        });
+      }
+    }, 520);
+  };
+
+  const handleBoardPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!longPressStartRef.current || longPressTimerRef.current === null) return;
+    const dx = e.clientX - longPressStartRef.current.x;
+    const dy = e.clientY - longPressStartRef.current.y;
+    if (dx * dx + dy * dy > 100) {
+      clearLongPress();
+    }
+  };
+
   const hintText = draggingId
     ? t.hints.dragging
     : toolStepHintOverride ?? t.hints[activeTool];
@@ -241,6 +312,11 @@ export function GeometryBoard({ engineRef, toolControllerRef }: GeometryBoardPro
         ref={containerRef}
         id="thaigeo-board-canvas"
         data-testid="geometry-board"
+        onContextMenu={handleBoardContextMenu}
+        onPointerDown={handleBoardPointerDown}
+        onPointerMove={handleBoardPointerMove}
+        onPointerUp={clearLongPress}
+        onPointerCancel={clearLongPress}
         className={`thaigeo-board w-full h-full ${
           activeTool === 'select' ? 'cursor-grab active:cursor-grabbing' : 'cursor-crosshair'
         }`}

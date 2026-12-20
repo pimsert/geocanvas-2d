@@ -795,7 +795,7 @@ export class JSXGraphAdapter implements GeometryEngine {
           bestPointId = id;
         }
       } else if (
-        ev.kind === 'transformed_object' &&
+        (ev.kind === 'transformed_object' || ev.kind === 'conic_feature') &&
         ev.shapeKind === 'point' &&
         ev.x !== undefined &&
         ev.y !== undefined
@@ -848,16 +848,37 @@ export class JSXGraphAdapter implements GeometryEngine {
         } else if (ev.shapeKind === 'circle' && ev.center && ev.radius !== undefined) {
           d = Math.abs(distance2D(wx, wy, ev.center[0], ev.center[1]) - ev.radius);
         }
+      } else if (ev.kind === 'conic_feature' && ev.shapeKind === 'line' && ev.p1 && ev.p2) {
+        d = distanceToLine(wx, wy, ev.p1, ev.p2);
+      } else if (ev.kind === 'numerical_tangent' && ev.p1 && ev.p2) {
+        d = distanceToLine(wx, wy, ev.p1, ev.p2);
       } else if (
         (ev.kind === 'function_plot' ||
           ev.kind === 'parametric_curve' ||
+          ev.kind === 'polar_curve' ||
+          ev.kind === 'implicit_curve' ||
           ev.kind === 'circular_arc' ||
           ev.kind === 'circular_sector' ||
+          ev.kind === 'right_angle_marker' ||
+          ev.kind === 'equal_length_marker' ||
+          ev.kind === 'equal_angle_marker' ||
+          ev.kind === 'parallel_marker' ||
           isConicKind(ev.kind)) &&
         'segments' in ev &&
         ev.segments
       ) {
         d = distanceToSegments(wx, wy, ev.segments);
+      } else if (ev.kind === 'measurement' && ev.angleVertices) {
+        const [pA, pV, pC] = ev.angleVertices;
+        const distV = distance2D(wx, wy, pV[0], pV[1]);
+        const minArm = Math.min(
+          distance2D(pV[0], pV[1], pA[0], pA[1]),
+          distance2D(pV[0], pV[1], pC[0], pC[1])
+        );
+        const arcR = Math.min(0.65, Math.max(0.25, minArm * 0.35));
+        if (distV <= arcR + worldTol * 1.4) {
+          d = Math.min(Math.abs(distV - arcR), distV * 0.5);
+        }
       }
 
       if (d <= bestCurveDist) {
@@ -897,6 +918,15 @@ export class JSXGraphAdapter implements GeometryEngine {
           }
         }
         if (pointInPolygon(wx, wy, ev.vertices)) {
+          return id;
+        }
+      } else if (
+        ev.kind === 'circular_sector' &&
+        ev.segments &&
+        ev.segments.length > 0 &&
+        ev.segments[0]!.length >= 3
+      ) {
+        if (pointInPolygon(wx, wy, ev.segments[0]!)) {
           return id;
         }
       }
@@ -2340,7 +2370,8 @@ export class JSXGraphAdapter implements GeometryEngine {
     kind: 'free_point' | 'point_on_object',
     pt: JXG.Point
   ): void {
-    pt.on('down', () => {
+    pt.on('down', (e?: Event) => {
+      if (e && 'button' in e && (e as MouseEvent).button !== 0) return;
       if (this.activeTool !== 'select') return;
       const def = this.currentDoc?.objects[docId];
       if (!def || def.locked) return;
@@ -2527,6 +2558,7 @@ export class JSXGraphAdapter implements GeometryEngine {
     if (!this.board) return;
 
     this.board.on('down', (e: Event) => {
+      if (e && 'button' in e && (e as MouseEvent).button !== 0) return;
       const pos = JXG.getPosition(e, 0);
       this.pointerDownScreen = { x: pos[0] ?? 0, y: pos[1] ?? 0 };
     });
@@ -2534,6 +2566,11 @@ export class JSXGraphAdapter implements GeometryEngine {
     this.board.on('up', (e: Event) => {
       if (this.dragSession) {
         this.finalizeDrag(this.dragSession.docId);
+        this.pointerDownScreen = null;
+        return;
+      }
+
+      if (e && 'button' in e && (e as MouseEvent).button !== 0) {
         this.pointerDownScreen = null;
         return;
       }

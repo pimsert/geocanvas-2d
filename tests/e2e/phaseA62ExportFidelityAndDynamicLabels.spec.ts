@@ -46,8 +46,9 @@ test.describe('Phase A6.2 — Export Fidelity, Dynamic Labels, Leader Lines & Sa
       await page.locator('[data-testid^="explorer-item-"]').filter({ hasText: name }).first().click();
     };
 
-    // 3. Select transformed point Bp -> complex nested fraction + radical, inherit object color, always-on dashed leader line
+    // 3. Select transformed point Bp & open Inspector on demand -> complex nested fraction + radical, inherit object color, always-on dashed leader line
     await selectExplorerItem('Bp');
+    await page.getByTestId('btn-toggle-inspector').click();
     const captionInput = page.getByTestId('label-caption-input');
     await captionInput.fill('$\\frac{1+\\frac{a}{b}}{\\sqrt{1+x^2}}$');
     await captionInput.press('Enter');

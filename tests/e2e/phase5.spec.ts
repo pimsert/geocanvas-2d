@@ -108,6 +108,7 @@ test.describe('ThaiGeo Studio — Phase 5 Persistence, Project Library, Recovery
     await expect(page.getByTestId('explorer-count')).toHaveText('7');
 
     // Multi-select sa and fn using Control+click, then Clone
+    await page.getByTestId('btn-toggle-inspector').click();
     await page.getByTestId('explorer-item-sa').click();
     await page.getByTestId('explorer-item-fn').click({ modifiers: ['Control'] });
     await expect(page.getByTestId('inspector-multi-selection')).toBeVisible();
