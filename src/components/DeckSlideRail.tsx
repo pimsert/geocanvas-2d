@@ -96,6 +96,15 @@ export function DeckSlideRail() {
             </button>
             <button
               type="button"
+              data-testid="deck-rail-batch-import"
+              onClick={() => useUIStore.getState().setBatchImportOpen(true)}
+              title={isTh ? 'นำเข้าหลายไฟล์ (.ggb / .thaigeo) เป็นสไลด์' : 'Batch import (.ggb / .thaigeo) as slides'}
+              className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 cursor-pointer"
+            >
+              {isTh ? '+ นำเข้าไฟล์' : '+ Import'}
+            </button>
+            <button
+              type="button"
               data-testid="btn-close-active-deck"
               onClick={closeDeck}
               title={isTh ? 'ปิดชุดสื่อการสอน' : 'Close Lesson Deck'}

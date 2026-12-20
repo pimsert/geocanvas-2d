@@ -80,6 +80,7 @@ export function Header({ onResetViewport }: HeaderProps) {
   const setPresentationMode = useUIStore((s) => s.setPresentationMode);
   const activeWorkspace = useUIStore((s) => s.activeWorkspace);
   const setUnifiedSaveOpen = useUIStore((s) => s.setUnifiedSaveOpen);
+  const setBatchImportOpen = useUIStore((s) => s.setBatchImportOpen);
   const saveCurrentProject = useProjectStore((s) => s.saveCurrentProject);
   const saveAsNewProject = useProjectStore((s) => s.saveAsNewProject);
   const downloadCurrentProject = useProjectStore((s) => s.downloadCurrentProject);
@@ -346,6 +347,17 @@ export function Header({ onResetViewport }: HeaderProps) {
                   className="w-full text-left px-3 py-1.5 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 cursor-pointer"
                 >
                   {isTh ? 'เปิดไฟล์ (.thaigeo / .ggb)' : 'Open Project File (.thaigeo / .ggb)'}
+                </button>
+                <button
+                  type="button"
+                  data-testid="menu-batch-import"
+                  onClick={() => {
+                    setFileMenuOpen(false);
+                    setBatchImportOpen(true);
+                  }}
+                  className="w-full text-left px-3 py-1.5 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 cursor-pointer"
+                >
+                  {isTh ? 'นำเข้าหลายไฟล์ (.ggb / .thaigeo)...' : 'Batch Import (.ggb / .thaigeo)...'}
                 </button>
                 {activeWorkspace === 'geometry' && (
                   <button

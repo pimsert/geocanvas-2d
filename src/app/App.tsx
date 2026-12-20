@@ -40,6 +40,9 @@ const QuickHelpModal = lazy(() =>
 const UnifiedSaveModal = lazy(() =>
   import('../components/UnifiedSaveModal').then((m) => ({ default: m.UnifiedSaveModal }))
 );
+const BatchImportModal = lazy(() =>
+  import('../components/BatchImportModal').then((m) => ({ default: m.BatchImportModal }))
+);
 
 export function App() {
   const engineRef = useRef<GeometryEngine | null>(null);
@@ -63,6 +66,7 @@ export function App() {
   const helpOpen = useUIStore((s) => s.helpOpen);
   const activeWorkspace = useUIStore((s) => s.activeWorkspace);
   const unifiedSaveOpen = useUIStore((s) => s.unifiedSaveOpen);
+  const batchImportOpen = useUIStore((s) => s.batchImportOpen);
 
   const getCascadeDeleteIds = useDocumentStore((s) => s.getCascadeDeleteIds);
   const deleteObject = useDocumentStore((s) => s.deleteObject);
@@ -333,6 +337,14 @@ export function App() {
             >
               {locale === 'th' ? 'เปิดคลังชุดสื่อ / นำเข้า .thaigeodeck' : 'Open Deck Library / .thaigeodeck'}
             </button>
+            <button
+              type="button"
+              data-testid="deck-empty-batch-import"
+              onClick={() => useUIStore.getState().setBatchImportOpen(true)}
+              className="h-9 px-3 rounded-lg border border-indigo-300 dark:border-indigo-700 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 font-medium cursor-pointer"
+            >
+              {locale === 'th' ? 'นำเข้าหลายไฟล์ (.ggb / .thaigeo)' : 'Batch Import (.ggb / .thaigeo)'}
+            </button>
           </aside>
         )}
 
@@ -366,6 +378,7 @@ export function App() {
         {exportDialogOpen && <ExportFigureModal />}
         {helpOpen && <QuickHelpModal />}
         {unifiedSaveOpen && <UnifiedSaveModal />}
+        {batchImportOpen && <BatchImportModal />}
       </Suspense>
 
       {/* Dependency-Aware Cascade Deletion Confirmation Dialog */}
