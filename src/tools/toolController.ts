@@ -233,6 +233,7 @@ export class ToolController {
         !targetDef ||
         (!isEffectiveLinear(doc, targetDef) &&
           !isEffectiveCircle(doc, targetDef) &&
+          targetDef.kind !== 'circular_arc' &&
           !isEffectivePolygon(doc, targetDef))
       ) {
         return {
@@ -295,7 +296,7 @@ export class ToolController {
     // --- Phase 3 / A5.1C: Intersect (supports transformed lines & circles) ---
     if (this.tool === 'intersect') {
       const hitDef = ctx.hitObjectId ? doc.objects[ctx.hitObjectId] : undefined;
-      if (!hitDef || (!isEffectiveLinear(doc, hitDef) && !isEffectiveCircle(doc, hitDef))) {
+      if (!hitDef || (!isEffectiveLinear(doc, hitDef) && !isEffectiveCircle(doc, hitDef) && hitDef.kind !== 'circular_arc')) {
         return {
           preview: null,
           hint: this.stepHint(doc, locale),

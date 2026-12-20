@@ -173,6 +173,7 @@ export interface Messages {
     transformed_object: string;
     function_plot: string;
     parametric_curve: string;
+    circular_arc: string;
     conic_parabola: string;
     conic_ellipse: string;
     conic_hyperbola: string;
@@ -431,6 +432,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       transformed_object: 'วัตถุแปลงเรขาคณิต',
       function_plot: 'กราฟฟังก์ชัน',
       parametric_curve: 'เส้นโค้งพาราเมตริก',
+      circular_arc: 'ส่วนโค้งวงกลม',
       conic_parabola: 'พาราโบลา',
       conic_ellipse: 'วงรี',
       conic_hyperbola: 'ไฮเพอร์โบลา',
@@ -687,6 +689,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       transformed_object: 'Transformed Object',
       function_plot: 'Function Graph',
       parametric_curve: 'Parametric Curve',
+      circular_arc: 'Circular Arc',
       conic_parabola: 'Parabola',
       conic_ellipse: 'Ellipse',
       conic_hyperbola: 'Hyperbola',

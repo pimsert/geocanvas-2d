@@ -14,4 +14,4 @@
 | **Phase 8 (Stage B1)** | `phase-8-production-release` | **Final `1.0.0` Prepared (PR #9 Draft → `main`)** | Version `1.0.0`, no OSS license added per owner, awaiting final SHA approval |
 | **Phase 8 (Stage B2)** | *(Pending Final SHA Approval)* | Not Executed | Merge to `main`, Production deploy, `v1.0.0` release tag |
 
-| **v1.3 Import Preview** | `feat/v1.3-ggb-import` | Alpha — awaiting CI and owner UAT | 323/338 private fixture elements imported; partial support, no main merge; see GEOGEBRA_IMPORT.md |
+| **v1.3 Import Preview** | `feat/v1.3-ggb-import` | Alpha — awaiting CI and owner UAT | 338/338 private fixture elements imported (alpha.2); partial format support, no main merge; see GEOGEBRA_IMPORT.md |

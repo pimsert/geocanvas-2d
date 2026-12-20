@@ -34,7 +34,7 @@ function coords(e: Element | undefined): [number, number] | undefined {
 function style(e: Element, notes: Set<string>): GeoStyle {
   const type = attr(e, 'type');
   const base = type === 'point' ? DEFAULT_POINT_STYLE : type === 'polygon' ? DEFAULT_POLYGON_STYLE :
-    type === 'conic' ? DEFAULT_CIRCLE_STYLE : type === 'angle' ? DEFAULT_MEASUREMENT_STYLE : DEFAULT_LINE_STYLE;
+    (type === 'conic' || type === 'conicpart') ? DEFAULT_CIRCLE_STYLE : type === 'angle' ? DEFAULT_MEASUREMENT_STYLE : DEFAULT_LINE_STYLE;
   const color = child(e, 'objColor');
   const rgb = ['r', 'g', 'b'].map(k => num(color, k));
   const hex = rgb.every(n => Number.isInteger(n) && n >= 0 && n <= 255)
@@ -133,6 +133,7 @@ export function importGgbXml(xml: string, title: string, locale: 'th' | 'en'): G
   const evaluate = () => evaluateDocument({ ...doc });
   const point = (id: string) => { const def = doc.objects[id]; return !!def && isPointKind(def.kind); };
   const linear = (id: string) => ['line_two_points', 'segment_two_points', 'ray_two_points', 'parallel_line', 'perpendicular_line', 'perpendicular_bisector', 'angle_bisector', 'tangent_line'].includes(doc.objects[id]?.kind ?? '');
+  const arc = (id: string) => doc.objects[id]?.kind === 'circular_arc';
   const circle = (id: string) => ['circle_center_point', 'circle_center_radius', 'circle_three_points'].includes(doc.objects[id]?.kind ?? '');
   const pair = (kind: string, a: string, b: string) => ({ kind, parents: [a,b], p1: a, p2: b });
   const pointError = (ev: EvaluatedObject | undefined, xy: [number,number]) =>
@@ -187,6 +188,10 @@ export function importGgbXml(xml: string, title: string, locale: 'th' | 'en'): G
         insert(label,{kind:'circle_center_radius',parents:[p],center:p,radius:Number(args[1])});
       else if (name === 'Circle' && a.length === 3 && a.every(point))
         insert(label,{...pair('circle_three_points',p,q),parents:[p,q,r],p3:r});
+      else if (name === 'CircleArc' && a.length === 3 && a.every(point))
+        insert(label,{kind:'circular_arc',parents:[p,q,r],arcMode:'center_start_end'});
+      else if (name === 'Semicircle' && a.length === 2 && a.every(point))
+        insert(label,{kind:'circular_arc',parents:[p,q],arcMode:'semicircle'});
       else if (name === 'Polygon' && a.length >= 3 && a.every(point)) {
         insert(label,{kind:a.length===3?'triangle':'polygon',parents:a,vertices:a});
         for (let i=1;i<out.length && i<=a.length;i++) if (source.has(out[i]!)) insert(out[i]!,pair('segment_two_points',a[i-1]!,a[i%a.length]!));
@@ -203,7 +208,7 @@ export function importGgbXml(xml: string, title: string, locale: 'th' | 'en'): G
         const projection = xy && ev && projectPointOntoObject(...xy,ev);
         if (projection) insert(label,{kind:'point_on_object',parents:[p],targetId:p,paramType:projection.paramType,parameter:projection.parameter,edgeIndex:projection.edgeIndex});
       }
-      else if (name === 'Intersect' && (a.length === 2 || (a.length === 3 && /^[12]$/.test(args[2] ?? ''))) && [p,q].every(v=>linear(v)||circle(v))) {
+      else if (name === 'Intersect' && (a.length === 2 || (a.length === 3 && /^[12]$/.test(args[2] ?? ''))) && [p,q].every(v=>linear(v)||circle(v)||arc(v))) {
         const base = {kind:'intersection_point',parents:[p,q],obj1:p,obj2:q};
         let previous: number | undefined;
         for (const l of outputs) {
@@ -235,9 +240,11 @@ export function importGgbXml(xml: string, title: string, locale: 'th' | 'en'): G
         if (outputs[1]) insert(outputs[1],{...base,branchIndex:1-selected});
       }
       else if (name === 'Angle' && a.length===3 && a.every(point)) {
-        const value=num(child(source.get(label)!,'value'),'val');
-        if (value>Math.PI+1e-8) throw new Error('Reflex angle not supported');
-        insert(label,{kind:'measurement',parents:[p,q,r],metric:'angle_three_points',displayUnit:'deg'});
+        const element=source.get(label)!;
+        const value=num(child(element,'value'),'val');
+        const oriented=num(child(element,'angleStyle'),'val')===1;
+        if (!oriented && value>Math.PI+1e-8) throw new Error('Unsupported angle style');
+        insert(label,{kind:'measurement',parents:[p,q,r],metric:oriented?'angle_three_points_ccw':'angle_three_points',displayUnit:'deg'});
       }
     } catch {
       // A failed command must not leave orphaned partial outputs/helpers.
@@ -256,6 +263,11 @@ export function importGgbXml(xml: string, title: string, locale: 'th' | 'en'): G
     const e=source.get(label)!;
     const xy=attr(e,'type')==='point'?coords(e):undefined;
     if (xy && pointError(finalEval.get(id),xy)>1e-5*Math.max(1,Math.hypot(...xy))) notes.add(label+': saved coordinate differs from reconstructed geometry');
+    if (attr(e,'type')==='angle') {
+      const saved=num(child(e,'value'),'val'), ev=finalEval.get(id);
+      if (Number.isFinite(saved) && (ev?.kind!=='measurement' || ev.value===undefined || Math.abs(ev.value-saved)>1e-5))
+        notes.add(label+': saved angle differs from reconstructed geometry');
+    }
     if (['line','segment'].includes(attr(e,'type') ?? '') && lineError(finalEval.get(id),e)>1e-5) notes.add(label+': saved line differs from reconstructed geometry');
 
   }

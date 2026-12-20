@@ -595,8 +595,8 @@ function compileNamedCommand(
       if (args.length !== 2) return { ok: false, error: 'Intersect(obj1, obj2) expects 2 arguments' };
       const o1 = reqObj(args[0]!);
       const o2 = reqObj(args[1]!);
-      const o1Valid = Boolean(o1 && (isEffectiveLinear(doc, o1) || isEffectiveCircle(doc, o1)));
-      const o2Valid = Boolean(o2 && (isEffectiveLinear(doc, o2) || isEffectiveCircle(doc, o2)));
+      const o1Valid = Boolean(o1 && (isEffectiveLinear(doc, o1) || isEffectiveCircle(doc, o1) || o1.kind === 'circular_arc'));
+      const o2Valid = Boolean(o2 && (isEffectiveLinear(doc, o2) || isEffectiveCircle(doc, o2) || o2.kind === 'circular_arc'));
       if (!o1 || !o2 || !o1Valid || !o2Valid) {
         return { ok: false, error: 'Intersect requires two lines or circles (including transformed lines/circles)' };
       }

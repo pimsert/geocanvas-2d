@@ -122,6 +122,7 @@ export interface SceneCurve {
   kind:
     | 'function_plot'
     | 'parametric_curve'
+    | 'circular_arc'
     | 'conic_parabola'
     | 'conic_ellipse'
     | 'conic_hyperbola'
@@ -780,6 +781,7 @@ export function buildExportScene(
     if (
       (def.kind === 'function_plot' ||
         def.kind === 'parametric_curve' ||
+        def.kind === 'circular_arc' ||
         def.kind === 'conic_parabola' ||
         def.kind === 'conic_ellipse' ||
         def.kind === 'conic_hyperbola' ||
@@ -984,7 +986,7 @@ export function buildExportScene(
 
     if (
       def.kind === 'measurement' &&
-      def.metric === 'angle_three_points' &&
+      (def.metric === 'angle_three_points' || def.metric === 'angle_three_points_ccw') &&
       ev.kind === 'measurement' &&
       ev.angleVertices &&
       ev.angleDeg !== undefined
@@ -996,9 +998,11 @@ export function buildExportScene(
       while (delta > Math.PI) delta -= 2 * Math.PI;
       while (delta < -Math.PI) delta += 2 * Math.PI;
       const r = 0.7;
+      delta = ev.angleSweep ?? delta;
+      const steps = Math.max(24, Math.ceil(Math.abs(delta)*24/Math.PI));
       const arc: Vec2[] = [];
-      for (let i = 0; i <= 24; i++) {
-        const ang = a1 + (delta * i) / 24;
+      for (let i = 0; i <= steps; i++) {
+        const ang = a1 + (delta * i) / steps;
         arc.push([pB[0] + r * Math.cos(ang), pB[1] + r * Math.sin(ang)]);
       }
       const mid = a1 + delta / 2;

@@ -158,6 +158,7 @@ export const ConstrainedParamTypeSchema = z.enum([
   'polygon_boundary',
   'function_graph',
   'parametric_curve',
+  'circular_arc',
 ]);
 
 export type ConstrainedParamType = z.infer<typeof ConstrainedParamTypeSchema>;
@@ -440,6 +441,7 @@ export const MeasurementMetricSchema = z.enum([
   'segment_length',
   'distance_point_line',
   'angle_three_points',
+  'angle_three_points_ccw',
   'angle_lines',
   'polygon_perimeter',
   'polygon_area',
@@ -498,6 +500,13 @@ export const FunctionPlotSchema = z.object({
   domainMin: z.number().finite().optional(),
   domainMax: z.number().finite().optional(),
 });
+
+export const CircularArcSchema = z.object({
+  ...BaseObjectFields,
+  kind: z.literal('circular_arc'),
+  parents: z.union([z.tuple([z.string().min(1), z.string().min(1)]), z.tuple([z.string().min(1), z.string().min(1), z.string().min(1)])]),
+  arcMode: z.enum(['semicircle', 'center_start_end']),
+}).refine(def => def.parents.length === (def.arcMode === 'semicircle' ? 2 : 3), {message:'Invalid circular arc parent count'});
 
 export const ParametricCurveSchema = z.object({
   ...BaseObjectFields,
@@ -814,6 +823,7 @@ export const GeoObjectDefinitionSchema = z.discriminatedUnion('kind', [
   TransformedObjectSchema,
   FunctionPlotSchema,
   ParametricCurveSchema,
+  CircularArcSchema,
   ConicParabolaSchema,
   ConicEllipseSchema,
   ConicHyperbolaSchema,
@@ -1267,6 +1277,7 @@ export function isCurveOrConicKind(kind: GeoObjectKind): boolean {
   return (
     kind === 'function_plot' ||
     kind === 'parametric_curve' ||
+    kind === 'circular_arc' ||
     kind === 'conic_parabola' ||
     kind === 'conic_ellipse' ||
     kind === 'conic_hyperbola' ||

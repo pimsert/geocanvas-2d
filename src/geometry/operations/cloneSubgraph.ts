@@ -188,6 +188,7 @@ export function buildClonedSubgraph(
       case 'numeric_expression':
         copy.expression = remapExpr(copy.expression);
         break;
+      case 'circular_arc':
       case 'measurement':
         break;
       case 'point_expression':

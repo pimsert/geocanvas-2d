@@ -264,7 +264,7 @@ export function getAvailableDynamicValueKinds(
     return ['components', 'magnitude'];
   }
   if (def.kind === 'measurement') {
-    return def.metric === 'angle_three_points' || def.metric === 'angle_lines'
+    return def.metric === 'angle_three_points' || def.metric === 'angle_three_points_ccw' || def.metric === 'angle_lines'
       ? ['angle_deg', 'angle_rad']
       : ['value'];
   }
@@ -454,11 +454,11 @@ export function formatDynamicValueLatex(
   // Angles
   if (
     def.kind === 'measurement' &&
-    (def.metric === 'angle_three_points' || def.metric === 'angle_lines') &&
-    'value' in ev &&
+    (def.metric === 'angle_three_points' || def.metric === 'angle_three_points_ccw' || def.metric === 'angle_lines') &&
+    ev.kind === 'measurement' &&
     ev.value !== undefined
   ) {
-    const deg = ev.value;
+    const deg = ev.angleDeg ?? ev.value * 180 / Math.PI;
     if (kind === 'angle_rad' || def.style.labelValueAngleUnit === 'rad') {
       return { latex: `${fmt((deg * Math.PI) / 180)}\\,\\text{rad}`, isApproximate: false, defined: true };
     }

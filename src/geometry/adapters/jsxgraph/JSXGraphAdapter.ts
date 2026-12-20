@@ -220,7 +220,8 @@ function buildAngleArcXY(
   while (delta > Math.PI) delta -= 2 * Math.PI;
   while (delta < -Math.PI) delta += 2 * Math.PI;
   const r = 0.7;
-  const steps = 24;
+  delta = ev.angleSweep ?? delta;
+  const steps = Math.max(24, Math.ceil(Math.abs(delta)*24/Math.PI));
   const xs: number[] = [];
   const ys: number[] = [];
   for (let i = 0; i <= steps; i++) {
@@ -809,6 +810,7 @@ export class JSXGraphAdapter implements GeometryEngine {
       } else if (
         (ev.kind === 'function_plot' ||
           ev.kind === 'parametric_curve' ||
+          ev.kind === 'circular_arc' ||
           isConicKind(ev.kind)) &&
         'segments' in ev &&
         ev.segments
@@ -1355,7 +1357,7 @@ export class JSXGraphAdapter implements GeometryEngine {
     }
 
     // Phase 4: Angle measurement arc + degree label
-    if (def.kind === 'measurement' && def.metric === 'angle_three_points') {
+    if (def.kind === 'measurement' && (def.metric === 'angle_three_points' || def.metric === 'angle_three_points_ccw')) {
       const arcData = buildAngleArcXY(ev);
       const arc = this.board.create('curve', [arcData.xs, arcData.ys], {
         name: def.name,
@@ -1831,6 +1833,7 @@ export class JSXGraphAdapter implements GeometryEngine {
     if (
       def.kind === 'function_plot' ||
       def.kind === 'parametric_curve' ||
+      def.kind === 'circular_arc' ||
       def.kind === 'implicit_curve' ||
       isConicKind(def.kind) ||
       isMarkerKind(def.kind)
@@ -2045,7 +2048,7 @@ export class JSXGraphAdapter implements GeometryEngine {
       return;
     }
 
-    if (def.kind === 'measurement' && def.metric === 'angle_three_points') {
+    if (def.kind === 'measurement' && (def.metric === 'angle_three_points' || def.metric === 'angle_three_points_ccw')) {
       const arcData = buildAngleArcXY(ev);
       const curve = entry.primary as unknown as RuntimeElement & { dataX: number[]; dataY: number[] };
       curve.dataX = arcData.xs;
@@ -2233,6 +2236,7 @@ export class JSXGraphAdapter implements GeometryEngine {
     if (
       def.kind === 'function_plot' ||
       def.kind === 'parametric_curve' ||
+      def.kind === 'circular_arc' ||
       def.kind === 'implicit_curve' ||
       isConicKind(def.kind) ||
       isMarkerKind(def.kind)

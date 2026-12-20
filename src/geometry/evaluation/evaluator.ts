@@ -6,6 +6,7 @@ import {
   computePerpendicularBisector,
   computePerpendicularLine,
 } from '../constructions/derived';
+import { arcPoint, constructCircularArc, containsArcPoint, projectArcPoint, sampleCircularArc, type CircularArc } from '../constructions/circularArc';
 import { resolveDynamicLabelText } from '../../mathematics/latexSafety';
 import {
   extractQuadraticFromEquation,
@@ -187,6 +188,7 @@ export interface EvaluatedNumeric extends EvaluatedBase {
   kind: 'numeric_slider' | 'numeric_expression' | 'measurement';
   value?: number;
   angleDeg?: number;
+  angleSweep?: number;
   angleVertices?: readonly [Vec2, Vec2, Vec2];
 }
 
@@ -210,8 +212,9 @@ export interface EvaluatedTransformed extends EvaluatedBase {
 }
 
 export interface EvaluatedCurve extends EvaluatedBase {
-  kind: 'function_plot' | 'parametric_curve' | 'conic_parabola' | 'conic_ellipse' | 'conic_hyperbola';
+  kind: 'function_plot' | 'parametric_curve' | 'circular_arc' | 'conic_parabola' | 'conic_ellipse' | 'conic_hyperbola';
   segments?: PolylineSegment[];
+  arc?: CircularArc;
   conicCenter?: Vec2;
   conicVertex?: Vec2;
   semiMajorA?: number;
@@ -612,6 +615,11 @@ function evaluateConstrainedPoint(
     return { status: 'defined', x: parameter, y: r.value };
   }
 
+  if (paramType === 'circular_arc' && targetEval.kind === 'circular_arc' && targetEval.arc) {
+    const [x,y] = arcPoint(targetEval.arc,parameter);
+    return {status:'defined',x,y};
+  }
+
   if (paramType === 'parametric_curve' && targetEval.kind === 'parametric_curve' && targetEval.evalParam) {
     const r = targetEval.evalParam(parameter);
     if (!r.ok) return { status: 'undefined', reason: 'outside_curve_domain' };
@@ -627,6 +635,10 @@ export function projectPointOntoObject(
   targetEval: EvaluatedObject
 ): { paramType: ConstrainedParamType; parameter: number; edgeIndex?: number; x: number; y: number } | null {
   if (targetEval.status !== 'defined') return null;
+
+  if (targetEval.kind === 'circular_arc' && targetEval.arc) {
+    return {paramType:'circular_arc',...projectArcPoint(targetEval.arc,[x,y])};
+  }
 
   if (targetEval.kind === 'function_plot' && targetEval.evalFn) {
     const r = targetEval.evalFn(x, 0);
@@ -797,6 +809,7 @@ export function evaluateDocument(
       case 'measurement': {
         let val: number | null = null;
         let angleDeg: number | undefined;
+        let angleSweep: number | undefined;
         let angleVertices: readonly [Vec2, Vec2, Vec2] | undefined;
         let reason = 'parent_undefined';
 
@@ -822,7 +835,8 @@ export function evaluateDocument(
             }
             break;
           }
-          case 'angle_three_points': {
+          case 'angle_three_points':
+          case 'angle_three_points_ccw': {
             const a = def.parents[0] ? getDefinedPoint(result, def.parents[0]) : null;
             const b = def.parents[1] ? getDefinedPoint(result, def.parents[1]) : null;
             const c = def.parents[2] ? getDefinedPoint(result, def.parents[2]) : null;
@@ -836,9 +850,10 @@ export function evaluateDocument(
                 reason = 'zero_length_arm';
               } else {
                 // Numerically stable atan2-based oriented angle in [0, 2π), and unoriented interior in [0, π]
-                const raw = Math.atan2(Math.abs(ux * vy - uy * vx), ux * vx + uy * vy);
-                val = raw;
-                angleDeg = (raw * 180) / Math.PI;
+                const signed = Math.atan2(ux * vy - uy * vx, ux * vx + uy * vy);
+                angleSweep = def.metric === 'angle_three_points_ccw' ? normalizeAngle(signed) : signed;
+                val = Math.abs(angleSweep);
+                angleDeg = (val * 180) / Math.PI;
                 angleVertices = [a, b, c];
               }
             }
@@ -911,6 +926,7 @@ export function evaluateDocument(
             value: val,
             ...(angleDeg !== undefined ? { angleDeg } : {}),
             ...(angleVertices ? { angleVertices } : {}),
+            ...(angleSweep !== undefined ? { angleSweep } : {}),
           });
         }
         break;
@@ -1237,8 +1253,13 @@ export function evaluateDocument(
       case 'intersection_point': {
         const l1 = getDefinedLinear(result, def.obj1);
         const l2 = getDefinedLinear(result, def.obj2);
-        const c1 = getDefinedCircle(result, def.obj1);
-        const c2 = getDefinedCircle(result, def.obj2);
+        const a1 = result.get(def.obj1);
+        const a2 = result.get(def.obj2);
+        const arc1 = a1?.kind === 'circular_arc' ? a1.arc : undefined;
+        const arc2 = a2?.kind === 'circular_arc' ? a2.arc : undefined;
+        const c1 = getDefinedCircle(result, def.obj1) ?? arc1;
+        const c2 = getDefinedCircle(result, def.obj2) ?? arc2;
+        const inDomain = (p: Vec2) => (!arc1 || containsArcPoint(arc1,p)) && (!arc2 || containsArcPoint(arc2,p));
 
         let res;
         if (l1 && l2) res = intersectLinearLinear(l1, l2);
@@ -1252,7 +1273,7 @@ export function evaluateDocument(
 
         if (res.branches) {
           const branchPt = res.branches[def.branchIndex];
-          if (branchPt) {
+          if (branchPt && inDomain(branchPt)) {
             result.set(id, { id, kind: def.kind, status: 'defined', x: branchPt[0], y: branchPt[1] });
           } else {
             result.set(id, {
@@ -1262,10 +1283,10 @@ export function evaluateDocument(
               reason: res.reason ?? 'outside_finite_domain',
             });
           }
-        } else if (res.classification === 'one' && res.points[0]) {
+        } else if (res.classification === 'one' && res.points[0] && inDomain(res.points[0])) {
           const [ix, iy] = res.points[0];
           result.set(id, { id, kind: def.kind, status: 'defined', x: ix, y: iy });
-        } else if (res.classification === 'two' && res.points[def.branchIndex]) {
+        } else if (res.classification === 'two' && res.points[def.branchIndex] && inDomain(res.points[def.branchIndex]!)) {
           const [ix, iy] = res.points[def.branchIndex]!;
           result.set(id, { id, kind: def.kind, status: 'defined', x: ix, y: iy });
         } else {
@@ -1644,6 +1665,15 @@ export function evaluateDocument(
           segments,
           evalFn,
         });
+        break;
+      }
+
+      case 'circular_arc': {
+        const points = def.parents.map(p => getDefinedPoint(result,p));
+        const arc = points.every(p => p !== null) ? constructCircularArc(points as Vec2[],def.arcMode) : null;
+        result.set(id, arc
+          ? {id,kind:def.kind,status:'defined',arc,segments:[sampleCircularArc(arc)]}
+          : {id,kind:def.kind,status:points.some(p=>p===null)?'undefined':'degenerate',reason:'invalid_arc'});
         break;
       }
 

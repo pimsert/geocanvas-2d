@@ -2,6 +2,13 @@
 
 All notable changes to **ThaiGeo Studio** are documented in this file.
 
+## [1.3.0-alpha.2] — Circular Arcs & Oriented Angles (unreleased)
+
+- Native dynamic circular arcs, semicircles and CCW three-point angles, with exact supporting-circle intersection and arc-domain filtering.
+- Reconstruct all 338 objects in the six private geometry samples (up from 323); no saved-coordinate, line or angle diagnostic mismatches.
+- Fix automatic angle label conversion from radians to degrees. New object kinds require alpha.2 or later for editing.
+- Render and export arc geometry via the shared mathematical evaluation model. Browser acceptance remains pending.
+
 ## [1.3.0-alpha.1] — GeoGebra Import Preview (unreleased)
 
 - Import supported 2D geometry from a local .ggb ZIP file as a new editable project, with a review/confirmation step and explicit omissions.
