@@ -10,8 +10,6 @@ import {
   Layers,
   ListOrdered,
   Moon,
-  PanelLeft,
-  PanelRight,
   Presentation,
   Redo2,
   Save,
@@ -44,12 +42,8 @@ export function Header({ onResetViewport }: HeaderProps) {
 
   const locale = useUIStore((s) => s.locale);
   const theme = useUIStore((s) => s.theme);
-  const explorerOpen = useUIStore((s) => s.explorerOpen);
-  const inspectorOpen = useUIStore((s) => s.inspectorOpen);
   const toggleTheme = useUIStore((s) => s.toggleTheme);
   const toggleLocale = useUIStore((s) => s.toggleLocale);
-  const toggleExplorer = useUIStore((s) => s.toggleExplorer);
-  const toggleInspector = useUIStore((s) => s.toggleInspector);
   const setSelectedId = useUIStore((s) => s.setSelectedId);
   const setActiveTool = useUIStore((s) => s.setActiveTool);
 
@@ -153,19 +147,8 @@ export function Header({ onResetViewport }: HeaderProps) {
 
   return (
     <header className="h-12 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-3 flex items-center justify-between gap-2 shrink-0 z-40">
-      {/* Left: Brand, File, Demo & History */}
+      {/* Left: Brand, Workspace Switcher, File, Demo & History */}
       <div className="flex items-center gap-1.5 min-w-0">
-        <button
-          type="button"
-          onClick={toggleExplorer}
-          className={iconBtnClass(explorerOpen)}
-          title={t.menus.toggleExplorer}
-          aria-label={t.menus.toggleExplorer}
-          data-testid="btn-toggle-explorer"
-        >
-          <PanelLeft className="w-4 h-4" />
-        </button>
-
         <div className="flex items-center gap-2 min-w-0">
           <div className="w-7 h-7 rounded-lg bg-indigo-600 text-white flex items-center justify-center shrink-0 font-bold text-xs tracking-tight shadow-xs">
             TG
@@ -386,6 +369,27 @@ export function Header({ onResetViewport }: HeaderProps) {
                   >
                     <Layers className="w-3.5 h-3.5 shrink-0" />
                     <span>{isTh ? 'เพิ่มรูปนี้เข้า Lesson Deck' : 'Add Current Figure to Lesson Deck'}</span>
+                  </button>
+                )}
+                {activeDeck && (
+                  <button
+                    type="button"
+                    data-testid="menu-close-deck"
+                    onClick={() => {
+                      setFileMenuOpen(false);
+                      const ds = useDeckStore.getState();
+                      if (ds.saveStatus === 'unsaved') {
+                        setPendingGuardAction({
+                          label: isTh ? 'ปิดชุดสื่อการสอน' : 'Close Lesson Deck',
+                          onDiscard: () => ds.closeDeck(),
+                        });
+                      } else {
+                        ds.closeDeck();
+                      }
+                    }}
+                    className="w-full text-left px-3 py-1.5 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-rose-600 dark:text-rose-400 cursor-pointer"
+                  >
+                    {isTh ? 'ปิดชุดสื่อการสอน (Close Deck)' : 'Close Lesson Deck'}
                   </button>
                 )}
               </div>
@@ -617,17 +621,6 @@ export function Header({ onResetViewport }: HeaderProps) {
           data-testid="btn-help"
         >
           <HelpCircle className="w-4 h-4" />
-        </button>
-
-        <button
-          type="button"
-          onClick={toggleInspector}
-          className={iconBtnClass(inspectorOpen)}
-          title={t.menus.toggleInspector}
-          aria-label={t.menus.toggleInspector}
-          data-testid="btn-toggle-inspector"
-        >
-          <PanelRight className="w-4 h-4" />
         </button>
       </div>
     </header>

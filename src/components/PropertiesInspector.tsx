@@ -1,4 +1,4 @@
-import { Eye, EyeOff, Lock, Trash2, Unlock } from 'lucide-react';
+import { Eye, EyeOff, Lock, PanelRightClose, Trash2, Unlock } from 'lucide-react';
 import {
   COLOR_PALETTE,
   MAX_REGULAR_SIDES,
@@ -23,6 +23,7 @@ import { PolarCurveSection } from './PolarCurveSection';
 
 export function PropertiesInspector() {
   const locale = useUIStore((s) => s.locale);
+  const toggleInspector = useUIStore((s) => s.toggleInspector);
   const selectedId = useUIStore((s) => s.selectedId);
   const selectedIds = useUIStore((s) => s.selectedIds);
   const setSelectedId = useUIStore((s) => s.setSelectedId);
@@ -93,10 +94,20 @@ export function PropertiesInspector() {
       data-testid="properties-inspector"
       className="w-64 lg:w-72 h-full bg-white dark:bg-slate-900 border-l border-slate-200 dark:border-slate-800 flex flex-col shrink-0"
     >
-      <div className="px-3.5 py-2.5 border-b border-slate-200 dark:border-slate-800">
+      <div className="px-3.5 py-2.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
         <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
           {t.inspector.title}
         </h2>
+        <button
+          type="button"
+          onClick={toggleInspector}
+          data-testid="btn-toggle-inspector"
+          title={t.menus.toggleInspector}
+          aria-label={t.menus.toggleInspector}
+          className="p-1 rounded-md text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-800 dark:hover:text-slate-200 cursor-pointer"
+        >
+          <PanelRightClose className="w-3.5 h-3.5" />
+        </button>
       </div>
 
       {selectedIds.length > 1 ? (

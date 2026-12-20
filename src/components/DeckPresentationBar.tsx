@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   BookmarkCheck,
   ChevronLeft,
@@ -7,6 +7,9 @@ import {
   Maximize2,
   Minimize2,
   Minus,
+  MoreHorizontal,
+  Pin,
+  PinOff,
   Plus,
   RotateCcw,
   Save,
@@ -27,12 +30,13 @@ interface DeckPresentationBarProps {
   engineRef: React.MutableRefObject<GeometryEngine | null>;
 }
 
+const AUTO_HIDE_MS = 3800;
+
 /**
- * Classroom Presentation Bar for Interactive Lesson Decks (Phase A6.3 & A4.2).
- * - Preserves full interactive point dragging, sliders, zoom, pan & dynamic labels.
- * - Keeps temporary per-slide edits isolated from saved teaching slides until explicitly saved.
- * - Presentation View Consistency: Auto Fit (default), Saved View, and Uniform Scale.
- * - Auto Fit runs ONLY on slide open / mode change / Fit View / resize — NEVER on point drag!
+ * Single-Row Auto-Hide Presentation Toolbar for Interactive Lesson Decks (Phase A4.3).
+ * - Compact single-row layout on Desktop; secondary controls move to Overflow Menu on narrow screens.
+ * - Auto-hides after ~3.8s of inactivity unless pinned, focused, or a menu/notes popover is open.
+ * - Bottom hot-zone reveals the toolbar on pointer hover or touch tap.
  */
 export function DeckPresentationBar({ engineRef }: DeckPresentationBarProps) {
   const activeDeck = useDeckStore((s) => s.activeDeck);
@@ -52,8 +56,36 @@ export function DeckPresentationBar({ engineRef }: DeckPresentationBarProps) {
   const isTh = locale === 'th';
 
   const [showNotes, setShowNotes] = useState(false);
+  const [overflowOpen, setOverflowOpen] = useState(false);
+  const [pinned, setPinned] = useState(false);
+  const [toolbarVisible, setToolbarVisible] = useState(true);
+  const [hasFocusInside, setHasFocusInside] = useState(false);
   const [savedNotice, setSavedNotice] = useState<'slide' | 'view' | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(Boolean(document.fullscreenElement));
+  const hideTimerRef = useRef<number | null>(null);
+
+  const scheduleAutoHide = useCallback(() => {
+    if (hideTimerRef.current !== null) {
+      window.clearTimeout(hideTimerRef.current);
+      hideTimerRef.current = null;
+    }
+    if (pinned || overflowOpen || showNotes || hasFocusInside) return;
+    hideTimerRef.current = window.setTimeout(() => {
+      setToolbarVisible(false);
+    }, AUTO_HIDE_MS);
+  }, [pinned, overflowOpen, showNotes, hasFocusInside]);
+
+  const revealToolbar = useCallback(() => {
+    setToolbarVisible(true);
+    scheduleAutoHide();
+  }, [scheduleAutoHide]);
+
+  useEffect(() => {
+    scheduleAutoHide();
+    return () => {
+      if (hideTimerRef.current !== null) window.clearTimeout(hideTimerRef.current);
+    };
+  }, [scheduleAutoHide]);
 
   const applyPresentationViewport = useCallback(
     (modeOverride?: PresentationViewMode) => {
@@ -104,7 +136,7 @@ export function DeckPresentationBar({ engineRef }: DeckPresentationBarProps) {
     };
   }, [engineRef, applyPresentationViewport]);
 
-  // ArrowLeft / ArrowRight classroom slide navigation (never interferes with inputs/selects/contenteditable)
+  // ArrowLeft / ArrowRight classroom slide navigation
   useEffect(() => {
     if (!activeDeck) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -122,14 +154,16 @@ export function DeckPresentationBar({ engineRef }: DeckPresentationBarProps) {
       if (e.key === 'ArrowRight') {
         e.preventDefault();
         useDeckStore.getState().nextSlide();
+        revealToolbar();
       } else if (e.key === 'ArrowLeft') {
         e.preventDefault();
         useDeckStore.getState().prevSlide();
+        revealToolbar();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeDeck]);
+  }, [activeDeck, revealToolbar]);
 
   if (!activeDeck) return null;
   const slide = activeDeck.slides[activeSlideIndex];
@@ -169,217 +203,321 @@ export function DeckPresentationBar({ engineRef }: DeckPresentationBarProps) {
     applyPresentationViewport('saved_view');
   };
 
+  const isShown = toolbarVisible || pinned || overflowOpen || showNotes || hasFocusInside;
+
   return (
-    <div
-      data-testid="deck-presentation-bar"
-      className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 flex flex-col items-center gap-2 max-w-[96vw]"
-    >
-      {showNotes && slide.notes.trim() && (
-        <div
-          data-testid="deck-presentation-notes"
-          className="px-4 py-2 rounded-xl bg-slate-900/90 text-slate-100 text-xs max-w-lg shadow-xl border border-slate-700"
-        >
-          {slide.notes}
-        </div>
-      )}
+    <>
+      {/* Bottom Hot Zone to reveal auto-hidden Presentation Toolbar on hover or touch */}
+      <div
+        data-testid="pres-hot-zone"
+        onMouseEnter={revealToolbar}
+        onTouchStart={revealToolbar}
+        onClick={revealToolbar}
+        className="fixed bottom-0 inset-x-0 h-10 z-40"
+      />
 
-      <div className="flex flex-wrap items-center justify-center gap-1.5 px-3 py-2 rounded-2xl bg-slate-900/92 text-white shadow-2xl border border-slate-700/80 text-xs backdrop-blur-sm">
-        <button
-          type="button"
-          data-testid="btn-present-prev"
-          disabled={activeSlideIndex === 0}
-          onClick={prevSlide}
-          className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-35 cursor-pointer"
-          aria-label="Previous slide"
-        >
-          <ChevronLeft className="w-4 h-4" />
-        </button>
-
-        <div className="px-2 text-center min-w-[120px]">
-          <span
-            data-testid="present-slide-counter"
-            className="font-mono-math font-bold text-indigo-300 mr-2"
-          >
-            {activeSlideIndex + 1} / {activeDeck.slides.length}
-          </span>
-          <span data-testid="present-slide-title" className="font-semibold">
-            {slide.title}
-          </span>
-        </div>
-
-        <button
-          type="button"
-          data-testid="btn-present-next"
-          disabled={activeSlideIndex >= activeDeck.slides.length - 1}
-          onClick={nextSlide}
-          className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-35 cursor-pointer"
-          aria-label="Next slide"
-        >
-          <ChevronRight className="w-4 h-4" />
-        </button>
-
-        <div className="w-px h-5 bg-slate-700 mx-0.5" />
-
-        {/* Phase A4.2: Presentation View Consistency Controls */}
-        <select
-          data-testid="pres-view-mode"
-          aria-label={isTh ? 'โหมดมุมมองนำเสนอ' : 'Presentation View Mode'}
-          value={presentationViewMode}
-          onChange={(e) => setPresentationViewMode(e.target.value as PresentationViewMode)}
-          className="h-7 px-2 rounded-lg bg-slate-800 border border-slate-700 text-white text-[11px] font-medium cursor-pointer"
-        >
-          <option value="auto_fit">{isTh ? 'Auto Fit (พอดีจอ)' : 'Auto Fit'}</option>
-          <option value="saved_view">{isTh ? 'Saved View (มุมมองที่บันทึก)' : 'Saved View'}</option>
-          <option value="uniform_scale">{isTh ? 'Uniform Scale (มาตราส่วนคงที่)' : 'Uniform Scale'}</option>
-        </select>
-
-        <button
-          type="button"
-          data-testid="pres-btn-fit-view"
-          onClick={() => applyPresentationViewport('auto_fit')}
-          title={isTh ? 'จัดขนาดให้พอดีจอ (Fit View)' : 'Fit View'}
-          className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 cursor-pointer"
-          aria-label={isTh ? 'จัดขนาดให้พอดีจอ' : 'Fit View'}
-        >
-          <Maximize className="w-3.5 h-3.5" />
-        </button>
-
-        <button
-          type="button"
-          data-testid="pres-btn-zoom-in"
-          onClick={() => engineRef.current?.zoomIn()}
-          title={isTh ? 'ขยาย (Zoom In)' : 'Zoom In'}
-          className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 cursor-pointer"
-          aria-label="Zoom In"
-        >
-          <Plus className="w-3.5 h-3.5" />
-        </button>
-
-        <button
-          type="button"
-          data-testid="pres-btn-zoom-out"
-          onClick={() => engineRef.current?.zoomOut()}
-          title={isTh ? 'ย่อ (Zoom Out)' : 'Zoom Out'}
-          className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 cursor-pointer"
-          aria-label="Zoom Out"
-        >
-          <Minus className="w-3.5 h-3.5" />
-        </button>
-
-        <button
-          type="button"
-          data-testid="pres-btn-save-view"
-          onClick={() => void handleSaveView()}
-          title={
-            isTh
-              ? 'บันทึกมุมมองนำเสนอของสไลด์นี้ (ไม่บันทึกพิกัดวัตถุที่ลากชั่วคราว)'
-              : 'Save Presentation View for this slide (does not save temporary point drags)'
+      <div
+        data-testid="deck-presentation-bar"
+        data-visible={isShown ? 'true' : 'false'}
+        onMouseEnter={revealToolbar}
+        onMouseMove={revealToolbar}
+        onFocusCapture={() => {
+          setHasFocusInside(true);
+          setToolbarVisible(true);
+        }}
+        onBlurCapture={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+            setHasFocusInside(false);
           }
-          className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-indigo-600 cursor-pointer"
-        >
-          <BookmarkCheck className="w-3.5 h-3.5" />
-          <span className="hidden md:inline">
-            {savedNotice === 'view'
-              ? isTh
-                ? 'บันทึกมุมมองแล้ว'
-                : 'View Saved'
-              : isTh
-                ? 'บันทึกมุมมอง'
-                : 'Save View'}
-          </span>
-        </button>
-
-        <button
-          type="button"
-          data-testid="pres-btn-restore-view"
-          disabled={!slide.presentationView}
-          onClick={handleRestoreSavedView}
-          title={isTh ? 'คืนค่ามุมมองนำเสนอที่บันทึกไว้' : 'Restore Saved Presentation View'}
-          className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-35 cursor-pointer"
-          aria-label={isTh ? 'คืนค่ามุมมองที่บันทึก' : 'Restore Saved View'}
-        >
-          <Undo2 className="w-3.5 h-3.5" />
-        </button>
-
-        <div className="w-px h-5 bg-slate-700 mx-0.5" />
-
-        <button
-          type="button"
-          data-testid="btn-present-reset-slide"
-          onClick={() => {
-            resetCurrentSlide();
-            window.setTimeout(() => applyPresentationViewport(), 40);
-          }}
-          title={isTh ? 'รีเซ็ตสไลด์นี้กลับสู่ค่าที่เตรียมไว้' : 'Reset current slide to saved state'}
-          className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-amber-600/80 cursor-pointer"
-        >
-          <RotateCcw className="w-3.5 h-3.5" />
-          <span>{isTh ? 'รีเซ็ตสไลด์' : 'Reset Slide'}</span>
-        </button>
-
-        <button
-          type="button"
-          data-testid="btn-present-save-slide"
-          onClick={async () => {
-            const ok = await saveCurrentSlideState();
-            if (ok) {
-              setSavedNotice('slide');
-              window.setTimeout(() => setSavedNotice(null), 1600);
-            }
-          }}
-          title={
-            isTh
-              ? 'บันทึกสถานะปัจจุบันลงในสไลด์ต้นฉบับ (ต้องกดยืนยันเองเท่านั้น)'
-              : 'Explicitly save current state back into this slide'
-          }
-          className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 font-medium cursor-pointer"
-        >
-          <Save className="w-3.5 h-3.5" />
-          <span>
-            {savedNotice === 'slide'
-              ? isTh
-                ? 'บันทึกแล้ว'
-                : 'Saved'
-              : isTh
-                ? 'บันทึกสถานะ'
-                : 'Save State'}
-          </span>
-        </button>
-
-        {slide.notes.trim() && (
-          <button
-            type="button"
-            data-testid="btn-present-notes"
-            onClick={() => setShowNotes((v) => !v)}
-            className={`p-1.5 rounded-lg cursor-pointer ${
-              showNotes ? 'bg-indigo-600' : 'bg-slate-800 hover:bg-slate-700'
-            }`}
-            title={isTh ? 'บันทึกช่วยสอน' : 'Teaching Notes'}
+        }}
+        className={`fixed bottom-3 left-1/2 -translate-x-1/2 z-50 flex flex-col items-center gap-2 max-w-[98vw] transition-all duration-200 ${
+          isShown ? 'opacity-100 translate-y-0 pointer-events-auto' : 'opacity-0 translate-y-4 pointer-events-none'
+        }`}
+      >
+        {showNotes && slide.notes.trim() && (
+          <div
+            data-testid="deck-presentation-notes"
+            className="px-4 py-2 rounded-xl bg-slate-900/95 text-slate-100 text-xs max-w-lg shadow-xl border border-slate-700"
           >
-            <StickyNote className="w-3.5 h-3.5" />
-          </button>
+            {slide.notes}
+          </div>
         )}
 
-        <button
-          type="button"
-          data-testid="btn-present-fullscreen"
-          onClick={() => void toggleFullscreen()}
-          className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 cursor-pointer"
-          title={isTh ? 'เต็มหน้าจอ' : 'Toggle Fullscreen'}
-        >
-          {isFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
-        </button>
+        {/* Narrow-screen Overflow Menu */}
+        {overflowOpen && (
+          <div
+            data-testid="pres-overflow-menu"
+            className="p-2 rounded-xl bg-slate-900/95 text-white border border-slate-700 shadow-2xl flex flex-wrap items-center gap-1.5 text-xs"
+          >
+            <button
+              type="button"
+              onClick={() => applyPresentationViewport('auto_fit')}
+              className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 cursor-pointer"
+            >
+              {isTh ? 'พอดีจอ' : 'Fit View'}
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleSaveView()}
+              className="px-2 py-1 rounded bg-slate-800 hover:bg-indigo-600 cursor-pointer"
+            >
+              {isTh ? 'บันทึกมุมมอง' : 'Save View'}
+            </button>
+            <button
+              type="button"
+              disabled={!slide.presentationView}
+              onClick={handleRestoreSavedView}
+              className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-35 cursor-pointer"
+            >
+              {isTh ? 'คืนมุมมอง' : 'Restore View'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                resetCurrentSlide();
+                window.setTimeout(() => applyPresentationViewport(), 40);
+              }}
+              className="px-2 py-1 rounded bg-slate-800 hover:bg-amber-600 cursor-pointer"
+            >
+              {isTh ? 'รีเซ็ตสไลด์' : 'Reset Slide'}
+            </button>
+          </div>
+        )}
 
-        <button
-          type="button"
-          data-testid="btn-present-exit"
-          onClick={handleExit}
-          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 font-semibold cursor-pointer"
-        >
-          <X className="w-3.5 h-3.5" />
-          <span>{isTh ? 'ออก' : 'Exit'}</span>
-        </button>
+        {/* Single-Row Compact Presentation Toolbar */}
+        <div className="flex flex-nowrap items-center gap-1 px-2.5 py-1.5 rounded-2xl bg-slate-900/92 text-white shadow-2xl border border-slate-700/80 text-xs backdrop-blur-sm whitespace-nowrap">
+          {/* Slide Navigation */}
+          <button
+            type="button"
+            data-testid="btn-present-prev"
+            disabled={activeSlideIndex === 0}
+            onClick={prevSlide}
+            className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-35 cursor-pointer shrink-0"
+            title={isTh ? 'สไลด์ก่อนหน้า (←)' : 'Previous slide (←)'}
+            aria-label="Previous slide"
+          >
+            <ChevronLeft className="w-4 h-4" />
+          </button>
+
+          <div className="px-1.5 flex items-center gap-1.5 min-w-0 max-w-[160px] sm:max-w-[200px]">
+            <span
+              data-testid="present-slide-counter"
+              className="font-mono-math font-bold text-indigo-300 shrink-0"
+            >
+              {activeSlideIndex + 1} / {activeDeck.slides.length}
+            </span>
+            <span
+              data-testid="present-slide-title"
+              title={slide.title}
+              className="font-semibold truncate"
+            >
+              {slide.title}
+            </span>
+          </div>
+
+          <button
+            type="button"
+            data-testid="btn-present-next"
+            disabled={activeSlideIndex >= activeDeck.slides.length - 1}
+            onClick={nextSlide}
+            className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-35 cursor-pointer shrink-0"
+            title={isTh ? 'สไลด์ถัดไป (→)' : 'Next slide (→)'}
+            aria-label="Next slide"
+          >
+            <ChevronRight className="w-4 h-4" />
+          </button>
+
+          <div className="w-px h-5 bg-slate-700 mx-0.5 shrink-0" />
+
+          {/* Desktop View Controls (kept in single row) */}
+          <select
+            data-testid="pres-view-mode"
+            aria-label={isTh ? 'โหมดมุมมองนำเสนอ' : 'Presentation View Mode'}
+            value={presentationViewMode}
+            onChange={(e) => setPresentationViewMode(e.target.value as PresentationViewMode)}
+            className="hidden md:block h-7 px-1.5 rounded-lg bg-slate-800 border border-slate-700 text-white text-[11px] font-medium cursor-pointer shrink-0"
+          >
+            <option value="auto_fit">{isTh ? 'Auto Fit' : 'Auto Fit'}</option>
+            <option value="saved_view">{isTh ? 'Saved View' : 'Saved View'}</option>
+            <option value="uniform_scale">{isTh ? 'Uniform' : 'Uniform'}</option>
+          </select>
+
+          <button
+            type="button"
+            data-testid="pres-btn-fit-view"
+            onClick={() => applyPresentationViewport('auto_fit')}
+            title={isTh ? 'จัดขนาดให้พอดีจอ (Fit View)' : 'Fit View'}
+            className="hidden md:inline-flex p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 cursor-pointer shrink-0"
+            aria-label={isTh ? 'จัดขนาดให้พอดีจอ' : 'Fit View'}
+          >
+            <Maximize className="w-3.5 h-3.5" />
+          </button>
+
+          <button
+            type="button"
+            data-testid="pres-btn-zoom-in"
+            onClick={() => engineRef.current?.zoomIn()}
+            title={isTh ? 'ขยาย (Zoom In)' : 'Zoom In'}
+            className="hidden lg:inline-flex p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 cursor-pointer shrink-0"
+            aria-label="Zoom In"
+          >
+            <Plus className="w-3.5 h-3.5" />
+          </button>
+
+          <button
+            type="button"
+            data-testid="pres-btn-zoom-out"
+            onClick={() => engineRef.current?.zoomOut()}
+            title={isTh ? 'ย่อ (Zoom Out)' : 'Zoom Out'}
+            className="hidden lg:inline-flex p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 cursor-pointer shrink-0"
+            aria-label="Zoom Out"
+          >
+            <Minus className="w-3.5 h-3.5" />
+          </button>
+
+          <button
+            type="button"
+            data-testid="pres-btn-save-view"
+            onClick={() => void handleSaveView()}
+            title={
+              isTh
+                ? 'บันทึกมุมมองนำเสนอของสไลด์นี้ (Save View)'
+                : 'Save Presentation View for this slide'
+            }
+            className={`hidden md:inline-flex p-1.5 rounded-lg cursor-pointer shrink-0 ${
+              savedNotice === 'view' ? 'bg-indigo-600' : 'bg-slate-800 hover:bg-indigo-600'
+            }`}
+            aria-label={isTh ? 'บันทึกมุมมองนำเสนอ' : 'Save Presentation View'}
+          >
+            <BookmarkCheck className="w-3.5 h-3.5" />
+          </button>
+
+          <button
+            type="button"
+            data-testid="pres-btn-restore-view"
+            disabled={!slide.presentationView}
+            onClick={handleRestoreSavedView}
+            title={isTh ? 'คืนค่ามุมมองที่บันทึกไว้ (Restore View)' : 'Restore Saved View'}
+            className="hidden md:inline-flex p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-35 cursor-pointer shrink-0"
+            aria-label={isTh ? 'คืนค่ามุมมองที่บันทึก' : 'Restore Saved View'}
+          >
+            <Undo2 className="w-3.5 h-3.5" />
+          </button>
+
+          <button
+            type="button"
+            data-testid="btn-present-reset-slide"
+            onClick={() => {
+              resetCurrentSlide();
+              window.setTimeout(() => applyPresentationViewport(), 40);
+            }}
+            title={isTh ? 'รีเซ็ตสไลด์นี้กลับสู่ต้นฉบับ (Reset Slide)' : 'Reset Slide'}
+            className="hidden md:inline-flex p-1.5 rounded-lg bg-slate-800 hover:bg-amber-600/80 cursor-pointer shrink-0"
+            aria-label={isTh ? 'รีเซ็ตสไลด์' : 'Reset Slide'}
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+          </button>
+
+          {/* Narrow-screen Overflow Trigger */}
+          <button
+            type="button"
+            data-testid="pres-overflow-btn"
+            onClick={() => setOverflowOpen((v) => !v)}
+            title={isTh ? 'ตัวเลือกเพิ่มเติม' : 'More Options'}
+            className="md:hidden p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 cursor-pointer shrink-0"
+            aria-label="More Options"
+          >
+            <MoreHorizontal className="w-3.5 h-3.5" />
+          </button>
+
+          {slide.notes.trim() && (
+            <button
+              type="button"
+              data-testid="btn-present-notes"
+              onClick={() => setShowNotes((v) => !v)}
+              className={`p-1.5 rounded-lg cursor-pointer shrink-0 ${
+                showNotes ? 'bg-indigo-600' : 'bg-slate-800 hover:bg-slate-700'
+              }`}
+              title={isTh ? 'บันทึกช่วยสอน (Teaching Notes)' : 'Teaching Notes'}
+              aria-label="Teaching Notes"
+            >
+              <StickyNote className="w-3.5 h-3.5" />
+            </button>
+          )}
+
+          <div className="w-px h-5 bg-slate-700 mx-0.5 shrink-0" />
+
+          {/* Right Group: Save State, Pin, Fullscreen, Exit — ALWAYS together on the same row */}
+          <button
+            type="button"
+            data-testid="btn-present-save-slide"
+            onClick={async () => {
+              const ok = await saveCurrentSlideState();
+              if (ok) {
+                setSavedNotice('slide');
+                window.setTimeout(() => setSavedNotice(null), 1600);
+              }
+            }}
+            title={
+              isTh
+                ? 'บันทึกสถานะปัจจุบันลงในสไลด์ต้นฉบับ (Save State)'
+                : 'Save current state into this slide'
+            }
+            className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 font-medium cursor-pointer shrink-0"
+          >
+            <Save className="w-3.5 h-3.5" />
+            <span className="hidden xl:inline">
+              {savedNotice === 'slide' ? (isTh ? 'บันทึกแล้ว' : 'Saved') : isTh ? 'บันทึกสถานะ' : 'Save State'}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            data-testid="pres-btn-pin"
+            onClick={() => {
+              setPinned((p) => !p);
+              setToolbarVisible(true);
+            }}
+            title={
+              pinned
+                ? isTh
+                  ? 'เลิกปักหมุดแถบเครื่องมือ (เปิด Auto-Hide)'
+                  : 'Unpin Toolbar (Enable Auto-Hide)'
+                : isTh
+                  ? 'ปักหมุดแถบเครื่องมือ (ไม่ซ่อนอัตโนมัติ)'
+                  : 'Pin Toolbar (Keep Visible)'
+            }
+            aria-pressed={pinned}
+            className={`p-1.5 rounded-lg cursor-pointer shrink-0 ${
+              pinned ? 'bg-indigo-600' : 'bg-slate-800 hover:bg-slate-700'
+            }`}
+          >
+            {pinned ? <PinOff className="w-3.5 h-3.5" /> : <Pin className="w-3.5 h-3.5" />}
+          </button>
+
+          <button
+            type="button"
+            data-testid="btn-present-fullscreen"
+            onClick={() => void toggleFullscreen()}
+            className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 cursor-pointer shrink-0"
+            title={isTh ? 'เต็มหน้าจอ (Fullscreen)' : 'Toggle Fullscreen'}
+            aria-label="Toggle Fullscreen"
+          >
+            {isFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+          </button>
+
+          <button
+            type="button"
+            data-testid="btn-present-exit"
+            onClick={handleExit}
+            title={isTh ? 'ออกจากโหมดนำเสนอ (Exit)' : 'Exit Presentation'}
+            className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 font-semibold cursor-pointer shrink-0"
+          >
+            <X className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">{isTh ? 'ออก' : 'Exit'}</span>
+          </button>
+        </div>
       </div>
-    </div>
+    </>
   );
 }

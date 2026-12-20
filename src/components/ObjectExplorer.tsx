@@ -16,6 +16,7 @@ import {
   Pentagon,
   Play,
   Ruler,
+  PanelLeftClose,
   Search,
   Slash,
   SlidersHorizontal,
@@ -242,6 +243,7 @@ export function formatEvaluatedSummary(
 
 export function ObjectExplorer() {
   const locale = useUIStore((s) => s.locale);
+  const toggleExplorer = useUIStore((s) => s.toggleExplorer);
   const selectedId = useUIStore((s) => s.selectedId);
   const selectedIds = useUIStore((s) => s.selectedIds);
   const setSelectedId = useUIStore((s) => s.setSelectedId);
@@ -351,12 +353,24 @@ export function ObjectExplorer() {
         <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
           {t.explorer.title}
         </h2>
-        <span
-          data-testid="explorer-count"
-          className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300"
-        >
-          {order.length}
-        </span>
+        <div className="flex items-center gap-1.5">
+          <span
+            data-testid="explorer-count"
+            className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300"
+          >
+            {order.length}
+          </span>
+          <button
+            type="button"
+            onClick={toggleExplorer}
+            data-testid="btn-toggle-explorer"
+            title={t.menus.toggleExplorer}
+            aria-label={t.menus.toggleExplorer}
+            className="p-1 rounded-md text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-800 dark:hover:text-slate-200 cursor-pointer"
+          >
+            <PanelLeftClose className="w-3.5 h-3.5" />
+          </button>
+        </div>
       </div>
 
       {/* Phase 5: Search & Filter bar */}

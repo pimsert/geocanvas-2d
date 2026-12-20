@@ -168,11 +168,25 @@ export function App() {
     return () => window.clearTimeout(id);
   }, [explorerOpen, inspectorOpen, historyOpen, protocolOpen, presentationMode, activeDeck, deckRailOpen]);
 
-  // Global keyboard shortcuts (Escape, Enter for polygon finish, Ctrl/Cmd+Z, Ctrl/Cmd+Y)
+  // Global keyboard shortcuts (capture phase so Ctrl+S / Ctrl+Shift+S are intercepted BEFORE browser Save Webpage!)
   useEffect(() => {
+    let saveInFlight = false;
     const onKeyDown = (e: KeyboardEvent) => {
+      // Intercept Ctrl+S / Cmd+S and Ctrl+Shift+S / Cmd+Shift+S EVEN when focus is inside inputs/textareas/notes/dialogs
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key.toLowerCase() === 's' || e.code === 'KeyS')) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (e.repeat || saveInFlight) return;
+        saveInFlight = true;
+        const mode = e.shiftKey ? 'save_as' : 'save';
+        void triggerSmartSave(mode).finally(() => {
+          saveInFlight = false;
+        });
+        return;
+      }
+
       const target = e.target as HTMLElement | null;
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) {
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) {
         return;
       }
 
@@ -226,17 +240,6 @@ export function App() {
         return;
       }
 
-      // Phase 5 & v1.3 A4.2 Desktop Save / Save As shortcuts
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
-        e.preventDefault();
-        if (e.shiftKey) {
-          void triggerSmartSave('save_as');
-        } else {
-          void triggerSmartSave('save');
-        }
-        return;
-      }
-
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'o') {
         e.preventDefault();
         useProjectStore.getState().setLibraryOpen(true);
@@ -268,8 +271,8 @@ export function App() {
       }
     };
 
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [setActiveTool]);
 
   const handleResetViewport = () => {
@@ -429,27 +432,30 @@ export function App() {
           </div>
         </main>
       ) : (
-        <div className="flex-1 flex relative min-h-0 overflow-hidden">
+        <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
+          <div className="flex-1 flex relative min-h-0 overflow-hidden">
+            {!presentationMode && explorerOpen && (
+              <div className="absolute inset-y-0 left-0 z-20 lg:static lg:z-auto shadow-lg lg:shadow-none">
+                <ObjectExplorer />
+              </div>
+            )}
+
+            <GeometryBoard engineRef={engineRef} toolControllerRef={toolControllerRef} />
+
+            <Suspense fallback={null}>
+              {protocolOpen && <ConstructionProtocolPanel />}
+              {!presentationMode && historyOpen && <HistoryPanel />}
+            </Suspense>
+
+            {!presentationMode && inspectorOpen && (
+              <div className="absolute inset-y-0 right-0 z-20 lg:static lg:z-auto shadow-lg lg:shadow-none">
+                <PropertiesInspector />
+              </div>
+            )}
+          </div>
+
+          {/* Phase A4.3: Horizontal Lesson Deck Filmstrip below Canvas */}
           {!presentationMode && activeWorkspace === 'deck' && activeDeck && <DeckSlideRail />}
-
-          {!presentationMode && explorerOpen && (
-            <div className="absolute inset-y-0 left-0 z-20 lg:static lg:z-auto shadow-lg lg:shadow-none">
-              <ObjectExplorer />
-            </div>
-          )}
-
-          <GeometryBoard engineRef={engineRef} toolControllerRef={toolControllerRef} />
-
-          <Suspense fallback={null}>
-            {protocolOpen && <ConstructionProtocolPanel />}
-            {!presentationMode && historyOpen && <HistoryPanel />}
-          </Suspense>
-
-          {!presentationMode && inspectorOpen && (
-            <div className="absolute inset-y-0 right-0 z-20 lg:static lg:z-auto shadow-lg lg:shadow-none">
-              <PropertiesInspector />
-            </div>
-          )}
         </div>
       )}
 

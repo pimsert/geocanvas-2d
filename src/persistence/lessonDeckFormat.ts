@@ -17,7 +17,7 @@ import { APP_VERSION } from '../version';
 export const THAIGEO_DECK_FORMAT_ID = 'thaigeo.lesson_deck' as const;
 export const THAIGEO_DECK_FILE_FORMAT_VERSION = 1 as const;
 export const MAX_DECK_FILE_BYTES = 20 * 1024 * 1024; // 20 MB
-export const MAX_SLIDES_PER_DECK = 40;
+export const MAX_SLIDES_PER_DECK = 100;
 export const MAX_OBJECTS_PER_SLIDE = 500;
 export const MAX_THUMBNAIL_BYTES = 160 * 1024; // 160 KB
 

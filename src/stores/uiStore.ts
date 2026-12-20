@@ -59,6 +59,58 @@ export type ActiveTool =
 export type ThemeMode = 'light' | 'dark';
 export type WorkspaceMode = 'geometry' | 'deck';
 
+export interface WorkspaceLayoutPref {
+  explorerOpen: boolean;
+  inspectorOpen: boolean;
+  inspectorUserCollapsed: boolean;
+  inspectorAutoOpened: boolean;
+}
+
+const LAYOUT_STORAGE_KEY = 'thaigeo-workspace-layout-v1';
+
+function defaultWorkspaceLayouts(): Record<WorkspaceMode, WorkspaceLayoutPref> {
+  const narrow = typeof window !== 'undefined' && window.innerWidth < 1024;
+  return {
+    geometry: {
+      explorerOpen: !narrow,
+      inspectorOpen: false,
+      inspectorUserCollapsed: false,
+      inspectorAutoOpened: false,
+    },
+    deck: {
+      explorerOpen: !narrow,
+      inspectorOpen: false,
+      inspectorUserCollapsed: false,
+      inspectorAutoOpened: false,
+    },
+  };
+}
+
+function loadWorkspaceLayouts(): Record<WorkspaceMode, WorkspaceLayoutPref> {
+  const fallback = defaultWorkspaceLayouts();
+  if (typeof window === 'undefined' || !window.localStorage) return fallback;
+  try {
+    const raw = window.localStorage.getItem(LAYOUT_STORAGE_KEY);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw) as Partial<Record<WorkspaceMode, Partial<WorkspaceLayoutPref>>>;
+    return {
+      geometry: { ...fallback.geometry, ...(parsed.geometry ?? {}) },
+      deck: { ...fallback.deck, ...(parsed.deck ?? {}) },
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+function persistWorkspaceLayouts(layouts: Record<WorkspaceMode, WorkspaceLayoutPref>): void {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    window.localStorage.setItem(LAYOUT_STORAGE_KEY, JSON.stringify(layouts));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
 export interface UIStoreState {
   activeTool: ActiveTool;
   selectedId: ObjectId | null;
@@ -67,6 +119,7 @@ export interface UIStoreState {
   locale: Locale;
   explorerOpen: boolean;
   inspectorOpen: boolean;
+  workspaceLayouts: Record<WorkspaceMode, WorkspaceLayoutPref>;
 
   circleRadiusInput: number;
   regularSidesInput: number;
@@ -138,8 +191,7 @@ export interface UIStoreState {
   setPendingDeleteId: (id: ObjectId | null) => void;
 }
 
-const isNarrowInitial = () =>
-  typeof window !== 'undefined' && window.innerWidth < 1024;
+const initialLayouts = loadWorkspaceLayouts();
 
 export const useUIStore = create<UIStoreState>((set) => ({
   activeTool: 'select',
@@ -147,8 +199,9 @@ export const useUIStore = create<UIStoreState>((set) => ({
   selectedIds: [],
   theme: 'light',
   locale: 'th',
-  explorerOpen: !isNarrowInitial(),
-  inspectorOpen: !isNarrowInitial(),
+  explorerOpen: initialLayouts.geometry.explorerOpen,
+  inspectorOpen: initialLayouts.geometry.inspectorOpen,
+  workspaceLayouts: initialLayouts,
 
   circleRadiusInput: 3,
   regularSidesInput: 5,
@@ -185,7 +238,31 @@ export const useUIStore = create<UIStoreState>((set) => ({
       invalidFeedback: null,
     }),
   setSelectedId: (selectedId) =>
-    set({ selectedId, selectedIds: selectedId ? [selectedId] : [] }),
+    set((s) => {
+      const ws = s.activeWorkspace;
+      const cur = s.workspaceLayouts[ws];
+      const narrow = typeof window !== 'undefined' && window.innerWidth < 1024;
+      const shouldAutoOpen =
+        selectedId !== null &&
+        !cur.inspectorOpen &&
+        !cur.inspectorUserCollapsed &&
+        !cur.inspectorAutoOpened &&
+        !narrow;
+      if (shouldAutoOpen) {
+        const nextLayouts: Record<WorkspaceMode, WorkspaceLayoutPref> = {
+          ...s.workspaceLayouts,
+          [ws]: { ...cur, inspectorOpen: true, inspectorAutoOpened: true },
+        };
+        persistWorkspaceLayouts(nextLayouts);
+        return {
+          selectedId,
+          selectedIds: [selectedId],
+          inspectorOpen: true,
+          workspaceLayouts: nextLayouts,
+        };
+      }
+      return { selectedId, selectedIds: selectedId ? [selectedId] : [] };
+    }),
   toggleSelectedId: (id) =>
     set((s) => {
       const exists = s.selectedIds.includes(id);
@@ -207,10 +284,56 @@ export const useUIStore = create<UIStoreState>((set) => ({
   toggleTheme: () => set((s) => ({ theme: s.theme === 'light' ? 'dark' : 'light' })),
   setLocale: (locale) => set({ locale }),
   toggleLocale: () => set((s) => ({ locale: s.locale === 'th' ? 'en' : 'th' })),
-  setExplorerOpen: (explorerOpen) => set({ explorerOpen }),
-  toggleExplorer: () => set((s) => ({ explorerOpen: !s.explorerOpen })),
-  setInspectorOpen: (inspectorOpen) => set({ inspectorOpen }),
-  toggleInspector: () => set((s) => ({ inspectorOpen: !s.inspectorOpen })),
+  setExplorerOpen: (explorerOpen) =>
+    set((s) => {
+      const ws = s.activeWorkspace;
+      const nextLayouts: Record<WorkspaceMode, WorkspaceLayoutPref> = {
+        ...s.workspaceLayouts,
+        [ws]: { ...s.workspaceLayouts[ws], explorerOpen },
+      };
+      persistWorkspaceLayouts(nextLayouts);
+      return { explorerOpen, workspaceLayouts: nextLayouts };
+    }),
+  toggleExplorer: () =>
+    set((s) => {
+      const ws = s.activeWorkspace;
+      const nextOpen = !s.explorerOpen;
+      const nextLayouts: Record<WorkspaceMode, WorkspaceLayoutPref> = {
+        ...s.workspaceLayouts,
+        [ws]: { ...s.workspaceLayouts[ws], explorerOpen: nextOpen },
+      };
+      persistWorkspaceLayouts(nextLayouts);
+      return { explorerOpen: nextOpen, workspaceLayouts: nextLayouts };
+    }),
+  setInspectorOpen: (inspectorOpen) =>
+    set((s) => {
+      const ws = s.activeWorkspace;
+      const nextLayouts: Record<WorkspaceMode, WorkspaceLayoutPref> = {
+        ...s.workspaceLayouts,
+        [ws]: {
+          ...s.workspaceLayouts[ws],
+          inspectorOpen,
+          inspectorUserCollapsed: !inspectorOpen,
+        },
+      };
+      persistWorkspaceLayouts(nextLayouts);
+      return { inspectorOpen, workspaceLayouts: nextLayouts };
+    }),
+  toggleInspector: () =>
+    set((s) => {
+      const ws = s.activeWorkspace;
+      const nextOpen = !s.inspectorOpen;
+      const nextLayouts: Record<WorkspaceMode, WorkspaceLayoutPref> = {
+        ...s.workspaceLayouts,
+        [ws]: {
+          ...s.workspaceLayouts[ws],
+          inspectorOpen: nextOpen,
+          inspectorUserCollapsed: !nextOpen,
+        },
+      };
+      persistWorkspaceLayouts(nextLayouts);
+      return { inspectorOpen: nextOpen, workspaceLayouts: nextLayouts };
+    }),
 
   setCircleRadiusInput: (circleRadiusInput) => set({ circleRadiusInput }),
   setRegularSidesInput: (regularSidesInput) => set({ regularSidesInput }),
@@ -220,7 +343,15 @@ export const useUIStore = create<UIStoreState>((set) => ({
   setMarkerCountInput: (markerCountInput) => set({ markerCountInput }),
   setRotateAngleInput: (rotateAngleInput) => set({ rotateAngleInput }),
   setDilateFactorInput: (dilateFactorInput) => set({ dilateFactorInput }),
-  setActiveWorkspace: (activeWorkspace) => set({ activeWorkspace }),
+  setActiveWorkspace: (activeWorkspace) =>
+    set((s) => {
+      const targetLayout = s.workspaceLayouts[activeWorkspace];
+      return {
+        activeWorkspace,
+        explorerOpen: targetLayout.explorerOpen,
+        inspectorOpen: targetLayout.inspectorOpen,
+      };
+    }),
   setUnifiedSaveOpen: (unifiedSaveOpen) => set({ unifiedSaveOpen }),
   openUnifiedSave: (mode = 'save') => set({ unifiedSaveOpen: true, unifiedSaveMode: mode }),
   setPendingGuardAction: (pendingGuardAction) => set({ pendingGuardAction }),

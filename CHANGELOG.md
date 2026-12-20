@@ -2,6 +2,18 @@
 
 All notable changes to **ThaiGeo Studio** are documented in this file.
 
+## [1.3.0-alpha.5] — Minimal Workspace & Presentation UX Refinement (unreleased)
+
+- **Phase A4.3 — Task 1 (Horizontal Lesson Deck Filmstrip)**:
+  - Converted `DeckSlideRail` from a left vertical sidebar into a bottom **Horizontal Filmstrip** with horizontal scroll, Drag & Drop reorder, auto-scroll of the active thumbnail (scrolling only the filmstrip container), collapsible Compact Navigation Bar, and a toggleable Teaching Notes Popover; raised slide cap to 100 slides; moved **Close Lesson Deck** into File Menu with Unsaved Changes Guard.
+- **Phase A4.3 — Task 2 (Minimal Object Explorer & Properties Inspector)**:
+  - Moved `btn-toggle-explorer` and `btn-toggle-inspector` out of Global Header directly into their respective Panel Headers, with subtle Canvas-edge re-open buttons when collapsed.
+  - Collapsed Properties Inspector by default, auto-opening once on first object creation/selection per workspace, respecting manual collapse preferences, and persisting layout preferences independently per workspace across reloads.
+- **Phase A4.3 — Task 3 (Single-Row Auto-Hide Presentation Toolbar)**:
+  - Consolidated `DeckPresentationBar` into a single non-wrapping row on Desktop with compact TH/EN tooltips, truncated slide title, narrow-screen Overflow Menu, ~3.8s Auto-Hide with bottom Hot Zone reveal, Pin toggle, and focus/menu/notes keep-alive guards.
+- **Phase A4.3 — Task 4 (Keyboard Shortcut Fix)**:
+  - Intercepted `Ctrl+S` / `Cmd+S` and `Ctrl+Shift+S` / `Cmd+Shift+S` in capture phase before input/textarea early-returns with single-flight guard, preventing Browser "Save Webpage" from firing when focus is on Canvas, Command Bar, Object List, Teaching Notes, or Dialogs.
+
 ## [1.3.0-alpha.4] — Presentation View Consistency & Desktop Save/Save As Workflow (unreleased)
 
 - **Phase A4.2 — Task 1 (Presentation View Consistency)**:

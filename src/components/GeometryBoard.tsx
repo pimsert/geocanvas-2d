@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Axis3D, Check, Grid3X3, Magnet, Minus, Plus, RotateCcw, X } from 'lucide-react';
+import { Axis3D, Check, Grid3X3, Magnet, Minus, PanelLeftOpen, PanelRightOpen, Plus, RotateCcw, X } from 'lucide-react';
 import { JSXGraphAdapter } from '../geometry/adapters/jsxgraph/JSXGraphAdapter';
 import type { GeometryEngine } from '../geometry/engine/GeometryEngine';
 import { MESSAGES } from '../i18n/messages';
@@ -26,6 +26,10 @@ export function GeometryBoard({ engineRef, toolControllerRef }: GeometryBoardPro
   const theme = useUIStore((s) => s.theme);
   const locale = useUIStore((s) => s.locale);
   const presentationMode = useUIStore((s) => s.presentationMode);
+  const explorerOpen = useUIStore((s) => s.explorerOpen);
+  const inspectorOpen = useUIStore((s) => s.inspectorOpen);
+  const toggleExplorer = useUIStore((s) => s.toggleExplorer);
+  const toggleInspector = useUIStore((s) => s.toggleInspector);
   const toolStepHintOverride = useUIStore((s) => s.toolStepHintOverride);
   const canFinishPolygon = useUIStore((s) => s.canFinishPolygon);
   const hasInProgressStep = useUIStore((s) => s.hasInProgressStep);
@@ -248,6 +252,32 @@ export function GeometryBoard({ engineRef, toolControllerRef }: GeometryBoardPro
         boardHeight={boardSize.height}
         bbox={boundingBox}
       />
+
+      {/* Phase A4.3: Canvas-edge re-open buttons when Explorer or Inspector are collapsed */}
+      {!presentationMode && !explorerOpen && (
+        <button
+          type="button"
+          onClick={toggleExplorer}
+          data-testid="btn-toggle-explorer"
+          title={t.menus.toggleExplorer}
+          aria-label={t.menus.toggleExplorer}
+          className="absolute top-3 left-3 z-10 w-8 h-8 flex items-center justify-center rounded-xl bg-white/95 dark:bg-slate-900/95 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 shadow-sm cursor-pointer"
+        >
+          <PanelLeftOpen className="w-4 h-4" />
+        </button>
+      )}
+      {!presentationMode && !inspectorOpen && (
+        <button
+          type="button"
+          onClick={toggleInspector}
+          data-testid="btn-toggle-inspector"
+          title={t.menus.toggleInspector}
+          aria-label={t.menus.toggleInspector}
+          className="absolute top-3 right-3 z-10 w-8 h-8 flex items-center justify-center rounded-xl bg-white/95 dark:bg-slate-900/95 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 shadow-sm cursor-pointer"
+        >
+          <PanelRightOpen className="w-4 h-4" />
+        </button>
+      )}
 
       {/* Contextual tool instruction pill placed at bottom-left (avoids overlap with Floating Canvas Toolbar on mobile) */}
       <div
