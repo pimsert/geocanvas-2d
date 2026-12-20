@@ -13,6 +13,8 @@ test.describe('ThaiGeo Studio — Phase 2 Core Geometry E2E Suite', () => {
 
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/');
+    await page.getByTestId('btn-toggle-inspector').click();
+    await page.waitForTimeout(150);
     const board = page.getByTestId('geometry-board');
     const box = (await board.boundingBox())!;
 
@@ -81,6 +83,8 @@ test.describe('ThaiGeo Studio — Phase 2 Core Geometry E2E Suite', () => {
 
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/');
+    await page.getByTestId('btn-toggle-inspector').click();
+    await page.waitForTimeout(150);
     const board = page.getByTestId('geometry-board');
     const box = (await board.boundingBox())!;
 
@@ -144,6 +148,8 @@ test.describe('ThaiGeo Studio — Phase 2 Core Geometry E2E Suite', () => {
 
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/');
+    await page.getByTestId('btn-toggle-inspector').click();
+    await page.waitForTimeout(150);
     const board = page.getByTestId('geometry-board');
     const box = (await board.boundingBox())!;
 
