@@ -290,8 +290,8 @@ export function Header({ onResetViewport }: HeaderProps) {
                   data-testid="menu-import-file"
                   title={
                     isTh
-                      ? 'เปิดหรือนำเข้าไฟล์ .thaigeo จากเครื่องคอมพิวเตอร์ของคุณ'
-                      : 'Open or import a portable .thaigeo project file from your computer.'
+                      ? 'เปิดหรือนำเข้าไฟล์ .thaigeo หรือ .ggb จากเครื่องคอมพิวเตอร์ของคุณ'
+                      : 'Open a .thaigeo project or import a GeoGebra .ggb file from your computer.'
                   }
                   onClick={() => {
                     setFileMenuOpen(false);
@@ -299,7 +299,7 @@ export function Header({ onResetViewport }: HeaderProps) {
                   }}
                   className="w-full text-left px-3 py-1.5 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 cursor-pointer"
                 >
-                  {isTh ? 'เปิดไฟล์ (.thaigeo)' : 'Open Project File (.thaigeo)'}
+                  {isTh ? 'เปิดไฟล์ (.thaigeo / .ggb)' : 'Open Project File (.thaigeo / .ggb)'}
                 </button>
               </div>
             )}

@@ -7,3 +7,6 @@ playwright-report/
 test-results/
 coverage/
 *.log
+
+# Private GeoGebra import fixtures (never publish)
+/local-fixtures/

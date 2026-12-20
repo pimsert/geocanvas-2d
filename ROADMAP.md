@@ -70,3 +70,7 @@ This roadmap defines the 9-phase delivery plan for **ThaiGeo Studio v1.0**. Each
 - **Phase A5**: Numerical calculus (`Integral`, `AreaBetween`, `PolarArea`, `RegionArea`, `ArcLength`, `DerivativeAt`, `TangentAt`, `NormalAt`, `NumericalIntersect`).
 - **Phase A5.1**: Dynamic 5-point conic (`ConicThrough5`), 4-point rotated parabola (`ParabolaThrough4`), transformed-object interoperability, 12-category grouped toolbar with search, and shared square Cartesian grid.
 - **Phase A6**: Independent QA hardening (`ab7a1d4`), 8-viewport rendered SVG grid verification, 35/35 XeLaTeX recompilation, and `1.1.0-rc.1` Release Candidate preparation.
+
+## Updated post-v1.2 delivery plan
+- **v1.3**: Safe, editable GeoGebra .ggb import; start with 2D core constructions and explicit partial-import reporting.
+- **v1.4**: In-app help center (deferred).
