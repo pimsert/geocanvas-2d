@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, Minus, Plus, RotateCcw, X } from 'lucide-react';
+import { Axis3D, Check, Grid3X3, Magnet, Minus, Plus, RotateCcw, X } from 'lucide-react';
 import { JSXGraphAdapter } from '../geometry/adapters/jsxgraph/JSXGraphAdapter';
 import type { GeometryEngine } from '../geometry/engine/GeometryEngine';
 import { MESSAGES } from '../i18n/messages';
@@ -18,10 +18,14 @@ export function GeometryBoard({ engineRef, toolControllerRef }: GeometryBoardPro
   const containerRef = useRef<HTMLDivElement | null>(null);
 
   const document = useDocumentStore((s) => s.document);
+  const setAxesVisible = useDocumentStore((s) => s.setAxesVisible);
+  const setGridVisible = useDocumentStore((s) => s.setGridVisible);
+  const setSnapToGrid = useDocumentStore((s) => s.setSnapToGrid);
   const selectedId = useUIStore((s) => s.selectedId);
   const activeTool = useUIStore((s) => s.activeTool);
   const theme = useUIStore((s) => s.theme);
   const locale = useUIStore((s) => s.locale);
+  const presentationMode = useUIStore((s) => s.presentationMode);
   const toolStepHintOverride = useUIStore((s) => s.toolStepHintOverride);
   const canFinishPolygon = useUIStore((s) => s.canFinishPolygon);
   const hasInProgressStep = useUIStore((s) => s.hasInProgressStep);
@@ -245,10 +249,10 @@ export function GeometryBoard({ engineRef, toolControllerRef }: GeometryBoardPro
         bbox={boundingBox}
       />
 
-      {/* Contextual tool instruction pill placed at bottom-left (fixes Phase 1 Y-axis +8 overlap) */}
+      {/* Contextual tool instruction pill placed at bottom-left (avoids overlap with Floating Canvas Toolbar on mobile) */}
       <div
         data-testid="tool-hint"
-        className="absolute bottom-3 left-3 z-10 max-w-[calc(100%-10rem)] flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-900/85 dark:bg-slate-800/95 text-white text-xs shadow-md backdrop-blur-xs"
+        className="absolute bottom-12 sm:bottom-3 left-3 z-10 max-w-[calc(100%-1.5rem)] sm:max-w-[calc(100%-22rem)] flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-900/85 dark:bg-slate-800/95 text-white text-xs shadow-md backdrop-blur-xs"
       >
         <span className="truncate">{hintText}</span>
         {canFinishPolygon && (
@@ -286,8 +290,63 @@ export function GeometryBoard({ engineRef, toolControllerRef }: GeometryBoardPro
         </div>
       )}
 
-      {/* Floating Viewport Controls */}
-      <div className="absolute bottom-3 right-3 z-10 flex items-center bg-white/95 dark:bg-slate-900/95 border border-slate-200 dark:border-slate-700 rounded-xl shadow-sm p-1 gap-0.5">
+      {/* Phase A4.1: Floating Canvas Toolbar (Snap, Axes, Grid, Zoom & Reset/Fit View — anchored to canvas bottom-right) */}
+      <div
+        data-testid="floating-canvas-toolbar"
+        role="toolbar"
+        aria-label={locale === 'th' ? 'เครื่องมือมุมมองกระดาน' : 'Canvas View Controls'}
+        className="absolute bottom-3 right-3 z-10 flex items-center bg-white/95 dark:bg-slate-900/95 border border-slate-200 dark:border-slate-700 rounded-xl shadow-md backdrop-blur-xs p-1 gap-0.5"
+      >
+        {!presentationMode && (
+          <>
+            <button
+              type="button"
+              onClick={() => setSnapToGrid(!document.viewport.snapToGrid)}
+              title={t.menus.toggleSnap}
+              aria-label={t.menus.toggleSnap}
+              aria-pressed={document.viewport.snapToGrid}
+              data-testid="btn-toggle-snap"
+              className={`w-7 h-7 flex items-center justify-center rounded-lg border transition cursor-pointer ${
+                document.viewport.snapToGrid
+                  ? 'bg-indigo-50 border-indigo-200 text-indigo-700 dark:bg-indigo-950/70 dark:border-indigo-700 dark:text-indigo-300'
+                  : 'border-transparent text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-800 dark:hover:text-slate-200'
+              }`}
+            >
+              <Magnet className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setAxesVisible(!document.viewport.showAxes)}
+              title={t.menus.toggleAxes}
+              aria-label={t.menus.toggleAxes}
+              aria-pressed={document.viewport.showAxes}
+              data-testid="btn-toggle-axes"
+              className={`w-7 h-7 flex items-center justify-center rounded-lg border transition cursor-pointer ${
+                document.viewport.showAxes
+                  ? 'bg-indigo-50 border-indigo-200 text-indigo-700 dark:bg-indigo-950/70 dark:border-indigo-700 dark:text-indigo-300'
+                  : 'border-transparent text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-800 dark:hover:text-slate-200'
+              }`}
+            >
+              <Axis3D className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setGridVisible(!document.viewport.showGrid)}
+              title={t.menus.toggleGrid}
+              aria-label={t.menus.toggleGrid}
+              aria-pressed={document.viewport.showGrid}
+              data-testid="btn-toggle-grid"
+              className={`w-7 h-7 flex items-center justify-center rounded-lg border transition cursor-pointer ${
+                document.viewport.showGrid
+                  ? 'bg-indigo-50 border-indigo-200 text-indigo-700 dark:bg-indigo-950/70 dark:border-indigo-700 dark:text-indigo-300'
+                  : 'border-transparent text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-800 dark:hover:text-slate-200'
+              }`}
+            >
+              <Grid3X3 className="w-3.5 h-3.5" />
+            </button>
+            <div className="w-px h-4 bg-slate-200 dark:bg-slate-700 mx-0.5" />
+          </>
+        )}
         <button
           type="button"
           onClick={() => engineRef.current?.zoomIn()}
@@ -312,8 +371,8 @@ export function GeometryBoard({ engineRef, toolControllerRef }: GeometryBoardPro
         <button
           type="button"
           onClick={() => engineRef.current?.resetViewport()}
-          title={t.viewport.reset}
-          aria-label={t.viewport.reset}
+          title={t.menus.resetViewport}
+          aria-label={t.menus.resetViewport}
           data-testid="btn-reset-viewport"
           className="px-2 h-7 flex items-center gap-1 rounded-lg text-[11px] font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
         >

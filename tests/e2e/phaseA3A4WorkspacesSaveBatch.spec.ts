@@ -23,7 +23,19 @@ test('Phase A3 & A4: Workspaces isolation, Unified Save Dialog, and Batch Import
   await page.goto('/');
   await expect(page.getByTestId('geometry-board')).toBeVisible();
 
-  // 1. Create geometry in Geometry Studio
+  // 1. Verify Phase A4.1 UI simplification: redundant Lesson Deck button removed, Floating Canvas Toolbar present
+  await expect(page.getByTestId('btn-lesson-decks')).toHaveCount(0);
+  await expect(page.getByTestId('floating-canvas-toolbar')).toBeVisible();
+  await expect(page.getByTestId('btn-toggle-snap')).toHaveAttribute('aria-pressed', 'false');
+  await page.getByTestId('btn-toggle-snap').click();
+  await expect(page.getByTestId('btn-toggle-snap')).toHaveAttribute('aria-pressed', 'true');
+  await page.getByTestId('btn-toggle-axes').click();
+  await expect(page.getByTestId('btn-toggle-axes')).toHaveAttribute('aria-pressed', 'false');
+  await page.getByTestId('btn-toggle-grid').click();
+  await expect(page.getByTestId('btn-toggle-grid')).toHaveAttribute('aria-pressed', 'false');
+  await page.getByTestId('btn-reset-viewport').click();
+
+  // Create geometry in Geometry Studio
   const cmdInput = page.getByTestId('command-input');
   await cmdInput.fill('A = Point(1, 2)');
   await cmdInput.press('Enter');
@@ -41,9 +53,11 @@ test('Phase A3 & A4: Workspaces isolation, Unified Save Dialog, and Batch Import
   await page.getByTestId('unified-save-cancel').click();
   await expect(page.getByTestId('unified-save-modal')).toHaveCount(0);
 
-  // 3. Switch to Lesson Deck Studio -> Geometry Studio work is safely isolated
+  // 3. Switch to Lesson Deck Studio -> Empty State hides Geometry Canvas & Command Bar while preserving Geometry Studio work
   await page.getByTestId('workspace-tab-deck').click();
   await expect(page.getByTestId('deck-workspace-empty')).toBeVisible();
+  await expect(page.getByTestId('geometry-board')).toHaveCount(0);
+  await expect(page.getByTestId('command-input')).toHaveCount(0);
 
   // 4. Open Batch Import from Lesson Deck Studio, upload mixed full + partial + corrupt .ggb
   await page.getByTestId('deck-empty-batch-import').click();
@@ -74,9 +88,28 @@ test('Phase A3 & A4: Workspaces isolation, Unified Save Dialog, and Batch Import
   await expect(page.getByTestId('presentation-bar')).toBeVisible();
   await page.getByTestId('btn-exit-presentation').click();
 
-  // 6. Switch back to Geometry Studio -> original 2 points A, B are still intact!
+  // 6. Switch back to Geometry Studio -> original 2 points A, B & viewport toggles are still intact!
   await page.getByTestId('workspace-tab-geometry').click();
   await expect(page.getByTestId('explorer-count')).toHaveText('2');
+  await expect(page.getByTestId('btn-toggle-snap')).toHaveAttribute('aria-pressed', 'true');
+
+  // 7. Verify Floating Canvas Toolbar stays inside canvas bounds across Desktop, Tablet, and Mobile
+  for (const vp of [
+    { width: 1440, height: 900 },
+    { width: 768, height: 1024 },
+    { width: 390, height: 844 },
+  ]) {
+    await page.setViewportSize(vp);
+    const boardBox = await page.getByTestId('geometry-board').boundingBox();
+    const floatBox = await page.getByTestId('floating-canvas-toolbar').boundingBox();
+    expect(boardBox).not.toBeNull();
+    expect(floatBox).not.toBeNull();
+    if (boardBox && floatBox) {
+      expect(floatBox.x).toBeGreaterThanOrEqual(boardBox.x - 1);
+      expect(floatBox.x + floatBox.width).toBeLessThanOrEqual(boardBox.x + boardBox.width + 1);
+      expect(floatBox.y + floatBox.height).toBeLessThanOrEqual(boardBox.y + boardBox.height + 1);
+    }
+  }
 
   expect(errors).toEqual([]);
 });

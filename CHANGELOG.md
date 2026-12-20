@@ -17,6 +17,11 @@ All notable changes to **ThaiGeo Studio** are documented in this file.
 - **Phase A4 (Batch Import & Lesson Deck Integration)**:
   - Added **Batch Import Modal** supporting multi-file selection and drag-and-drop of mixed `.ggb` and `.thaigeo` files with per-file Full / Partial / Failed status, isolated failure handling, resource limits, cancellation, slide renaming/reordering before confirmation, and 1-file-to-1-slide Deck creation/appending.
 
+- **Phase A4.1 (Workspace UI Simplification & Floating Canvas Controls)**:
+  - Removed redundant "Lesson Decks" (`btn-lesson-decks`) button from Global Header in favor of the Workspace Switcher (`Geometry Studio` / `Lesson Deck Studio`).
+  - Moved Snap, Axes, Grid, and Reset/Fit View from Global Header into a horizontal **Floating Canvas Toolbar** anchored to the bottom-right corner of the Canvas (responsive across Desktop/Tablet/Mobile, Light/Dark mode, clear active/inactive states, excluded from SVG/PNG/PDF/TikZ exports).
+  - Added a focused full-area **Lesson Deck Studio Empty State** (create deck from current figure, create blank deck, open deck library/`.thaigeodeck`, or batch import `.ggb`/`.thaigeo`) that hides unnecessary Geometry Toolbar, Explorer, Inspector, Command Bar, and Canvas until a deck slide is open.
+
 ## [1.3.0-alpha.2] — Circular Arcs & Oriented Angles (unreleased)
 
 - Native dynamic circular arcs, semicircles and CCW three-point angles, with exact supporting-circle intersection and arc-domain filtering.

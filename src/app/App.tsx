@@ -17,6 +17,7 @@ import { useDocumentStore } from '../stores/documentStore';
 import { subscribeCrossTabSync, useProjectStore } from '../stores/projectStore';
 import { useRuntimeStore } from '../stores/runtimeStore';
 import { useUIStore } from '../stores/uiStore';
+import { addCurrentGeometryToDeck, switchWorkspace } from '../stores/workspaceManager';
 import { ToolController } from '../tools/toolController';
 
 const ConstructionProtocolPanel = lazy(() =>
@@ -261,12 +262,13 @@ export function App() {
   };
 
   const pendingAffectedCount = pendingDeleteId ? getCascadeDeleteIds(pendingDeleteId).length : 0;
+  const isDeckEmptyState = !presentationMode && activeWorkspace === 'deck' && !activeDeck;
 
   return (
     <div className="h-screen w-screen flex flex-col overflow-hidden bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
       {!presentationMode && <Header onResetViewport={handleResetViewport} />}
-      {!presentationMode && <ProjectBanners />}
-      {!presentationMode && <Toolbar />}
+      {!presentationMode && !isDeckEmptyState && <ProjectBanners />}
+      {!presentationMode && !isDeckEmptyState && <Toolbar />}
 
       {presentationMode && (
         <div
@@ -306,72 +308,139 @@ export function App() {
         </div>
       )}
 
-      <div className="flex-1 flex relative min-h-0 overflow-hidden">
-        {!presentationMode && activeWorkspace === 'deck' && activeDeck && <DeckSlideRail />}
-        {!presentationMode && activeWorkspace === 'deck' && !activeDeck && (
-          <aside
-            data-testid="deck-workspace-empty"
-            className="w-64 shrink-0 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 flex flex-col gap-3 text-xs"
-          >
-            <div className="font-bold text-sm text-slate-900 dark:text-slate-100">
-              {locale === 'th' ? 'Lesson Deck Studio' : 'Lesson Deck Studio'}
+      {isDeckEmptyState ? (
+        <main
+          data-testid="deck-workspace-empty"
+          className="flex-1 flex items-center justify-center p-6 overflow-y-auto bg-slate-50 dark:bg-slate-950"
+        >
+          <div className="w-full max-w-xl rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm p-6 sm:p-8 space-y-6">
+            <div className="space-y-1.5">
+              <div className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-indigo-50 text-indigo-700 dark:bg-indigo-950/70 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
+                Lesson Deck Studio
+              </div>
+              <h1 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-slate-100">
+                {locale === 'th' ? 'เริ่มต้นจัดการชุดสื่อการสอน' : 'Get Started with Lesson Deck Studio'}
+              </h1>
+              <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+                {locale === 'th'
+                  ? 'สร้างชุดสื่อการสอนใหม่ เปิดชุดสื่อที่มีอยู่ หรือนำเข้าไฟล์หลายไฟล์ (.ggb / .thaigeo) เป็นสไลด์ เมื่อเลือกสไลด์แล้วพื้นที่แก้ไขเรขาคณิตจะเปิดขึ้นโดยอัตโนมัติ งานใน Geometry Studio ของคุณถูกเก็บรักษาไว้อย่างปลอดภัย'
+                  : 'Create a new lesson deck, open an existing deck, or batch import (.ggb / .thaigeo) files as slides. The geometry editor appears automatically once a deck slide is open. Your Geometry Studio work is safely preserved.'}
+              </p>
             </div>
-            <p className="text-slate-500 dark:text-slate-400 leading-relaxed">
-              {locale === 'th'
-                ? 'สร้างหรือเปิดชุดสื่อการสอนเพื่อจัดลำดับสไลด์ นำเข้าไฟล์ และเข้าสู่โหมดนำเสนอ งานใน Geometry Studio ของคุณถูกเก็บรักษาไว้ปลอดภัย'
-                : 'Create or open a Lesson Deck to organize slides, import files, and present. Your Geometry Studio work is safely preserved.'}
-            </p>
-            <button
-              type="button"
-              data-testid="deck-empty-create"
-              onClick={() => void useDeckStore.getState().createDeck(locale === 'th' ? 'ชุดสื่อการสอนใหม่' : 'New Lesson Deck', true)}
-              className="h-9 px-3 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-semibold cursor-pointer"
-            >
-              {locale === 'th' ? '+ สร้างชุดสื่อใหม่จากรูปปัจจุบัน' : '+ Create Deck from Current Figure'}
-            </button>
-            <button
-              type="button"
-              data-testid="deck-empty-open-manager"
-              onClick={() => useDeckStore.getState().setDeckModalOpen(true)}
-              className="h-9 px-3 rounded-lg border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 font-medium cursor-pointer"
-            >
-              {locale === 'th' ? 'เปิดคลังชุดสื่อ / นำเข้า .thaigeodeck' : 'Open Deck Library / .thaigeodeck'}
-            </button>
-            <button
-              type="button"
-              data-testid="deck-empty-batch-import"
-              onClick={() => useUIStore.getState().setBatchImportOpen(true)}
-              className="h-9 px-3 rounded-lg border border-indigo-300 dark:border-indigo-700 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 font-medium cursor-pointer"
-            >
-              {locale === 'th' ? 'นำเข้าหลายไฟล์ (.ggb / .thaigeo)' : 'Batch Import (.ggb / .thaigeo)'}
-            </button>
-          </aside>
-        )}
 
-        {!presentationMode && explorerOpen && (
-          <div className="absolute inset-y-0 left-0 z-20 lg:static lg:z-auto shadow-lg lg:shadow-none">
-            <ObjectExplorer />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <button
+                type="button"
+                data-testid="deck-empty-create"
+                onClick={() => void addCurrentGeometryToDeck(locale === 'th' ? 'ชุดสื่อการสอนใหม่' : 'New Lesson Deck')}
+                className="flex flex-col items-start text-left p-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white shadow-xs transition cursor-pointer"
+              >
+                <span className="font-semibold text-sm">
+                  {locale === 'th' ? '+ สร้างชุดสื่อใหม่จากรูปปัจจุบัน' : '+ Create Deck from Current Figure'}
+                </span>
+                <span className="text-[11px] text-indigo-100 mt-1">
+                  {locale === 'th'
+                    ? 'นำรูปเรขาคณิตจาก Geometry Studio มาเป็นสไลด์แรก'
+                    : 'Use your Geometry Studio figure as Slide 1'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                data-testid="deck-empty-create-blank"
+                onClick={() =>
+                  void useDeckStore.getState().createDeck(
+                    locale === 'th' ? 'ชุดสื่อการสอนใหม่' : 'New Lesson Deck',
+                    false
+                  )
+                }
+                className="flex flex-col items-start text-left p-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 transition cursor-pointer"
+              >
+                <span className="font-semibold text-sm text-slate-900 dark:text-slate-100">
+                  {locale === 'th' ? '+ สร้างชุดสื่อว่างใหม่' : '+ Create Blank Lesson Deck'}
+                </span>
+                <span className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                  {locale === 'th' ? 'เริ่มจากสไลด์เปล่า 1 สไลด์' : 'Start with a single empty slide'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                data-testid="deck-empty-open-manager"
+                onClick={() => useDeckStore.getState().setDeckModalOpen(true)}
+                className="flex flex-col items-start text-left p-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 transition cursor-pointer"
+              >
+                <span className="font-semibold text-sm text-slate-900 dark:text-slate-100">
+                  {locale === 'th' ? 'เปิดคลังชุดสื่อ / .thaigeodeck' : 'Open Deck Library / .thaigeodeck'}
+                </span>
+                <span className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                  {locale === 'th'
+                    ? 'เปิดชุดสื่อจากเบราว์เซอร์หรือไฟล์ .thaigeodeck'
+                    : 'Reopen saved decks or import a .thaigeodeck file'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                data-testid="deck-empty-batch-import"
+                onClick={() => useUIStore.getState().setBatchImportOpen(true)}
+                className="flex flex-col items-start text-left p-4 rounded-xl border border-indigo-200 dark:border-indigo-800 bg-indigo-50/50 dark:bg-indigo-950/30 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 transition cursor-pointer"
+              >
+                <span className="font-semibold text-sm text-indigo-700 dark:text-indigo-300">
+                  {locale === 'th' ? 'นำเข้าหลายไฟล์ (.ggb / .thaigeo)' : 'Batch Import (.ggb / .thaigeo)'}
+                </span>
+                <span className="text-[11px] text-indigo-600/80 dark:text-indigo-300/80 mt-1">
+                  {locale === 'th' ? '1 ไฟล์ = 1 สไลด์ พร้อมจัดลำดับก่อนสร้าง Deck' : '1 file = 1 slide with reorder & rename'}
+                </span>
+              </button>
+            </div>
+
+            <div className="pt-2 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+              <span>
+                {locale === 'th'
+                  ? 'ต้องการแก้ไขรูปเรขาคณิตเดี่ยวต่อ?'
+                  : 'Need to keep editing your standalone figure?'}
+              </span>
+              <button
+                type="button"
+                data-testid="deck-empty-back-geometry"
+                onClick={() => switchWorkspace('geometry')}
+                className="font-semibold text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
+              >
+                {locale === 'th' ? 'กลับไป Geometry Studio' : 'Return to Geometry Studio'}
+              </button>
+            </div>
           </div>
-        )}
+        </main>
+      ) : (
+        <div className="flex-1 flex relative min-h-0 overflow-hidden">
+          {!presentationMode && activeWorkspace === 'deck' && activeDeck && <DeckSlideRail />}
 
-        <GeometryBoard engineRef={engineRef} toolControllerRef={toolControllerRef} />
+          {!presentationMode && explorerOpen && (
+            <div className="absolute inset-y-0 left-0 z-20 lg:static lg:z-auto shadow-lg lg:shadow-none">
+              <ObjectExplorer />
+            </div>
+          )}
 
-        <Suspense fallback={null}>
-          {protocolOpen && <ConstructionProtocolPanel />}
-          {!presentationMode && historyOpen && <HistoryPanel />}
-        </Suspense>
+          <GeometryBoard engineRef={engineRef} toolControllerRef={toolControllerRef} />
 
-        {!presentationMode && inspectorOpen && (
-          <div className="absolute inset-y-0 right-0 z-20 lg:static lg:z-auto shadow-lg lg:shadow-none">
-            <PropertiesInspector />
-          </div>
-        )}
-      </div>
+          <Suspense fallback={null}>
+            {protocolOpen && <ConstructionProtocolPanel />}
+            {!presentationMode && historyOpen && <HistoryPanel />}
+          </Suspense>
+
+          {!presentationMode && inspectorOpen && (
+            <div className="absolute inset-y-0 right-0 z-20 lg:static lg:z-auto shadow-lg lg:shadow-none">
+              <PropertiesInspector />
+            </div>
+          )}
+        </div>
+      )}
 
       {presentationMode && activeDeck && <DeckPresentationBar />}
 
-      {!presentationMode && <CommandBar />}
-      {!presentationMode && <StatusBar />}
+      {!presentationMode && !isDeckEmptyState && <CommandBar />}
+      {!presentationMode && !isDeckEmptyState && <StatusBar />}
       <Suspense fallback={null}>
         {libraryOpen && <ProjectLibraryModal onResetViewport={handleResetViewport} />}
         {deckModalOpen && <LessonDeckModal />}

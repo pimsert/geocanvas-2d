@@ -1,23 +1,19 @@
 import { useState } from 'react';
 import {
-  Axis3D,
   BookOpen,
   Download,
   FilePlus2,
   FolderOpen,
-  Grid3X3,
   HelpCircle,
   History,
   Languages,
   Layers,
   ListOrdered,
-  Magnet,
   Moon,
   PanelLeft,
   PanelRight,
   Presentation,
   Redo2,
-  RotateCcw,
   Save,
   Share2,
   Sun,
@@ -51,16 +47,10 @@ export function Header({ onResetViewport }: HeaderProps) {
   const setSelectedId = useUIStore((s) => s.setSelectedId);
   const setActiveTool = useUIStore((s) => s.setActiveTool);
 
-  const showAxes = useDocumentStore((s) => s.document.viewport.showAxes);
-  const showGrid = useDocumentStore((s) => s.document.viewport.showGrid);
-  const snapToGrid = useDocumentStore((s) => s.document.viewport.snapToGrid);
   const canUndo = useDocumentStore((s) => s.undoStack.length > 0);
   const canRedo = useDocumentStore((s) => s.redoStack.length > 0);
   const undo = useDocumentStore((s) => s.undo);
   const redo = useDocumentStore((s) => s.redo);
-  const setAxesVisible = useDocumentStore((s) => s.setAxesVisible);
-  const setGridVisible = useDocumentStore((s) => s.setGridVisible);
-  const setSnapToGrid = useDocumentStore((s) => s.setSnapToGrid);
   const resetDocument = useDocumentStore((s) => s.resetDocument);
   const loadDocument = useDocumentStore((s) => s.loadDocument);
 
@@ -87,7 +77,6 @@ export function Header({ onResetViewport }: HeaderProps) {
   const setActiveProjectState = useProjectStore((s) => s.setActiveProjectState);
   const currentDoc = useDocumentStore((s) => s.document);
   const activeDeck = useDeckStore((s) => s.activeDeck);
-  const setDeckModalOpen = useDeckStore((s) => s.setDeckModalOpen);
 
   const t = MESSAGES[locale];
   const isTh = locale === 'th';
@@ -418,28 +407,6 @@ export function Header({ onResetViewport }: HeaderProps) {
             <span className="shrink-0">{saveStatusLabel}</span>
           </button>
 
-          {/* Lesson Decks Button (Phase A6.3) */}
-          <button
-            type="button"
-            onClick={() => setDeckModalOpen(true)}
-            data-testid="btn-lesson-decks"
-            title={isTh ? 'ชุดสื่อการสอนแบบโต้ตอบ (Lesson Decks)' : 'Interactive Lesson Decks'}
-            className={`inline-flex items-center gap-1 h-8 px-2 rounded-lg border text-xs font-medium transition cursor-pointer ${
-              activeDeck
-                ? 'bg-indigo-50 border-indigo-200 text-indigo-700 dark:bg-indigo-950/60 dark:border-indigo-700 dark:text-indigo-300'
-                : 'border-transparent text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-            }`}
-          >
-            <Layers className="w-3.5 h-3.5" />
-            <span className="hidden md:inline">
-              {activeDeck
-                ? `${isTh ? 'ชุดสื่อ' : 'Deck'} (${activeDeck.slides.length})`
-                : isTh
-                  ? 'ชุดสื่อการสอน'
-                  : 'Lesson Decks'}
-            </span>
-          </button>
-
           {/* Demo Projects Dropdown */}
           <div className="relative">
             <button
@@ -505,57 +472,8 @@ export function Header({ onResetViewport }: HeaderProps) {
         </div>
       </div>
 
-      {/* Right: View, Snap, Theme, Locale & Inspector */}
+      {/* Right: Theme, Locale, Export & Inspector */}
       <div className="flex items-center gap-1 shrink-0">
-        <button
-          type="button"
-          onClick={() => setSnapToGrid(!snapToGrid)}
-          className={iconBtnClass(snapToGrid)}
-          title={t.menus.toggleSnap}
-          aria-label={t.menus.toggleSnap}
-          aria-pressed={snapToGrid}
-          data-testid="btn-toggle-snap"
-        >
-          <Magnet className="w-4 h-4" />
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setAxesVisible(!showAxes)}
-          className={iconBtnClass(showAxes)}
-          title={t.menus.toggleAxes}
-          aria-label={t.menus.toggleAxes}
-          aria-pressed={showAxes}
-          data-testid="btn-toggle-axes"
-        >
-          <Axis3D className="w-4 h-4" />
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setGridVisible(!showGrid)}
-          className={iconBtnClass(showGrid)}
-          title={t.menus.toggleGrid}
-          aria-label={t.menus.toggleGrid}
-          aria-pressed={showGrid}
-          data-testid="btn-toggle-grid"
-        >
-          <Grid3X3 className="w-4 h-4" />
-        </button>
-
-        <button
-          type="button"
-          onClick={onResetViewport}
-          className={iconBtnClass()}
-          title={t.menus.resetViewport}
-          aria-label={t.menus.resetViewport}
-          data-testid="btn-header-reset-view"
-        >
-          <RotateCcw className="w-4 h-4" />
-        </button>
-
-        <div className="w-px h-5 bg-slate-200 dark:bg-slate-700 mx-0.5" />
-
         <button
           type="button"
           onClick={toggleTheme}

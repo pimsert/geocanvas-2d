@@ -136,9 +136,14 @@ export async function addCurrentGeometryToDeck(titleOverride?: string): Promise<
     return added;
   }
 
-  const created = await deckStore.createDeck(title || 'Lesson Deck', true);
+  const locale = ui.locale;
+  const created = await deckStore.createDeckWithSlides(title || (locale === 'th' ? 'ชุดสื่อการสอนใหม่' : 'Lesson Deck'), [
+    { title: locale === 'th' ? 'สไลด์ 1' : 'Slide 1', document: doc },
+  ]);
   if (created) {
-    switchWorkspace('deck');
+    if (ui.activeWorkspace !== 'deck') {
+      switchWorkspace('deck');
+    }
     return true;
   }
   return false;

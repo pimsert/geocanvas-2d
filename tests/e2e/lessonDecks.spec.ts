@@ -32,8 +32,10 @@ test.describe('Phase A6.3 — Interactive Lesson Decks E2E', () => {
     await runCmd('B = Point(1, 3)');
     await runCmd('s1 = Segment(A, B)');
 
-    // 2. Open Lesson Decks modal and create a new deck with current board as Slide 1
-    await page.getByTestId('btn-lesson-decks').click();
+    // 2. Switch to Lesson Deck Studio, open Deck Manager, and create a new deck with current board as Slide 1
+    await page.getByTestId('workspace-tab-deck').click();
+    await expect(page.getByTestId('deck-workspace-empty')).toBeVisible();
+    await page.getByTestId('deck-empty-open-manager').click();
     await expect(page.getByTestId('lesson-deck-modal')).toBeVisible();
     await page.getByTestId('new-deck-title-input').fill('บทเรียนเรขาคณิต 5 สไลด์');
     await page.getByTestId('btn-create-deck').click();
@@ -78,10 +80,12 @@ test.describe('Phase A6.3 — Interactive Lesson Decks E2E', () => {
       await page.screenshot({ path: path.join(artDir, 'deck-editor-5slides.png') });
     }
 
-    // 9. Reload page and reopen saved deck from IndexedDB
+    // 9. Reload page and reopen saved deck from IndexedDB via Lesson Deck Studio
     await page.reload();
     await expect(page.getByTestId('geometry-board')).toBeVisible();
-    await page.getByTestId('btn-lesson-decks').click();
+    await page.getByTestId('workspace-tab-deck').click();
+    await expect(page.getByTestId('deck-workspace-empty')).toBeVisible();
+    await page.getByTestId('deck-empty-open-manager').click();
     await expect(page.getByTestId('saved-decks-list')).toContainText('บทเรียนเรขาคณิต 5 สไลด์');
     await page.locator('[data-testid^="btn-open-deck-"]').first().click();
     await expect(page.getByTestId('deck-slide-item-4')).toBeVisible();
