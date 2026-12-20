@@ -81,7 +81,7 @@ if (existsSync(dir)) {
 test('oriented angles, circular arcs and finite-domain intersections stay dynamic', () => {
   const source = `<geogebra><construction>${point('O',0,0)}${point('A',2,0)}${point('B',0,-2)}${point('L',-2,0)}${point('U',0,3)}
   <command name="Angle"><input a0="A" a1="O" a2="B"/><output a0="alpha"/></command>
-  <element type="angle" label="alpha"><angleStyle val="1"/><value val="${3*Math.PI/2}"/></element>
+  <element type="angle" label="alpha"><angleStyle val="0"/><value val="${3*Math.PI/2}"/><show object="true" label="true"/></element>
   <command name="CircleArc"><input a0="O" a1="A" a2="B"/><output a0="arc"/></command><element type="conicpart" label="arc"/>
   <command name="Semicircle"><input a0="L" a1="A"/><output a0="semi"/></command><element type="conicpart" label="semi"/>
   <command name="Line"><input a0="O" a1="U"/><output a0="line"/></command><element type="line" label="line"><coords x="1" y="0" z="0"/></element>
@@ -115,6 +115,75 @@ test('oriented angles, circular arcs and finite-domain intersections stay dynami
   const scene=buildExportScene(doc);
   expect(scene.curves.filter(c=>c.kind==='circular_arc')).toHaveLength(2);
   expect(scene.markers.find(m=>m.kind==='angle_arc')?.labelText).toBe('270.0°');
+});
+
+test('Phase A2.1: angle styles (interior, right-angle, reflex 302.7°), dynamic Circular Sector, and label fidelity', () => {
+  const rad3027 = (302.7 * Math.PI) / 180;
+  const rx = 2 * Math.cos(rad3027);
+  const ry = 2 * Math.sin(rad3027);
+  const source = `<geogebra><gui><font size="16"/></gui><construction>
+    <element type="point" label="O_1"><coords x="0" y="0" z="1"/><show object="true" label="true"/><objColor r="21" g="101" b="192" alpha="0"/><font serif="false" sizeM="1.25" style="0"/><labelOffset x="12" y="-18"/></element>
+    ${point('A', 2, 0)}
+    ${point('B', 0, -2)}
+    ${point('R', rx, ry)}
+    ${point('M', 0, 2)}
+    <command name="Angle"><input a0="A" a1="O_1" a2="B"/><output a0="rightInt"/></command>
+    <element type="angle" label="rightInt"><angleStyle val="1"/><value val="${3*Math.PI/2}"/><show object="true" label="false"/><arcSize val="24"/></element>
+    <command name="Angle"><input a0="A" a1="O_1" a2="R"/><output a0="smallInt"/></command>
+    <element type="angle" label="smallInt"><angleStyle val="1"/><value val="${rad3027}"/><show object="true" label="true"/></element>
+    <command name="Angle"><input a0="A" a1="O_1" a2="R"/><output a0="reflexCcw"/></command>
+    <element type="angle" label="reflexCcw"><angleStyle val="0"/><value val="${rad3027}"/><show object="true" label="true"/></element>
+    <command name="Angle"><input a0="R" a1="O_1" a2="A"/><output a0="forcedReflex"/></command>
+    <element type="angle" label="forcedReflex"><angleStyle val="2"/><value val="${rad3027}"/><show object="true" label="true"/></element>
+    <command name="CircleSector"><input a0="O_1" a1="A" a2="M"/><output a0="sec1"/></command>
+    <element type="conicpart" label="sec1"><show object="true" label="false"/><objColor r="46" g="125" b="50" alpha="0.25"/></element>
+    <command name="CircumcircularSector"><input a0="A" a1="M" a2="B"/><output a0="sec2"/></command>
+    <element type="conicpart" label="sec2"><show object="true" label="false"/><objColor r="211" g="47" b="47" alpha="0.2"/></element>
+  </construction></geogebra>`;
+  const report = importGgbXml(source, 'FidelityA21', 'en');
+  expect(report.omitted).toEqual([]);
+  expect(report.notes).toEqual([]);
+  const doc = report.document;
+  const byName = (n: string) => Object.values(doc.objects).find(o => o.name === n)!;
+  const ev = evaluateDocument(doc);
+
+  // Label fidelity: inherit_object color, fontSize = 16 * 1.25 = 20, subscript caption, manual offset
+  const o1 = byName('O_1');
+  expect(o1.style.labelColorMode).toBe('inherit_object');
+  expect(o1.style.fontSize).toBe(20);
+  expect(o1.style.labelCaption).toBe('$O_{1}$');
+  expect(o1.style.labelOffsetX).toBe(12);
+  expect(o1.style.labelOffsetY).toBe(18);
+
+  // angleStyle=1 with raw 270° -> 90° interior right angle marker
+  expect(ev.get(byName('rightInt').id)).toMatchObject({ kind: 'measurement', angleDeg: 90 });
+  // angleStyle=1 with raw 302.7° -> 57.3° small interior angle (NOT nearly-full-circle!)
+  const smallEv = ev.get(byName('smallInt').id);
+  expect(smallEv?.kind === 'measurement' ? smallEv.angleDeg : 0).toBeCloseTo(57.3, 1);
+  // angleStyle=0 with 302.7° -> 302.7° CCW reflex angle
+  const reflexEv = ev.get(byName('reflexCcw').id);
+  expect(reflexEv?.kind === 'measurement' ? reflexEv.angleDeg : 0).toBeCloseTo(302.7, 1);
+  // angleStyle=2 forced reflex -> 302.7°
+  const forcedEv = ev.get(byName('forcedReflex').id);
+  expect(forcedEv?.kind === 'measurement' ? forcedEv.angleDeg : 0).toBeCloseTo(302.7, 1);
+
+  // Dynamic Circular Sectors
+  const sec1 = byName('sec1');
+  const sec2 = byName('sec2');
+  expect(sec1.kind).toBe('circular_sector');
+  expect(sec2.kind).toBe('circular_sector');
+  const s1Ev = ev.get(sec1.id);
+  expect(s1Ev?.kind === 'circular_sector' ? s1Ev.area : 0).toBeCloseTo(Math.PI, 4); // 1/4 of pi*2^2
+  // Dragging A to (4, 0) quadruples sector area (1/4 of pi*4^2 = 4*pi)
+  const dragged = evaluateDocument(doc, { [byName('A').id]: { x: 4, y: 0 } });
+  const s1Dragged = dragged.get(sec1.id);
+  expect(s1Dragged?.kind === 'circular_sector' ? s1Dragged.area : 0).toBeCloseTo(4 * Math.PI, 4);
+
+  // Export scene: right-angle square emitted + 2 filled sector polygons emitted + hidden angle label omitted
+  const scene = buildExportScene(doc);
+  expect(scene.markers.filter(m => m.kind === 'right_angle_marker')).toHaveLength(1);
+  expect(scene.markers.find(m => m.kind === 'right_angle_marker')?.labelText).toBeUndefined();
+  expect(scene.polygons.filter(p => p.id === sec1.id || p.id === sec2.id)).toHaveLength(2);
 });
 
 if (existsSync(dir)) {

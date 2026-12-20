@@ -6,7 +6,7 @@ import {
   computePerpendicularBisector,
   computePerpendicularLine,
 } from '../constructions/derived';
-import { arcPoint, constructCircularArc, containsArcPoint, projectArcPoint, sampleCircularArc, type CircularArc } from '../constructions/circularArc';
+import { arcPoint, constructCircularArc, containsArcPoint, projectArcPoint, sampleCircularArc, sampleCircularSector, type CircularArc } from '../constructions/circularArc';
 import { resolveDynamicLabelText } from '../../mathematics/latexSafety';
 import {
   extractQuadraticFromEquation,
@@ -212,9 +212,11 @@ export interface EvaluatedTransformed extends EvaluatedBase {
 }
 
 export interface EvaluatedCurve extends EvaluatedBase {
-  kind: 'function_plot' | 'parametric_curve' | 'circular_arc' | 'conic_parabola' | 'conic_ellipse' | 'conic_hyperbola';
+  kind: 'function_plot' | 'parametric_curve' | 'circular_arc' | 'circular_sector' | 'conic_parabola' | 'conic_ellipse' | 'conic_hyperbola';
   segments?: PolylineSegment[];
   arc?: CircularArc;
+  area?: number;
+  perimeter?: number;
   conicCenter?: Vec2;
   conicVertex?: Vec2;
   semiMajorA?: number;
@@ -836,7 +838,8 @@ export function evaluateDocument(
             break;
           }
           case 'angle_three_points':
-          case 'angle_three_points_ccw': {
+          case 'angle_three_points_ccw':
+          case 'angle_three_points_reflex': {
             const a = def.parents[0] ? getDefinedPoint(result, def.parents[0]) : null;
             const b = def.parents[1] ? getDefinedPoint(result, def.parents[1]) : null;
             const c = def.parents[2] ? getDefinedPoint(result, def.parents[2]) : null;
@@ -849,9 +852,16 @@ export function evaluateDocument(
               if (isZeroVector(ux, uy, scale) || isZeroVector(vx, vy, scale)) {
                 reason = 'zero_length_arm';
               } else {
-                // Numerically stable atan2-based oriented angle in [0, 2π), and unoriented interior in [0, π]
+                // Numerically stable atan2-based oriented angle in [0, 2π), unoriented interior in [0, π], or reflex in [π, 2π]
                 const signed = Math.atan2(ux * vy - uy * vx, ux * vx + uy * vy);
-                angleSweep = def.metric === 'angle_three_points_ccw' ? normalizeAngle(signed) : signed;
+                if (def.metric === 'angle_three_points_ccw') {
+                  angleSweep = normalizeAngle(signed);
+                } else if (def.metric === 'angle_three_points_reflex') {
+                  const ccw = normalizeAngle(signed);
+                  angleSweep = ccw >= Math.PI - 1e-9 ? ccw : -(2 * Math.PI - ccw);
+                } else {
+                  angleSweep = signed;
+                }
                 val = Math.abs(angleSweep);
                 angleDeg = (val * 180) / Math.PI;
                 angleVertices = [a, b, c];
@@ -1674,6 +1684,31 @@ export function evaluateDocument(
         result.set(id, arc
           ? {id,kind:def.kind,status:'defined',arc,segments:[sampleCircularArc(arc)]}
           : {id,kind:def.kind,status:points.some(p=>p===null)?'undefined':'degenerate',reason:'invalid_arc'});
+        break;
+      }
+
+      case 'circular_sector': {
+        const points = def.parents.map(p => getDefinedPoint(result, p));
+        const arc = points.every(p => p !== null) ? constructCircularArc(points as Vec2[], def.sectorMode) : null;
+        result.set(
+          id,
+          arc
+            ? {
+                id,
+                kind: def.kind,
+                status: 'defined',
+                arc,
+                segments: [sampleCircularSector(arc)],
+                area: 0.5 * arc.radius * arc.radius * Math.abs(arc.sweep),
+                perimeter: 2 * arc.radius + arc.radius * Math.abs(arc.sweep),
+              }
+            : {
+                id,
+                kind: def.kind,
+                status: points.some(p => p === null) ? 'undefined' : 'degenerate',
+                reason: 'invalid_sector',
+              }
+        );
         break;
       }
 

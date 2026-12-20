@@ -200,8 +200,18 @@ function flattenLinePairsToXY(segments: readonly (readonly [Vec2, Vec2])[] | und
   return { xs, ys };
 }
 
+function isThreePointAngleMetric(metric: string | undefined): boolean {
+  return (
+    metric === 'angle_three_points' ||
+    metric === 'angle_three_points_ccw' ||
+    metric === 'angle_three_points_reflex'
+  );
+}
+
 function buildAngleArcXY(
-  ev: EvaluatedObject | undefined
+  ev: EvaluatedObject | undefined,
+  def?: GeoObjectDefinition,
+  worldPerPx = 0.022
 ): { xs: number[]; ys: number[]; labelPos: Vec2; labelText: string } {
   if (
     !ev ||
@@ -219,19 +229,44 @@ function buildAngleArcXY(
   let delta = a2 - a1;
   while (delta > Math.PI) delta -= 2 * Math.PI;
   while (delta < -Math.PI) delta += 2 * Math.PI;
-  const r = 0.7;
   delta = ev.angleSweep ?? delta;
-  const steps = Math.max(24, Math.ceil(Math.abs(delta)*24/Math.PI));
+
+  const armLen = Math.min(Math.hypot(pA[0] - vx, pA[1] - vy), Math.hypot(pC[0] - vx, pC[1] - vy));
+  const arcSizePx = def?.kind === 'measurement' && def.arcSizePx ? def.arcSizePx : undefined;
+  const rawR = arcSizePx !== undefined ? arcSizePx * worldPerPx : 0.7;
+  const r = Math.min(Math.max(rawR, 0.15), Math.max(0.25, armLen * 0.45));
+
+  const emphasizeRight = def?.kind === 'measurement' && def.emphasizeRightAngle === true;
+  const isRightAngle = emphasizeRight && Math.abs(ev.angleDeg - 90) < 0.08;
+
   const xs: number[] = [];
   const ys: number[] = [];
-  for (let i = 0; i <= steps; i++) {
-    const t = a1 + (delta * i) / steps;
-    xs.push(vx + r * Math.cos(t));
-    ys.push(vy + r * Math.sin(t));
+  if (isRightAngle) {
+    const s = r * 0.72;
+    const u1x = Math.cos(a1), u1y = Math.sin(a1);
+    const u2x = Math.cos(a1 + delta), u2y = Math.sin(a1 + delta);
+    xs.push(vx, vx + s * u1x, vx + s * (u1x + u2x), vx + s * u2x, vx);
+    ys.push(vy, vy + s * u1y, vy + s * (u1y + u2y), vy + s * u2y, vy);
+  } else {
+    const steps = Math.max(24, Math.ceil((Math.abs(delta) * 24) / Math.PI));
+    xs.push(vx);
+    ys.push(vy);
+    for (let i = 0; i <= steps; i++) {
+      const t = a1 + (delta * i) / steps;
+      xs.push(vx + r * Math.cos(t));
+      ys.push(vy + r * Math.sin(t));
+    }
+    xs.push(vx);
+    ys.push(vy);
   }
   const mid = a1 + delta / 2;
   const labelPos: Vec2 = [vx + (r + 0.45) * Math.cos(mid), vy + (r + 0.45) * Math.sin(mid)];
-  return { xs, ys, labelPos, labelText: `${ev.angleDeg.toFixed(1)}°` };
+  const customCaption = def?.style.labelCaption?.trim();
+  const labelText =
+    customCaption && def?.style.labelMode && def.style.labelMode !== 'name'
+      ? customCaption.replace(/^\$+|\$+$/g, '')
+      : `${ev.angleDeg.toFixed(1)}°`;
+  return { xs, ys, labelPos, labelText };
 }
 
 function distanceToSegments(px: number, py: number, segments: readonly PolylineSegment[]): number {
@@ -811,6 +846,7 @@ export class JSXGraphAdapter implements GeometryEngine {
         (ev.kind === 'function_plot' ||
           ev.kind === 'parametric_curve' ||
           ev.kind === 'circular_arc' ||
+          ev.kind === 'circular_sector' ||
           isConicKind(ev.kind)) &&
         'segments' in ev &&
         ev.segments
@@ -1356,9 +1392,13 @@ export class JSXGraphAdapter implements GeometryEngine {
       return;
     }
 
-    // Phase 4: Angle measurement arc + degree label
-    if (def.kind === 'measurement' && (def.metric === 'angle_three_points' || def.metric === 'angle_three_points_ccw')) {
-      const arcData = buildAngleArcXY(ev);
+    // Phase 4 & v1.3: Angle measurement arc / right-angle square + label
+    if (def.kind === 'measurement' && isThreePointAngleMetric(def.metric)) {
+      const worldPerPx =
+        this.board && this.board.canvasWidth > 0
+          ? Math.abs(this.currentViewportBBox[2] - this.currentViewportBBox[0]) / this.board.canvasWidth
+          : 0.022;
+      const arcData = buildAngleArcXY(ev, def, worldPerPx);
       const arc = this.board.create('curve', [arcData.xs, arcData.ys], {
         name: def.name,
         visible,
@@ -1366,16 +1406,33 @@ export class JSXGraphAdapter implements GeometryEngine {
         strokeColor: isSelected ? palette.selectedStroke : def.style.strokeColor,
         strokeWidth: isSelected ? def.style.strokeWidth + 1 : def.style.strokeWidth,
         fillColor: def.style.fillColor,
-        fillOpacity: 0.14,
+        fillOpacity: def.style.fillOpacity > 0 ? def.style.fillOpacity : 0.14,
         withLabel: false,
       }) as unknown as JXG.GeometryElement;
 
       const labelEl = this.board.create(
         'text',
         [
-          () => buildAngleArcXY(this.latestEvals.get(def.id)).labelPos[0],
-          () => buildAngleArcXY(this.latestEvals.get(def.id)).labelPos[1],
-          () => escapeHtml(buildAngleArcXY(this.latestEvals.get(def.id)).labelText),
+          () => {
+            const wpp =
+              this.board && this.board.canvasWidth > 0
+                ? Math.abs(this.currentViewportBBox[2] - this.currentViewportBBox[0]) / this.board.canvasWidth
+                : 0.022;
+            const d = this.currentDoc?.objects[def.id] ?? def;
+            return buildAngleArcXY(this.latestEvals.get(def.id), d, wpp).labelPos[0];
+          },
+          () => {
+            const wpp =
+              this.board && this.board.canvasWidth > 0
+                ? Math.abs(this.currentViewportBBox[2] - this.currentViewportBBox[0]) / this.board.canvasWidth
+                : 0.022;
+            const d = this.currentDoc?.objects[def.id] ?? def;
+            return buildAngleArcXY(this.latestEvals.get(def.id), d, wpp).labelPos[1];
+          },
+          () => {
+            const d = this.currentDoc?.objects[def.id] ?? def;
+            return escapeHtml(buildAngleArcXY(this.latestEvals.get(def.id), d).labelText);
+          },
         ],
         {
           visible: visible && def.style.labelVisible,
@@ -1383,7 +1440,7 @@ export class JSXGraphAdapter implements GeometryEngine {
           parse: false,
           useMathJax: false,
           useKatex: false,
-          fontSize: 12,
+          fontSize: def.style.fontSize || 12,
           color: isSelected ? palette.selectedStroke : def.style.strokeColor,
         }
       ) as unknown as JXG.GeometryElement;
@@ -1834,6 +1891,7 @@ export class JSXGraphAdapter implements GeometryEngine {
       def.kind === 'function_plot' ||
       def.kind === 'parametric_curve' ||
       def.kind === 'circular_arc' ||
+      def.kind === 'circular_sector' ||
       def.kind === 'implicit_curve' ||
       isConicKind(def.kind) ||
       isMarkerKind(def.kind)
@@ -1847,6 +1905,9 @@ export class JSXGraphAdapter implements GeometryEngine {
         strokeColor: isSelected ? palette.selectedStroke : def.style.strokeColor,
         strokeWidth: isSelected ? def.style.strokeWidth + 1.2 : def.style.strokeWidth,
         dash: def.style.dash,
+        ...(def.kind === 'circular_sector'
+          ? { fillColor: def.style.fillColor, fillOpacity: def.style.fillOpacity > 0 ? def.style.fillOpacity : 0.16 }
+          : {}),
         withLabel: false,
         label: { color: palette.pointLabel, fontSize: def.style.fontSize },
       }) as unknown as JXG.GeometryElement;
@@ -2048,8 +2109,12 @@ export class JSXGraphAdapter implements GeometryEngine {
       return;
     }
 
-    if (def.kind === 'measurement' && (def.metric === 'angle_three_points' || def.metric === 'angle_three_points_ccw')) {
-      const arcData = buildAngleArcXY(ev);
+    if (def.kind === 'measurement' && isThreePointAngleMetric(def.metric)) {
+      const worldPerPx =
+        this.board && this.board.canvasWidth > 0
+          ? Math.abs(this.currentViewportBBox[2] - this.currentViewportBBox[0]) / this.board.canvasWidth
+          : 0.022;
+      const arcData = buildAngleArcXY(ev, def, worldPerPx);
       const curve = entry.primary as unknown as RuntimeElement & { dataX: number[]; dataY: number[] };
       curve.dataX = arcData.xs;
       curve.dataY = arcData.ys;
@@ -2057,10 +2122,13 @@ export class JSXGraphAdapter implements GeometryEngine {
         visible,
         strokeColor: isSelected ? palette.selectedStroke : def.style.strokeColor,
         strokeWidth: isSelected ? def.style.strokeWidth + 1 : def.style.strokeWidth,
+        fillColor: def.style.fillColor,
+        fillOpacity: def.style.fillOpacity > 0 ? def.style.fillOpacity : 0.14,
       });
       if (entry.auxiliaries[0]) {
         (entry.auxiliaries[0] as unknown as RuntimeElement).setAttribute({
           visible: visible && def.style.labelVisible,
+          fontSize: def.style.fontSize || 12,
           color: isSelected ? palette.selectedStroke : def.style.strokeColor,
         });
       }
@@ -2237,6 +2305,7 @@ export class JSXGraphAdapter implements GeometryEngine {
       def.kind === 'function_plot' ||
       def.kind === 'parametric_curve' ||
       def.kind === 'circular_arc' ||
+      def.kind === 'circular_sector' ||
       def.kind === 'implicit_curve' ||
       isConicKind(def.kind) ||
       isMarkerKind(def.kind)
@@ -2252,6 +2321,9 @@ export class JSXGraphAdapter implements GeometryEngine {
         strokeColor: isSelected ? palette.selectedStroke : def.style.strokeColor,
         strokeWidth: isSelected ? def.style.strokeWidth + 1.2 : def.style.strokeWidth,
         dash: def.style.dash,
+        ...(def.kind === 'circular_sector'
+          ? { fillColor: def.style.fillColor, fillOpacity: def.style.fillOpacity > 0 ? def.style.fillOpacity : 0.16 }
+          : {}),
         withLabel: false,
       });
     }

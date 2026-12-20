@@ -31,8 +31,9 @@ function coords(e: Element | undefined): [number, number] | undefined {
   const x = num(c, 'x'), y = num(c, 'y'), z = num(c, 'z');
   if (Number.isFinite(x / z) && Number.isFinite(y / z) && Math.max(Math.abs(x / z), Math.abs(y / z)) < 1e9) return [x / z, y / z];
 }
-function style(e: Element, notes: Set<string>): GeoStyle {
+function style(e: Element, notes: Set<string>, baseFontSize = 14): GeoStyle {
   const type = attr(e, 'type');
+  const label = attr(e, 'label') ?? '';
   const base = type === 'point' ? DEFAULT_POINT_STYLE : type === 'polygon' ? DEFAULT_POLYGON_STYLE :
     (type === 'conic' || type === 'conicpart') ? DEFAULT_CIRCLE_STYLE : type === 'angle' ? DEFAULT_MEASUREMENT_STYLE : DEFAULT_LINE_STYLE;
   const color = child(e, 'objColor');
@@ -40,6 +41,11 @@ function style(e: Element, notes: Set<string>): GeoStyle {
   const hex = rgb.every(n => Number.isInteger(n) && n >= 0 && n <= 255)
     ? '#' + rgb.map(n => n.toString(16).padStart(2, '0')).join('') : base.strokeColor;
   const ls = child(e, 'lineStyle'), offset = child(e, 'labelOffset');
+  const fontEl = child(e, 'font');
+  const sizeM = num(fontEl, 'sizeM');
+  const fontSize = Number.isFinite(sizeM) && sizeM > 0
+    ? clamp(Math.round(baseFontSize * sizeM), 10, 28, base.fontSize)
+    : clamp(Math.round(baseFontSize), 10, 28, base.fontSize);
   const dash = num(ls, 'type');
   const labelMode = num(child(e, 'labelMode'), 'val');
   const caption = attr(child(e, 'caption'), 'val');
@@ -49,11 +55,18 @@ function style(e: Element, notes: Set<string>): GeoStyle {
     const mode = inferred.mode === 'caption_latex' ? 'latex' : inferred.mode === 'caption_mixed' ? 'mixed' : 'plain';
     const raw = mode === 'latex' ? inferred.caption.replace(/^\$\$|\$\$$/g, '').replace(/^\$|\$$/g, '').trim() : inferred.caption;
     if (caption.length <= 300 && !caption.includes('{{') && !/[<>]/.test(caption) && validateAnnotationContent(raw, mode).ok) {
-      captionStyle = {labelMode:inferred.mode,labelCaption:inferred.caption};
-    } else notes.add((attr(e,'label') ?? '')+': unsupported caption omitted');
+      captionStyle = { labelMode: inferred.mode, labelCaption: inferred.caption };
+    } else notes.add(label + ': unsupported caption omitted');
+  } else if (label.includes('_') && /^[\p{L}][\p{L}\p{N}'′]*_(\{[\p{L}\p{N}'′]+\}|[\p{L}\p{N}'′]+)$/u.test(label)) {
+    const latexSub = label.includes('{') ? label : label.replace(/_(.+)$/, '_{$1}');
+    if (validateAnnotationContent(latexSub, 'latex').ok) {
+      captionStyle = { labelMode: 'caption_latex', labelCaption: `$${latexSub}$` };
+    }
   }
   return {
     ...base, ...captionStyle, strokeColor: hex, fillColor: hex,
+    fontSize,
+    labelColorMode: 'inherit_object',
     strokeWidth: clamp(num(ls, 'thickness') / 2, 0.5, 12, base.strokeWidth),
     fillOpacity: type === 'point' ? 1 : clamp(num(color, 'alpha'), 0, 1, base.fillOpacity),
     pointSize: clamp(num(child(e, 'pointSize'), 'val'), 2, 12, base.pointSize),
@@ -99,9 +112,12 @@ export function importGgbXml(xml: string, title: string, locale: 'th' | 'en'): G
   const produced = new Set<string>();
   const expressions = new Set(children(construction, 'expression').map(e => attr(e, 'label')));
   for (const c of commands) for (const label of indexed(child(c, 'output'))) {
+    if (!label) continue;
     if (produced.has(label)) throw new Error('Duplicate construction output');
     produced.add(label);
   }
+  const guiFont = num(child(child(root, 'gui') ?? root, 'font'), 'size');
+  const baseFontSize = clamp(guiFont, 10, 24, 14);
   const view = child(root, 'euclidianView');
   if (view) {
     const cs = child(view, 'coordSystem'), size = child(view, 'size');
@@ -122,7 +138,7 @@ export function importGgbXml(xml: string, title: string, locale: 'th' | 'en'): G
       id, name: helper ? ('GgbAux' + serial + (source.has('GgbAux' + serial) ? '_import' : '')) : label, visible: !helper && attr(e && child(e, 'show'), 'object') !== 'false',
       auxiliary: helper || attr(e && child(e, 'auxiliary'), 'val') === 'true',
       locked: helper || attr(e && child(e, 'fixed'), 'val') === 'true',
-      style: e && !helper ? style(e, notes) : { ...DEFAULT_LINE_STYLE, labelVisible: false },
+      style: e && !helper ? style(e, notes, baseFontSize) : { ...DEFAULT_LINE_STYLE, labelVisible: false },
       ...definition,
     });
     doc.objects[id] = obj;
@@ -190,6 +206,12 @@ export function importGgbXml(xml: string, title: string, locale: 'th' | 'en'): G
         insert(label,{...pair('circle_three_points',p,q),parents:[p,q,r],p3:r});
       else if (name === 'CircleArc' && a.length === 3 && a.every(point))
         insert(label,{kind:'circular_arc',parents:[p,q,r],arcMode:'center_start_end'});
+      else if (name === 'CircumcircularArc' && a.length === 3 && a.every(point))
+        insert(label,{kind:'circular_arc',parents:[p,q,r],arcMode:'three_points'});
+      else if (name === 'CircleSector' && a.length === 3 && a.every(point))
+        insert(label,{kind:'circular_sector',parents:[p,q,r],sectorMode:'center_start_end'});
+      else if (name === 'CircumcircularSector' && a.length === 3 && a.every(point))
+        insert(label,{kind:'circular_sector',parents:[p,q,r],sectorMode:'three_points'});
       else if (name === 'Semicircle' && a.length === 2 && a.every(point))
         insert(label,{kind:'circular_arc',parents:[p,q],arcMode:'semicircle'});
       else if (name === 'Polygon' && a.length >= 3 && a.every(point)) {
@@ -241,10 +263,14 @@ export function importGgbXml(xml: string, title: string, locale: 'th' | 'en'): G
       }
       else if (name === 'Angle' && a.length===3 && a.every(point)) {
         const element=source.get(label)!;
-        const value=num(child(element,'value'),'val');
-        const oriented=num(child(element,'angleStyle'),'val')===1;
-        if (!oriented && value>Math.PI+1e-8) throw new Error('Unsupported angle style');
-        insert(label,{kind:'measurement',parents:[p,q,r],metric:oriented?'angle_three_points_ccw':'angle_three_points',displayUnit:'deg'});
+        const styleVal = num(child(element, 'angleStyle'), 'val');
+        // GeoGebra GeoAngle.AngleStyle: 0 = ANTICLOCKWISE (0..360°), 1 = ISNOTREFLEX (0..180°), 2 = ISREFLEX (180..360°), 3 = UNBOUNDED
+        const effectiveStyle = Number.isFinite(styleVal) ? styleVal : 0;
+        if (effectiveStyle !== 0 && effectiveStyle !== 1 && effectiveStyle !== 2) throw new Error('Unsupported angle style');
+        const metric = effectiveStyle === 1 ? 'angle_three_points' : effectiveStyle === 2 ? 'angle_three_points_reflex' : 'angle_three_points_ccw';
+        const emphasizeRightAngle = attr(child(element, 'emphasizeRightAngle'), 'val') !== 'false';
+        const arcSizePx = clamp(num(child(element, 'arcSize'), 'val'), 8, 140, 30);
+        insert(label, { kind: 'measurement', parents: [p, q, r], metric, displayUnit: 'deg', emphasizeRightAngle, arcSizePx });
       }
     } catch {
       // A failed command must not leave orphaned partial outputs/helpers.
@@ -265,7 +291,16 @@ export function importGgbXml(xml: string, title: string, locale: 'th' | 'en'): G
     if (xy && pointError(finalEval.get(id),xy)>1e-5*Math.max(1,Math.hypot(...xy))) notes.add(label+': saved coordinate differs from reconstructed geometry');
     if (attr(e,'type')==='angle') {
       const saved=num(child(e,'value'),'val'), ev=finalEval.get(id);
-      if (Number.isFinite(saved) && (ev?.kind!=='measurement' || ev.value===undefined || Math.abs(ev.value-saved)>1e-5))
+      const styleVal = num(child(e, 'angleStyle'), 'val');
+      const effectiveStyle = Number.isFinite(styleVal) ? styleVal : 0;
+      const expected = Number.isFinite(saved)
+        ? effectiveStyle === 1
+          ? Math.min(saved, 2 * Math.PI - saved)
+          : effectiveStyle === 2
+            ? Math.max(saved, 2 * Math.PI - saved)
+            : saved
+        : NaN;
+      if (Number.isFinite(expected) && (ev?.kind!=='measurement' || ev.value===undefined || Math.abs(ev.value-expected)>1e-5))
         notes.add(label+': saved angle differs from reconstructed geometry');
     }
     if (['line','segment'].includes(attr(e,'type') ?? '') && lineError(finalEval.get(id),e)>1e-5) notes.add(label+': saved line differs from reconstructed geometry');

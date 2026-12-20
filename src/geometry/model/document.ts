@@ -442,6 +442,7 @@ export const MeasurementMetricSchema = z.enum([
   'distance_point_line',
   'angle_three_points',
   'angle_three_points_ccw',
+  'angle_three_points_reflex',
   'angle_lines',
   'polygon_perimeter',
   'polygon_area',
@@ -460,6 +461,8 @@ export const MeasurementObjectSchema = z.object({
   parents: z.array(z.string().min(1)).min(1).max(3),
   metric: MeasurementMetricSchema,
   displayUnit: z.enum(['deg', 'rad']).optional(),
+  emphasizeRightAngle: z.boolean().optional(),
+  arcSizePx: z.number().finite().min(6).max(160).optional(),
 });
 
 export const PointExpressionSchema = z.object({
@@ -505,8 +508,15 @@ export const CircularArcSchema = z.object({
   ...BaseObjectFields,
   kind: z.literal('circular_arc'),
   parents: z.union([z.tuple([z.string().min(1), z.string().min(1)]), z.tuple([z.string().min(1), z.string().min(1), z.string().min(1)])]),
-  arcMode: z.enum(['semicircle', 'center_start_end']),
+  arcMode: z.enum(['semicircle', 'center_start_end', 'three_points']),
 }).refine(def => def.parents.length === (def.arcMode === 'semicircle' ? 2 : 3), {message:'Invalid circular arc parent count'});
+
+export const CircularSectorSchema = z.object({
+  ...BaseObjectFields,
+  kind: z.literal('circular_sector'),
+  parents: z.tuple([z.string().min(1), z.string().min(1), z.string().min(1)]),
+  sectorMode: z.enum(['center_start_end', 'three_points']),
+});
 
 export const ParametricCurveSchema = z.object({
   ...BaseObjectFields,
@@ -824,6 +834,7 @@ export const GeoObjectDefinitionSchema = z.discriminatedUnion('kind', [
   FunctionPlotSchema,
   ParametricCurveSchema,
   CircularArcSchema,
+  CircularSectorSchema,
   ConicParabolaSchema,
   ConicEllipseSchema,
   ConicHyperbolaSchema,
@@ -1278,6 +1289,7 @@ export function isCurveOrConicKind(kind: GeoObjectKind): boolean {
     kind === 'function_plot' ||
     kind === 'parametric_curve' ||
     kind === 'circular_arc' ||
+    kind === 'circular_sector' ||
     kind === 'conic_parabola' ||
     kind === 'conic_ellipse' ||
     kind === 'conic_hyperbola' ||

@@ -264,7 +264,7 @@ export function getAvailableDynamicValueKinds(
     return ['components', 'magnitude'];
   }
   if (def.kind === 'measurement') {
-    return def.metric === 'angle_three_points' || def.metric === 'angle_three_points_ccw' || def.metric === 'angle_lines'
+    return def.metric === 'angle_three_points' || def.metric === 'angle_three_points_ccw' || def.metric === 'angle_three_points_reflex' || def.metric === 'angle_lines'
       ? ['angle_deg', 'angle_rad']
       : ['value'];
   }
@@ -454,7 +454,7 @@ export function formatDynamicValueLatex(
   // Angles
   if (
     def.kind === 'measurement' &&
-    (def.metric === 'angle_three_points' || def.metric === 'angle_three_points_ccw' || def.metric === 'angle_lines') &&
+    (def.metric === 'angle_three_points' || def.metric === 'angle_three_points_ccw' || def.metric === 'angle_three_points_reflex' || def.metric === 'angle_lines') &&
     ev.kind === 'measurement' &&
     ev.value !== undefined
   ) {

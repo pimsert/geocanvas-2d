@@ -129,7 +129,7 @@ export function formatEvaluatedSummary(
   }
   if (def.kind === 'measurement') {
     if (ev && ev.kind === 'measurement' && ev.value !== undefined) {
-      if (def.metric === 'angle_three_points' || def.metric === 'angle_three_points_ccw' || def.metric === 'angle_lines') {
+      if (def.metric === 'angle_three_points' || def.metric === 'angle_three_points_ccw' || def.metric === 'angle_three_points_reflex' || def.metric === 'angle_lines') {
         return `${fmt(ev.angleDeg ?? ev.value, 2)}°`;
       }
       return fmt(ev.value, 3);
@@ -156,6 +156,9 @@ export function formatEvaluatedSummary(
   }
   if (def.kind === 'circular_arc') {
     return ev?.kind === 'circular_arc' && ev.arc ? `r = ${fmt(ev.arc.radius)} • ${fmt(Math.abs(ev.arc.sweep)*180/Math.PI)}°` : '—';
+  }
+  if (def.kind === 'circular_sector') {
+    return ev?.kind === 'circular_sector' && ev.arc ? `A = ${fmt(ev.area ?? 0)} • ${fmt(Math.abs(ev.arc.sweep)*180/Math.PI)}°` : '—';
   }
   if (def.kind === 'parametric_curve') {
     return `(${def.xExpr}, ${def.yExpr})`;
