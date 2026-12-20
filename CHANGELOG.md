@@ -2,6 +2,19 @@
 
 All notable changes to **ThaiGeo Studio** are documented in this file.
 
+## [1.3.0-alpha.4] — Presentation View Consistency & Desktop Save/Save As Workflow (unreleased)
+
+- **Phase A4.2 — Task 1 (Presentation View Consistency)**:
+  - Added Presentation View Modes in `DeckPresentationBar`: **Auto Fit** (default), **Saved View**, and **Uniform Scale**, plus Fit View, Zoom In/Out, Save Presentation View, and Restore Saved View controls.
+  - Built bounded content Auto Fit engine (`src/geometry/evaluation/presentationViewport.ts`) excluding axes, grid, hidden objects, and infinite lines/rays while strictly preserving 1:1 mathematical aspect ratio across Portrait, Landscape, Resize, and Fullscreen without mutating object coordinates or refitting on point drag.
+  - Added optional backward-compatible per-slide `presentationView` metadata (`boundingBox`, `center`, `worldHeight`) in `.thaigeodeck` and added `Saved View` / `Auto Fit` selector to Multipage Deck PDF export.
+- **Phase A4.2 — Task 2 (Deck Editing & Persistence)**:
+  - Routed Deck slide edits to mark the active Lesson Deck dirty cleanly (isolated from Geometry Studio and Presentation Mode temporary drafts); `Ctrl+S` / Save in Lesson Deck Studio saves the entire Deck.
+  - `Save Presentation View` persists only viewport framing metadata and never commits temporary dragged object coordinates from Presentation Mode.
+- **Phase A4.2 — Task 3 (Standard Desktop Save / Save As Workflow)**:
+  - Implemented Desktop-style `Save` (`Ctrl+S`) and `Save As` (`Ctrl+Shift+S`): first-time Save opens Unified Save Dialog and remembers destination + File System Access API handle per Project/Deck; subsequent `Save` writes directly without reopening the dialog when permitted, and explicitly re-prompts on missing/expired handle permissions instead of falsely reporting success.
+  - Added separate Local Autosave vs File Saved status pill in Header and a `Save / Discard / Cancel` Unsaved Changes Guard for destructive new/close actions plus `beforeunload` warning.
+
 ## [1.3.0-alpha.3] — Fidelity Corrections, Separate Workspaces, Unified Save & Batch Import (unreleased)
 
 - **Phase A2.1 (GeoGebra Import Fidelity)**:

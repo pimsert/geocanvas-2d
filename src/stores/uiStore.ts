@@ -79,6 +79,8 @@ export interface UIStoreState {
 
   activeWorkspace: WorkspaceMode;
   unifiedSaveOpen: boolean;
+  unifiedSaveMode: 'save' | 'save_as';
+  pendingGuardAction: { label: string; onDiscard: () => void } | null;
   batchImportOpen: boolean;
   protocolOpen: boolean;
   exportDialogOpen: boolean;
@@ -117,6 +119,8 @@ export interface UIStoreState {
   setDilateFactorInput: (expr: string) => void;
   setActiveWorkspace: (ws: WorkspaceMode) => void;
   setUnifiedSaveOpen: (open: boolean) => void;
+  openUnifiedSave: (mode?: 'save' | 'save_as') => void;
+  setPendingGuardAction: (action: { label: string; onDiscard: () => void } | null) => void;
   setBatchImportOpen: (open: boolean) => void;
   setProtocolOpen: (open: boolean) => void;
   setExportDialogOpen: (open: boolean) => void;
@@ -156,6 +160,8 @@ export const useUIStore = create<UIStoreState>((set) => ({
   dilateFactorInput: '2',
   activeWorkspace: 'geometry',
   unifiedSaveOpen: false,
+  unifiedSaveMode: 'save',
+  pendingGuardAction: null,
   batchImportOpen: false,
   protocolOpen: false,
   exportDialogOpen: false,
@@ -216,6 +222,8 @@ export const useUIStore = create<UIStoreState>((set) => ({
   setDilateFactorInput: (dilateFactorInput) => set({ dilateFactorInput }),
   setActiveWorkspace: (activeWorkspace) => set({ activeWorkspace }),
   setUnifiedSaveOpen: (unifiedSaveOpen) => set({ unifiedSaveOpen }),
+  openUnifiedSave: (mode = 'save') => set({ unifiedSaveOpen: true, unifiedSaveMode: mode }),
+  setPendingGuardAction: (pendingGuardAction) => set({ pendingGuardAction }),
   setBatchImportOpen: (batchImportOpen) => set({ batchImportOpen }),
   setProtocolOpen: (protocolOpen) => set({ protocolOpen }),
   setExportDialogOpen: (exportDialogOpen) => set({ exportDialogOpen }),

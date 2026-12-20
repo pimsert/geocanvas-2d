@@ -6,8 +6,10 @@ export type SaveDestinationStatus = 'saved' | 'cancelled' | 'failed' | 'skipped'
 
 export interface FileSaveOutcome {
   status: SaveDestinationStatus;
-  method?: 'file_picker' | 'download';
+  method?: 'file_picker' | 'file_handle' | 'download';
   filename?: string;
+  fileHandle?: FileSystemFileHandleLike | null;
+  permissionExpired?: boolean;
   message?: string;
 }
 
@@ -29,14 +31,16 @@ interface SaveFilePickerOptions {
   }>;
 }
 
-interface FileSystemWritableFileStreamLike {
+export interface FileSystemWritableFileStreamLike {
   write: (data: string | Blob) => Promise<void>;
   close: () => Promise<void>;
 }
 
-interface FileSystemFileHandleLike {
+export interface FileSystemFileHandleLike {
   name?: string;
   createWritable: () => Promise<FileSystemWritableFileStreamLike>;
+  queryPermission?: (desc?: { mode?: 'read' | 'readwrite' }) => Promise<'granted' | 'denied' | 'prompt'>;
+  requestPermission?: (desc?: { mode?: 'read' | 'readwrite' }) => Promise<'granted' | 'denied' | 'prompt'>;
 }
 
 type WindowWithFilePicker = Window & {
@@ -50,13 +54,75 @@ export function ensureExtension(rawName: string, extension: '.thaigeo' | '.thaig
   return `${safeBase}${extension}`;
 }
 
+export async function writeTextToExistingHandle(
+  handle: FileSystemFileHandleLike,
+  content: string
+): Promise<FileSaveOutcome> {
+  try {
+    if (typeof handle.queryPermission === 'function') {
+      const state = await handle.queryPermission({ mode: 'readwrite' });
+      if (state === 'denied') {
+        return {
+          status: 'failed',
+          method: 'file_handle',
+          filename: handle.name,
+          permissionExpired: true,
+          message: 'File write permission was denied',
+        };
+      }
+      if (state === 'prompt' && typeof handle.requestPermission === 'function') {
+        const req = await handle.requestPermission({ mode: 'readwrite' });
+        if (req !== 'granted') {
+          return {
+            status: 'failed',
+            method: 'file_handle',
+            filename: handle.name,
+            permissionExpired: true,
+            message: 'File write permission was not granted',
+          };
+        }
+      }
+    }
+    const writable = await handle.createWritable();
+    await writable.write(content);
+    await writable.close();
+    return {
+      status: 'saved',
+      method: 'file_handle',
+      filename: handle.name,
+      fileHandle: handle,
+    };
+  } catch (err) {
+    const name = err instanceof Error ? err.name : '';
+    if (name === 'AbortError') {
+      return {
+        status: 'cancelled',
+        method: 'file_handle',
+        filename: handle.name,
+      };
+    }
+    return {
+      status: 'failed',
+      method: 'file_handle',
+      filename: handle.name,
+      permissionExpired: name === 'NotAllowedError' || name === 'SecurityError',
+      message: err instanceof Error ? err.message : 'Failed to write existing file handle',
+    };
+  }
+}
+
 export async function saveTextToDeviceFile(params: {
   filename: string;
   content: string;
   extension: '.thaigeo' | '.thaigeodeck';
   description: string;
+  existingHandle?: FileSystemFileHandleLike | null;
 }): Promise<FileSaveOutcome> {
   const finalName = ensureExtension(params.filename, params.extension);
+  if (params.existingHandle) {
+    return writeTextToExistingHandle(params.existingHandle, params.content);
+  }
+
   const win = typeof window !== 'undefined' ? (window as WindowWithFilePicker) : undefined;
 
   if (win && typeof win.showSaveFilePicker === 'function') {
@@ -77,6 +143,7 @@ export async function saveTextToDeviceFile(params: {
         status: 'saved',
         method: 'file_picker',
         filename: handle.name || finalName,
+        fileHandle: handle,
       };
     } catch (err) {
       const name = err instanceof Error ? err.name : '';
@@ -127,6 +194,7 @@ export async function executeUnifiedProjectSave(params: {
   createdAt: string;
   saveToFile: boolean;
   saveToLibrary: boolean;
+  existingHandle?: FileSystemFileHandleLike | null;
   saveToLibraryFn: (title: string) => Promise<boolean>;
 }): Promise<UnifiedSaveResult> {
   const cleanTitle = params.filename.trim().replace(/\.(thaigeo|thaigeodeck)$/i, '').trim() || 'Untitled Project';
@@ -160,6 +228,7 @@ export async function executeUnifiedProjectSave(params: {
       content,
       extension: '.thaigeo',
       description: 'ThaiGeo Studio Project (.thaigeo)',
+      existingHandle: params.existingHandle,
     });
   }
 
@@ -171,6 +240,7 @@ export async function executeUnifiedDeckSave(params: {
   deck: LessonDeck;
   saveToFile: boolean;
   saveToLibrary: boolean;
+  existingHandle?: FileSystemFileHandleLike | null;
   saveDeckToLibraryFn: (title: string) => Promise<boolean>;
 }): Promise<UnifiedSaveResult> {
   const cleanTitle = params.filename.trim().replace(/\.(thaigeo|thaigeodeck)$/i, '').trim() || params.deck.title;
@@ -201,6 +271,7 @@ export async function executeUnifiedDeckSave(params: {
       content: serialized.content,
       extension: '.thaigeodeck',
       description: 'ThaiGeo Lesson Deck (.thaigeodeck)',
+      existingHandle: params.existingHandle,
     });
   }
 

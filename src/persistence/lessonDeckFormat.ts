@@ -8,6 +8,10 @@ import {
 import { buildExportScene, DEFAULT_EXPORT_OPTIONS } from '../export/exportScene';
 import { exportSceneToSvg } from '../export/svgExporter';
 import { validateDocumentExpressions } from './projectFileFormat';
+import type {
+  PresentationViewMode,
+  SlidePresentationView,
+} from '../geometry/evaluation/presentationViewport';
 import { APP_VERSION } from '../version';
 
 export const THAIGEO_DECK_FORMAT_ID = 'thaigeo.lesson_deck' as const;
@@ -23,6 +27,7 @@ export interface LessonSlide {
   notes: string;
   document: GeometryDocument;
   thumbnailSvg?: string;
+  presentationView?: SlidePresentationView;
   createdAt: string;
   updatedAt: string;
 }
@@ -34,6 +39,8 @@ export interface LessonDeck {
   createdAt: string;
   updatedAt: string;
   revision: number;
+  presentationViewMode?: PresentationViewMode;
+  uniformWorldHeight?: number;
   slides: LessonSlide[];
 }
 
@@ -71,12 +78,20 @@ function hasPrototypePollution(value: unknown, depth = 0): boolean {
   return false;
 }
 
+const SlidePresentationViewSchema = z.object({
+  boundingBox: z.tuple([z.number().finite(), z.number().finite(), z.number().finite(), z.number().finite()]),
+  center: z.tuple([z.number().finite(), z.number().finite()]),
+  worldHeight: z.number().finite().positive(),
+  updatedAt: z.string().min(1).max(64),
+});
+
 const RawSlideMetaSchema = z.object({
   slideId: z.string().min(1).max(128).optional(),
   title: z.string().min(1).max(160),
   notes: z.string().max(2000).optional().default(''),
   document: z.unknown(),
   thumbnailSvg: z.string().max(MAX_THUMBNAIL_BYTES).optional(),
+  presentationView: SlidePresentationViewSchema.optional(),
   createdAt: z.string().min(1).max(64).optional(),
   updatedAt: z.string().min(1).max(64).optional(),
 });
@@ -88,6 +103,8 @@ const RawDeckSchema = z.object({
   createdAt: z.string().min(1).max(64).optional(),
   updatedAt: z.string().min(1).max(64).optional(),
   revision: z.number().int().nonnegative().optional().default(0),
+  presentationViewMode: z.enum(['auto_fit', 'saved_view', 'uniform_scale']).optional(),
+  uniformWorldHeight: z.number().finite().positive().optional(),
   slides: z.array(RawSlideMetaSchema).min(1).max(MAX_SLIDES_PER_DECK),
 });
 
@@ -292,6 +309,7 @@ export function parseLessonDeckFile(rawText: string): DeckImportResult {
       notes: rs.notes ?? '',
       document: doc,
       thumbnailSvg: generateSlideThumbnailSvg(doc),
+      ...(rs.presentationView ? { presentationView: rs.presentationView } : {}),
       createdAt: rs.createdAt ?? now,
       updatedAt: rs.updatedAt ?? now,
     });
@@ -307,6 +325,8 @@ export function parseLessonDeckFile(rawText: string): DeckImportResult {
       createdAt: rawDeck.createdAt ?? now,
       updatedAt: rawDeck.updatedAt ?? now,
       revision: rawDeck.revision ?? 0,
+      ...(rawDeck.presentationViewMode ? { presentationViewMode: rawDeck.presentationViewMode } : {}),
+      ...(rawDeck.uniformWorldHeight ? { uniformWorldHeight: rawDeck.uniformWorldHeight } : {}),
       slides: validatedSlides,
     },
   };

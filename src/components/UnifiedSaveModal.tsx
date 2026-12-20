@@ -8,10 +8,16 @@ import {
 import { useDeckStore } from '../stores/deckStore';
 import { useDocumentStore } from '../stores/documentStore';
 import { useProjectStore } from '../stores/projectStore';
+import {
+  deckSaveKey,
+  projectSaveKey,
+  useSaveDestinationStore,
+} from '../stores/saveDestinationStore';
 import { useUIStore } from '../stores/uiStore';
 
 export function UnifiedSaveModal() {
   const open = useUIStore((s) => s.unifiedSaveOpen);
+  const mode = useUIStore((s) => s.unifiedSaveMode);
   const setOpen = useUIStore((s) => s.setUnifiedSaveOpen);
   const locale = useUIStore((s) => s.locale);
   const activeWorkspace = useUIStore((s) => s.activeWorkspace);
@@ -21,18 +27,30 @@ export function UnifiedSaveModal() {
   const projectTitle = useProjectStore((s) => s.title);
   const projectCreatedAt = useProjectStore((s) => s.createdAt);
   const saveCurrentProject = useProjectStore((s) => s.saveCurrentProject);
+  const saveAsNewProject = useProjectStore((s) => s.saveAsNewProject);
 
   const activeDeck = useDeckStore((s) => s.activeDeck);
   const saveActiveDeck = useDeckStore((s) => s.saveActiveDeck);
+  const saveActiveDeckAsCopy = useDeckStore((s) => s.saveActiveDeckAsCopy);
   const renameDeck = useDeckStore((s) => s.renameDeck);
   const syncCurrentSlideFromBoard = useDeckStore((s) => s.syncCurrentSlideFromBoard);
 
+  const saveNotice = useSaveDestinationStore((s) => s.notice);
+  const setSaveNotice = useSaveDestinationStore((s) => s.setNotice);
+
   const isDeckMode = activeWorkspace === 'deck' && activeDeck !== null;
   const ext = isDeckMode ? '.thaigeodeck' : '.thaigeo';
+  const targetKey = isDeckMode && activeDeck ? deckSaveKey(activeDeck.deckId) : projectSaveKey(projectId);
+  const remembered = useSaveDestinationStore((s) => s.targets[targetKey]);
 
-  const [filename, setFilename] = useState(() => (isDeckMode && activeDeck ? activeDeck.title : projectTitle));
-  const [saveToFile, setSaveToFile] = useState(true);
-  const [saveToLibrary, setSaveToLibrary] = useState(true);
+  const defaultName =
+    mode === 'save_as'
+      ? `${isDeckMode && activeDeck ? activeDeck.title : projectTitle} (Copy)`
+      : remembered?.filename || (isDeckMode && activeDeck ? activeDeck.title : projectTitle);
+
+  const [filename, setFilename] = useState(defaultName);
+  const [saveToFile, setSaveToFile] = useState(() => (remembered ? remembered.saveToFile : true));
+  const [saveToLibrary, setSaveToLibrary] = useState(() => (remembered ? remembered.saveToLibrary : true));
   const [saving, setSaving] = useState(false);
   const [result, setResult] = useState<UnifiedSaveResult | null>(null);
 
@@ -41,12 +59,13 @@ export function UnifiedSaveModal() {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !saving) {
         e.preventDefault();
+        setSaveNotice(null);
         setOpen(false);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open, saving, setOpen]);
+  }, [open, saving, setOpen, setSaveNotice]);
 
   if (!open) return null;
 
@@ -56,25 +75,49 @@ export function UnifiedSaveModal() {
     if (!canSubmit) return;
     setSaving(true);
     setResult(null);
+    setSaveNotice(null);
     try {
       if (isDeckMode && activeDeck) {
         syncCurrentSlideFromBoard();
         const freshDeck = useDeckStore.getState().activeDeck ?? activeDeck;
+        let resultingDeckId = freshDeck.deckId;
+
         const outcome = await executeUnifiedDeckSave({
           filename,
           deck: freshDeck,
           saveToFile,
           saveToLibrary,
           saveDeckToLibraryFn: async (cleanTitle) => {
+            if (mode === 'save_as') {
+              const copy = await saveActiveDeckAsCopy(cleanTitle);
+              if (copy) {
+                resultingDeckId = copy.deckId;
+                return true;
+              }
+              return false;
+            }
             if (cleanTitle !== freshDeck.title) {
               await renameDeck(freshDeck.deckId, cleanTitle);
             }
             return saveActiveDeck();
           },
         });
+
+        useSaveDestinationStore.getState().recordSave(deckSaveKey(resultingDeckId), {
+          filename: filename.trim(),
+          saveToFile,
+          saveToLibrary,
+          fileHandle: outcome.file.fileHandle ?? null,
+          fileStatus: outcome.file.status,
+          libraryStatus: outcome.library.status,
+          fileName: outcome.file.filename,
+          error: outcome.file.message ?? outcome.library.message,
+        });
         setResult(outcome);
       } else {
         const doc = useDocumentStore.getState().document;
+        let resultingProjectId = projectId;
+
         const outcome = await executeUnifiedProjectSave({
           filename,
           document: doc,
@@ -83,15 +126,35 @@ export function UnifiedSaveModal() {
           saveToFile,
           saveToLibrary,
           saveToLibraryFn: async (cleanTitle) => {
+            if (mode === 'save_as') {
+              const ok = await saveAsNewProject(
+                { ...doc, metadata: { ...doc.metadata, title: cleanTitle } },
+                cleanTitle
+              );
+              if (ok) {
+                resultingProjectId = useProjectStore.getState().projectId;
+              }
+              return ok;
+            }
             if (cleanTitle !== projectTitle) {
               useProjectStore.setState({ title: cleanTitle });
             }
-            const nextDoc = {
+            return saveCurrentProject({
               ...doc,
               metadata: { ...doc.metadata, title: cleanTitle },
-            };
-            return saveCurrentProject(nextDoc);
+            });
           },
+        });
+
+        useSaveDestinationStore.getState().recordSave(projectSaveKey(resultingProjectId), {
+          filename: filename.trim(),
+          saveToFile,
+          saveToLibrary,
+          fileHandle: outcome.file.fileHandle ?? null,
+          fileStatus: outcome.file.status,
+          libraryStatus: outcome.library.status,
+          fileName: outcome.file.filename,
+          error: outcome.file.message ?? outcome.library.message,
         });
         setResult(outcome);
       }
@@ -153,8 +216,9 @@ export function UnifiedSaveModal() {
       className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-[1px] flex items-center justify-center p-4"
       role="dialog"
       aria-modal="true"
-      aria-label={isTh ? 'บันทึกงาน' : 'Save'}
+      aria-label={mode === 'save_as' ? (isTh ? 'บันทึกเป็นสำเนาใหม่ (Save As)' : 'Save As') : isTh ? 'บันทึกงาน' : 'Save'}
       data-testid="unified-save-modal"
+      data-mode={mode}
     >
       <div className="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl overflow-hidden">
         <div className="flex items-center justify-between px-4 py-3 border-b border-slate-200 dark:border-slate-800">
@@ -162,13 +226,19 @@ export function UnifiedSaveModal() {
             <Save className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
             <div>
               <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                {isTh ? 'บันทึกงาน (Unified Save)' : 'Save Work'}
+                {mode === 'save_as'
+                  ? isTh
+                    ? 'บันทึกเป็น (Save As)'
+                    : 'Save As (New Copy)'
+                  : isTh
+                    ? 'บันทึกงาน (Unified Save)'
+                    : 'Save Work'}
               </h2>
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
                 {isDeckMode
                   ? isTh
-                    ? 'Lesson Deck Studio — รูปแบบไฟล์ .thaigeodeck'
-                    : 'Lesson Deck Studio — .thaigeodeck format'
+                    ? 'Lesson Deck Studio — บันทึก Deck ทั้งชุด (.thaigeodeck)'
+                    : 'Lesson Deck Studio — Saves entire Deck (.thaigeodeck)'
                   : isTh
                     ? 'Geometry Studio — รูปแบบไฟล์ .thaigeo'
                     : 'Geometry Studio — .thaigeo format'}
@@ -177,7 +247,10 @@ export function UnifiedSaveModal() {
           </div>
           <button
             type="button"
-            onClick={() => setOpen(false)}
+            onClick={() => {
+              setSaveNotice(null);
+              setOpen(false);
+            }}
             disabled={saving}
             data-testid="unified-save-close"
             className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
@@ -188,6 +261,15 @@ export function UnifiedSaveModal() {
         </div>
 
         <div className="p-4 space-y-4 text-xs">
+          {saveNotice && saveNotice.kind === 'failed' && (
+            <div
+              data-testid="unified-save-permission-notice"
+              className="px-3 py-2 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-200"
+            >
+              {saveNotice.text}
+            </div>
+          )}
+
           <div>
             <label
               htmlFor="unified-save-filename-input"
@@ -234,8 +316,8 @@ export function UnifiedSaveModal() {
                 </div>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
                   {isTh
-                    ? 'ใช้ File Picker เพื่อเลือกโฟลเดอร์และชื่อไฟล์ (หรือดาวน์โหลดอัตโนมัติในเบราว์เซอร์ที่ไม่รองรับ)'
-                    : 'Uses File Picker to choose folder & name (or automatic download fallback).'}
+                    ? 'ใช้ File Picker เพื่อเลือกโฟลเดอร์และชื่อไฟล์ (ครั้งถัดไป Ctrl+S จะเขียนทับเดิมทันทีเมื่อเบราว์เซอร์รองรับ)'
+                    : 'Uses File Picker to choose folder & name (subsequent Ctrl+S saves directly when supported).'}
                 </p>
               </div>
             </label>
@@ -252,13 +334,19 @@ export function UnifiedSaveModal() {
                 <div className="font-medium text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
                   <HardDrive className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
                   <span>
-                    {isTh ? 'เก็บสำเนาใน Local Library (เบราว์เซอร์)' : 'Keep a copy in Local Library'}
+                    {mode === 'save_as'
+                      ? isTh
+                        ? 'สร้างสำเนาใหม่ใน Local Library (ไม่ทับต้นฉบับ)'
+                        : 'Create new copy in Local Library (keeps original)'
+                      : isTh
+                        ? 'เก็บสำเนาใน Local Library (เบราว์เซอร์)'
+                        : 'Keep a copy in Local Library'}
                   </span>
                 </div>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
                   {isTh
-                    ? 'เก็บใน IndexedDB ของเบราว์เซอร์นี้เพื่อเปิดต่อได้ทันที (Background Autosave ยังทำงานตามปกติ)'
-                    : 'Stored in browser IndexedDB for quick reopen (background autosave stays active).'}
+                    ? 'เก็บใน IndexedDB ของเบราว์เซอร์นี้ (Background Autosave แยกจากสถานะไฟล์บนเครื่อง)'
+                    : 'Stored in browser IndexedDB (background autosave stays separate from file save status).'}
                 </p>
               </div>
             </label>
@@ -293,7 +381,10 @@ export function UnifiedSaveModal() {
         <div className="flex items-center justify-end gap-2 px-4 py-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60">
           <button
             type="button"
-            onClick={() => setOpen(false)}
+            onClick={() => {
+              setSaveNotice(null);
+              setOpen(false);
+            }}
             disabled={saving}
             data-testid="unified-save-cancel"
             className="h-8 px-3 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
@@ -307,7 +398,17 @@ export function UnifiedSaveModal() {
             data-testid="unified-save-confirm"
             className="h-8 px-4 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-medium cursor-pointer"
           >
-            {saving ? (isTh ? 'กำลังบันทึก...' : 'Saving...') : isTh ? 'บันทึก' : 'Save'}
+            {saving
+              ? isTh
+                ? 'กำลังบันทึก...'
+                : 'Saving...'
+              : mode === 'save_as'
+                ? isTh
+                  ? 'บันทึกเป็นสำเนาใหม่'
+                  : 'Save Copy'
+                : isTh
+                  ? 'บันทึก'
+                  : 'Save'}
           </button>
         </div>
       </div>

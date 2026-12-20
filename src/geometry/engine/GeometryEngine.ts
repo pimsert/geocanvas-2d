@@ -37,6 +37,7 @@ export interface GeometryEngine {
   zoomIn(): void;
   zoomOut(): void;
   resetViewport(): void;
+  setViewportBoundingBox(bbox: BoundingBox): void;
   resize(): void;
   screenToWorld(clientX: number, clientY: number): Vec2 | null;
   worldToScreen(worldX: number, worldY: number): Vec2 | null;

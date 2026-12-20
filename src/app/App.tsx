@@ -17,6 +17,7 @@ import { useDocumentStore } from '../stores/documentStore';
 import { subscribeCrossTabSync, useProjectStore } from '../stores/projectStore';
 import { useRuntimeStore } from '../stores/runtimeStore';
 import { useUIStore } from '../stores/uiStore';
+import { triggerSmartSave } from '../stores/saveWorkflow';
 import { addCurrentGeometryToDeck, switchWorkspace } from '../stores/workspaceManager';
 import { ToolController } from '../tools/toolController';
 
@@ -68,6 +69,8 @@ export function App() {
   const activeWorkspace = useUIStore((s) => s.activeWorkspace);
   const unifiedSaveOpen = useUIStore((s) => s.unifiedSaveOpen);
   const batchImportOpen = useUIStore((s) => s.batchImportOpen);
+  const pendingGuardAction = useUIStore((s) => s.pendingGuardAction);
+  const setPendingGuardAction = useUIStore((s) => s.setPendingGuardAction);
 
   const getCascadeDeleteIds = useDocumentStore((s) => s.getCascadeDeleteIds);
   const deleteObject = useDocumentStore((s) => s.deleteObject);
@@ -130,6 +133,21 @@ export function App() {
       window.clearTimeout(autosaveTimer);
     };
   }, [activeWorkspace, currentRevision, lastSavedRevision, dbRevision]);
+
+  // Warn before closing/reloading tab if Geometry Studio or active Lesson Deck has unsaved changes
+  useEffect(() => {
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      const ps = useProjectStore.getState();
+      const ds = useDeckStore.getState();
+      const geomDirty = ps.currentRevision > ps.lastSavedRevision && Object.keys(useDocumentStore.getState().document.objects).length > 0;
+      const deckDirty = ds.activeDeck !== null && ds.saveStatus === 'unsaved';
+      if (geomDirty || deckDirty) {
+        e.preventDefault();
+      }
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, []);
 
   // Sync dark mode class and document lang attribute + persist global user preferences
   useEffect(() => {
@@ -208,15 +226,13 @@ export function App() {
         return;
       }
 
-      // Phase 5 & v1.3 A3 file shortcuts: Ctrl+S opens Unified Save Dialog
+      // Phase 5 & v1.3 A4.2 Desktop Save / Save As shortcuts
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
         e.preventDefault();
-        if (e.shiftKey && useUIStore.getState().activeWorkspace === 'geometry') {
-          const ps = useProjectStore.getState();
-          const doc = useDocumentStore.getState().document;
-          void ps.saveAsNewProject(doc, `${ps.title} (Copy)`);
+        if (e.shiftKey) {
+          void triggerSmartSave('save_as');
         } else {
-          useUIStore.getState().setUnifiedSaveOpen(true);
+          void triggerSmartSave('save');
         }
         return;
       }
@@ -437,7 +453,7 @@ export function App() {
         </div>
       )}
 
-      {presentationMode && activeDeck && <DeckPresentationBar />}
+      {presentationMode && activeDeck && <DeckPresentationBar engineRef={engineRef} />}
 
       {!presentationMode && !isDeckEmptyState && <CommandBar />}
       {!presentationMode && !isDeckEmptyState && <StatusBar />}
@@ -449,6 +465,60 @@ export function App() {
         {unifiedSaveOpen && <UnifiedSaveModal />}
         {batchImportOpen && <BatchImportModal />}
       </Suspense>
+
+      {/* Phase A4.2: Unsaved Changes Guard (Save / Discard / Cancel) */}
+      {pendingGuardAction && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          data-testid="unsaved-guard-modal"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-xs p-4"
+        >
+          <div className="w-full max-w-sm rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-xl p-5 space-y-4 text-xs">
+            <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+              {locale === 'th' ? 'มีการเปลี่ยนแปลงที่ยังไม่ได้บันทึก' : 'Unsaved Changes'}
+            </h3>
+            <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
+              {locale === 'th'
+                ? `คุณต้องการบันทึกงานก่อนดำเนินการ "${pendingGuardAction.label}" หรือไม่?`
+                : `Do you want to save your changes before "${pendingGuardAction.label}"?`}
+            </p>
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                data-testid="unsaved-guard-cancel"
+                onClick={() => setPendingGuardAction(null)}
+                className="px-3 py-1.5 rounded-lg font-medium border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                {locale === 'th' ? 'ยกเลิก' : 'Cancel'}
+              </button>
+              <button
+                type="button"
+                data-testid="unsaved-guard-discard"
+                onClick={() => {
+                  const discard = pendingGuardAction.onDiscard;
+                  setPendingGuardAction(null);
+                  discard();
+                }}
+                className="px-3 py-1.5 rounded-lg font-medium border border-rose-300 dark:border-rose-800 text-rose-600 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/50 cursor-pointer"
+              >
+                {locale === 'th' ? 'ไม่บันทึก' : 'Discard'}
+              </button>
+              <button
+                type="button"
+                data-testid="unsaved-guard-save"
+                onClick={() => {
+                  setPendingGuardAction(null);
+                  void triggerSmartSave('save');
+                }}
+                className="px-3 py-1.5 rounded-lg font-semibold bg-indigo-600 hover:bg-indigo-700 text-white cursor-pointer"
+              >
+                {locale === 'th' ? 'บันทึก' : 'Save'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Dependency-Aware Cascade Deletion Confirmation Dialog */}
       {pendingDeleteId && (

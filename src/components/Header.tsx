@@ -26,6 +26,12 @@ import { useDocumentStore } from '../stores/documentStore';
 import { useDeckStore } from '../stores/deckStore';
 import { useProjectStore } from '../stores/projectStore';
 import { useUIStore } from '../stores/uiStore';
+import {
+  deckSaveKey,
+  projectSaveKey,
+  useSaveDestinationStore,
+} from '../stores/saveDestinationStore';
+import { triggerSmartSave } from '../stores/saveWorkflow';
 import { addCurrentGeometryToDeck, switchWorkspace } from '../stores/workspaceManager';
 import { APP_VERSION } from '../version';
 
@@ -56,8 +62,11 @@ export function Header({ onResetViewport }: HeaderProps) {
 
   const [fileMenuOpen, setFileMenuOpen] = useState(false);
 
+  const projectId = useProjectStore((s) => s.projectId);
   const projectTitle = useProjectStore((s) => s.title);
   const saveStatus = useProjectStore((s) => s.saveStatus);
+  const currentRevision = useProjectStore((s) => s.currentRevision);
+  const lastSavedRevision = useProjectStore((s) => s.lastSavedRevision);
   const historyOpen = useProjectStore((s) => s.historyOpen);
   const setLibraryOpen = useProjectStore((s) => s.setLibraryOpen);
   const setHistoryOpen = useProjectStore((s) => s.setHistoryOpen);
@@ -69,14 +78,17 @@ export function Header({ onResetViewport }: HeaderProps) {
   const presentationMode = useUIStore((s) => s.presentationMode);
   const setPresentationMode = useUIStore((s) => s.setPresentationMode);
   const activeWorkspace = useUIStore((s) => s.activeWorkspace);
-  const setUnifiedSaveOpen = useUIStore((s) => s.setUnifiedSaveOpen);
   const setBatchImportOpen = useUIStore((s) => s.setBatchImportOpen);
+  const setPendingGuardAction = useUIStore((s) => s.setPendingGuardAction);
   const saveCurrentProject = useProjectStore((s) => s.saveCurrentProject);
-  const saveAsNewProject = useProjectStore((s) => s.saveAsNewProject);
   const downloadCurrentProject = useProjectStore((s) => s.downloadCurrentProject);
   const setActiveProjectState = useProjectStore((s) => s.setActiveProjectState);
   const currentDoc = useDocumentStore((s) => s.document);
   const activeDeck = useDeckStore((s) => s.activeDeck);
+  const deckSaveStatus = useDeckStore((s) => s.saveStatus);
+  const saveTargetKey =
+    activeWorkspace === 'deck' && activeDeck ? deckSaveKey(activeDeck.deckId) : projectSaveKey(projectId);
+  const rememberedSave = useSaveDestinationStore((s) => s.targets[saveTargetKey]);
 
   const t = MESSAGES[locale];
   const isTh = locale === 'th';
@@ -242,7 +254,21 @@ export function Header({ onResetViewport }: HeaderProps) {
                 <button
                   type="button"
                   data-testid="menu-new-project"
-                  onClick={handleNewCanvas}
+                  onClick={() => {
+                    setFileMenuOpen(false);
+                    if (
+                      activeWorkspace === 'geometry' &&
+                      currentRevision > lastSavedRevision &&
+                      Object.keys(currentDoc.objects).length > 0
+                    ) {
+                      setPendingGuardAction({
+                        label: isTh ? 'สร้างโครงงานใหม่' : 'Create New Project',
+                        onDiscard: handleNewCanvas,
+                      });
+                    } else {
+                      handleNewCanvas();
+                    }
+                  }}
                   className="w-full text-left px-3 py-1.5 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 flex items-center justify-between cursor-pointer"
                 >
                   <span>{isTh ? 'โครงงานใหม่' : 'New Project'}</span>
@@ -296,7 +322,7 @@ export function Header({ onResetViewport }: HeaderProps) {
                   }
                   onClick={() => {
                     setFileMenuOpen(false);
-                    void saveAsNewProject(currentDoc, `${projectTitle} (Copy)`);
+                    void triggerSmartSave('save_as');
                   }}
                   className="w-full text-left px-3 py-1.5 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 flex items-center justify-between cursor-pointer"
                 >
@@ -368,7 +394,7 @@ export function Header({ onResetViewport }: HeaderProps) {
 
           <button
             type="button"
-            onClick={() => setUnifiedSaveOpen(true)}
+            onClick={() => void triggerSmartSave('save')}
             className={iconBtnClass()}
             title={isTh ? 'บันทึกงาน (Ctrl+S)' : 'Save (Ctrl+S)'}
             aria-label={isTh ? 'บันทึกงาน' : 'Save'}
@@ -388,23 +414,63 @@ export function Header({ onResetViewport }: HeaderProps) {
             <FilePlus2 className="w-4 h-4" />
           </button>
 
-          {/* Active Project Title & Save Status Badge */}
+          {/* Active Project / Deck Title & Save Status Badge (Local vs File separated) */}
           <button
             type="button"
             data-testid="save-status-badge"
             onClick={() => setLibraryOpen(true)}
-            title={projectTitle}
-            className={`hidden lg:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium border cursor-pointer max-w-[180px] ${
-              saveStatus === 'saved'
+            title={activeWorkspace === 'deck' && activeDeck ? activeDeck.title : projectTitle}
+            className={`hidden lg:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium border cursor-pointer max-w-[240px] ${
+              (activeWorkspace === 'deck' && activeDeck ? deckSaveStatus : saveStatus) === 'saved'
                 ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800'
-                : saveStatus === 'failed' || saveStatus === 'unavailable'
+                : (activeWorkspace === 'deck' && activeDeck ? deckSaveStatus : saveStatus) === 'failed' ||
+                    saveStatus === 'unavailable'
                   ? 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-800'
                   : 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800'
             }`}
           >
-            <span className="truncate">{projectTitle}</span>
+            <span className="truncate">
+              {activeWorkspace === 'deck' && activeDeck ? activeDeck.title : projectTitle}
+            </span>
             <span className="opacity-70">•</span>
-            <span className="shrink-0">{saveStatusLabel}</span>
+            <span className="shrink-0">
+              {activeWorkspace === 'deck' && activeDeck
+                ? deckSaveStatus === 'saved'
+                  ? isTh
+                    ? 'บันทึกแล้ว'
+                    : 'Saved'
+                  : deckSaveStatus === 'saving'
+                    ? isTh
+                      ? 'กำลังบันทึก...'
+                      : 'Saving...'
+                    : deckSaveStatus === 'failed'
+                      ? isTh
+                        ? 'ล้มเหลว'
+                        : 'Failed'
+                      : isTh
+                        ? 'ยังไม่บันทึก'
+                        : 'Unsaved'
+                : saveStatusLabel}
+            </span>
+            {rememberedSave && rememberedSave.saveToFile && rememberedSave.fileStatus !== 'none' && (
+              <span
+                data-testid="file-save-status-pill"
+                data-file-status={rememberedSave.fileStatus}
+                className="shrink-0 px-1.5 py-0.2 rounded bg-white/70 dark:bg-slate-900/70 text-[10px] border border-current/20"
+              >
+                {rememberedSave.fileStatus === 'saved'
+                  ? isTh
+                    ? 'ไฟล์ ✓'
+                    : 'File ✓'
+                  : rememberedSave.fileStatus === 'unsaved'
+                    ? isTh
+                      ? 'ไฟล์*'
+                      : 'File*'
+                    : isTh
+                      ? 'ไฟล์ !'
+                      : 'File !'}
+              </span>
+            )}
           </button>
 
           {/* Demo Projects Dropdown */}

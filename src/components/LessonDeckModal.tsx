@@ -43,6 +43,7 @@ export function LessonDeckModal() {
   const [renameDraft, setRenameDraft] = useState('');
   const [feedback, setFeedback] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
   const [exportingPdf, setExportingPdf] = useState<string | null>(null);
+  const [pdfViewMode, setPdfViewMode] = useState<'saved_view' | 'auto_fit'>('saved_view');
 
   const deckFileInputRef = useRef<HTMLInputElement | null>(null);
   const multiProjectInputRef = useRef<HTMLInputElement | null>(null);
@@ -132,6 +133,7 @@ export function LessonDeckModal() {
         pageMode: 'a4_landscape',
         includeSlideTitle: true,
         hybridLabelDpi: 300,
+        viewMode: pdfViewMode,
         onProgress: (cur, tot) => setExportingPdf(`${cur}/${tot}`),
       });
       const safeBase =
@@ -293,6 +295,16 @@ export function LessonDeckModal() {
                     <Download className="w-3.5 h-3.5" />
                     <span>{isTh ? 'บันทึกไฟล์ .thaigeodeck' : 'Export .thaigeodeck'}</span>
                   </button>
+                  <select
+                    data-testid="deck-pdf-view-mode"
+                    aria-label={isTh ? 'มุมมองสำหรับ PDF' : 'PDF View Mode'}
+                    value={pdfViewMode}
+                    onChange={(e) => setPdfViewMode(e.target.value as 'saved_view' | 'auto_fit')}
+                    className="h-8 px-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium cursor-pointer"
+                  >
+                    <option value="saved_view">{isTh ? 'PDF: Saved View' : 'PDF: Saved View'}</option>
+                    <option value="auto_fit">{isTh ? 'PDF: Auto Fit' : 'PDF: Auto Fit'}</option>
+                  </select>
                   <button
                     type="button"
                     data-testid="btn-export-deck-pdf"

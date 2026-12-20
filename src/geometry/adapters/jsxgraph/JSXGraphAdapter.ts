@@ -698,6 +698,12 @@ export class JSXGraphAdapter implements GeometryEngine {
     this.emitViewportMetrics();
   }
 
+  setViewportBoundingBox(bbox: BoundingBox): void {
+    if (!this.board) return;
+    this.board.setBoundingBox([...bbox], true);
+    this.emitViewportMetrics();
+  }
+
   resize(): void {
     if (!this.board || !this.container) return;
     const host = this.container.parentElement ?? this.container;

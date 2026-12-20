@@ -106,7 +106,16 @@ export function DeckSlideRail() {
             <button
               type="button"
               data-testid="btn-close-active-deck"
-              onClick={closeDeck}
+              onClick={() => {
+                if (saveStatus === 'unsaved') {
+                  useUIStore.getState().setPendingGuardAction({
+                    label: isTh ? 'ปิดชุดสื่อการสอน' : 'Close Lesson Deck',
+                    onDiscard: closeDeck,
+                  });
+                } else {
+                  closeDeck();
+                }
+              }}
               title={isTh ? 'ปิดชุดสื่อการสอน' : 'Close Lesson Deck'}
               className="p-1 rounded hover:bg-rose-50 text-slate-500 hover:text-rose-600 cursor-pointer"
             >

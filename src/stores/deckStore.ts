@@ -2,8 +2,13 @@ import { create } from 'zustand';
 import {
   createEmptyDocument,
   generateObjectId,
+  type BoundingBox,
   type GeometryDocument,
 } from '../geometry/model/document';
+import {
+  createSlidePresentationViewFromBBox,
+  type PresentationViewMode,
+} from '../geometry/evaluation/presentationViewport';
 import {
   defaultDeckRepository,
   type DeckRepository,
@@ -80,12 +85,16 @@ export interface DeckStoreState {
   conflict: { deckId: string; localRevision: number; remoteRevision: number } | null;
   /** Temporary interactive board states per slideId during Presentation Mode (never mutates saved slides!) */
   presentationDrafts: Record<string, GeometryDocument>;
+  presentationViewMode: PresentationViewMode;
   statusMessage: string | null;
 
   setDeckModalOpen: (open: boolean) => void;
   setRailOpen: (open: boolean) => void;
   toggleRail: () => void;
   clearStatusMessage: () => void;
+  markDeckDirty: () => void;
+  setPresentationViewMode: (mode: PresentationViewMode) => void;
+  saveCurrentSlidePresentationView: (bbox: BoundingBox) => Promise<boolean>;
   notifyRemoteRevision: (deckId: string, remoteRev: number) => void;
 
   refreshDecks: () => Promise<void>;
@@ -139,12 +148,64 @@ export const useDeckStore = create<DeckStoreState>((set, get) => ({
   saveStatus: 'saved',
   conflict: null,
   presentationDrafts: {},
+  presentationViewMode: 'auto_fit',
   statusMessage: null,
 
   setDeckModalOpen: (open) => set({ deckModalOpen: open }),
   setRailOpen: (open) => set({ railOpen: open }),
   toggleRail: () => set((s) => ({ railOpen: !s.railOpen })),
   clearStatusMessage: () => set({ statusMessage: null }),
+
+  markDeckDirty: () => {
+    const { activeDeck } = get();
+    if (!activeDeck) return;
+    if (useUIStore.getState().presentationMode) return;
+    set({ saveStatus: 'unsaved' });
+  },
+
+  setPresentationViewMode: (mode) => {
+    const { activeDeck } = get();
+    if (activeDeck) {
+      set({
+        presentationViewMode: mode,
+        activeDeck: {
+          ...activeDeck,
+          presentationViewMode: mode,
+          updatedAt: new Date().toISOString(),
+        },
+        saveStatus: 'unsaved',
+      });
+    } else {
+      set({ presentationViewMode: mode });
+    }
+  },
+
+  saveCurrentSlidePresentationView: async (bbox) => {
+    const { activeDeck, activeSlideIndex } = get();
+    if (!activeDeck) return false;
+    const slide = activeDeck.slides[activeSlideIndex];
+    if (!slide) return false;
+    // IMPORTANT: Saves ONLY presentationView metadata on the slide — NEVER saves temporary dragged object coordinates!
+    const nextView = createSlidePresentationViewFromBBox(bbox);
+    const now = new Date().toISOString();
+    const nextSlides = activeDeck.slides.map((s, idx) =>
+      idx === activeSlideIndex ? { ...s, presentationView: nextView, updatedAt: now } : s
+    );
+    const updatedDeck: LessonDeck = {
+      ...activeDeck,
+      slides: nextSlides,
+      updatedAt: now,
+    };
+    const saved = await get().repository.saveDeck(updatedDeck);
+    if (!saved.ok) {
+      set({ activeDeck: updatedDeck, saveStatus: 'unsaved', statusMessage: saved.message });
+      return false;
+    }
+    broadcastDeckRevision(saved.data.deckId, saved.data.revision);
+    set({ activeDeck: saved.data, saveStatus: 'saved' });
+    await get().refreshDecks();
+    return true;
+  },
 
   notifyRemoteRevision: (deckId, remoteRev) => {
     const active = get().activeDeck;
@@ -220,6 +281,7 @@ export const useDeckStore = create<DeckStoreState>((set, get) => ({
       saveStatus: 'saved',
       conflict: null,
       presentationDrafts: {},
+      presentationViewMode: deck.presentationViewMode ?? 'auto_fit',
       deckModalOpen: false,
     });
     if (deck.slides[0]) {
