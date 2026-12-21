@@ -14,6 +14,7 @@ import {
   type TikzExportMode,
 } from '../export/tikzExporter';
 import { containsThaiCharacters } from '../mathematics/latexSafety';
+import { useDeckStore } from '../stores/deckStore';
 import { useDocumentStore } from '../stores/documentStore';
 import { useProjectStore } from '../stores/projectStore';
 import { useRuntimeStore } from '../stores/runtimeStore';
@@ -25,6 +26,9 @@ export function ExportFigureModal() {
   const open = useUIStore((s) => s.exportDialogOpen);
   const setOpen = useUIStore((s) => s.setExportDialogOpen);
   const locale = useUIStore((s) => s.locale);
+  const activeWorkspace = useUIStore((s) => s.activeWorkspace);
+  const activeDeck = useDeckStore((s) => s.activeDeck);
+  const activeSlideIndex = useDeckStore((s) => s.activeSlideIndex);
   const doc = useDocumentStore((s) => s.document);
   const boundingBox = useRuntimeStore((s) => s.boundingBox);
   const projectTitle = useProjectStore((s) => s.title);
@@ -32,7 +36,9 @@ export function ExportFigureModal() {
   const [format, setFormat] = useState<ExportFormat>('svg');
   const [widthMm, setWidthMm] = useState(160);
   const [heightMm, setHeightMm] = useState(120);
-  const [boundsMode, setBoundsMode] = useState<'viewport' | 'content'>('viewport');
+  const [boundsMode, setBoundsMode] = useState<'viewport' | 'content'>(
+    activeWorkspace === 'deck' ? 'content' : 'viewport'
+  );
   const [stylePreset, setStylePreset] = useState<AcademicStylePresetId>('default');
   const [showAxes, setShowAxes] = useState(true);
   const [showGrid, setShowGrid] = useState(true);
@@ -95,21 +101,22 @@ export function ExportFigureModal() {
     [open, doc, exportOpts, boundingBox]
   );
 
-  const [preparedSvgCode, setPreparedSvgCode] = useState<string>('');
+  const [preparedSvg, setPreparedSvg] = useState<{ key: string; svg: string }>({ key: '', svg: '' });
   const syncFallbackSvg = useMemo(() => (scene ? exportSceneToSvg(scene) : ''), [scene]);
 
   useEffect(() => {
     if (!open || !scene) return;
     let cancelled = false;
+    const key = syncFallbackSvg;
     void exportSceneToSvgAsync(scene).then((svg) => {
-      if (!cancelled) setPreparedSvgCode(svg);
+      if (!cancelled) setPreparedSvg({ key, svg });
     });
     return () => {
       cancelled = true;
     };
-  }, [open, scene]);
+  }, [open, scene, syncFallbackSvg]);
 
-  const svgCode = preparedSvgCode || syncFallbackSvg;
+  const svgCode = preparedSvg.key === syncFallbackSvg ? preparedSvg.svg : syncFallbackSvg;
   const tikzCode = useMemo(
     () =>
       scene && format === 'tikz'
@@ -121,7 +128,11 @@ export function ExportFigureModal() {
   if (!open || !scene) return null;
 
   const pngDims = computePngDimensions(widthMm, heightMm, dpi);
-  const safeBase = (projectTitle || 'thaigeo_figure').replace(/[^A-Za-z0-9_\u0E00-\u0E7F-]/g, '_');
+  const activeSlide = activeWorkspace === 'deck' && activeDeck ? activeDeck.slides[activeSlideIndex] : null;
+  const exportBaseTitle = activeSlide
+    ? `${activeDeck?.title ?? 'deck'}_${activeSlide.title}`
+    : projectTitle || 'thaigeo_figure';
+  const safeBase = exportBaseTitle.replace(/[^A-Za-z0-9_\u0E00-\u0E7F-]/g, '_');
 
   const triggerDownload = (blob: Blob, filename: string) => {
     const url = URL.createObjectURL(blob);
@@ -511,7 +522,7 @@ export function ExportFigureModal() {
             ) : (
               <div
                 data-testid="export-svg-preview"
-                className="flex-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800/60 p-2 flex items-center justify-center overflow-hidden [&>svg]:max-w-full [&>svg]:max-h-[300px] [&>svg]:h-auto [&>svg]:shadow-sm"
+                className="flex-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800/60 p-2 flex items-center justify-center overflow-hidden [&>svg]:w-full [&>svg]:h-full [&>svg]:max-h-[320px] [&>svg]:shadow-sm"
                 dangerouslySetInnerHTML={{ __html: svgCode }}
               />
             )}

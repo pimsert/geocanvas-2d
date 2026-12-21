@@ -551,6 +551,15 @@ export function inferDisplayLabelMode(raw: string): {
   if (/\$[^$]+\$/.test(trimmed)) {
     return { mode: 'caption_mixed', caption: trimmed };
   }
+  // Bare LaTeX commands without $ delimiters (e.g., GeoGebra angle caption "\theta", "2\theta", "\alpha+\beta")
+  if (/\\[A-Za-z]+/.test(trimmed)) {
+    const hasThai = /[\u0E00-\u0E7F]/.test(trimmed);
+    if (!hasThai) {
+      return { mode: 'caption_latex', caption: `$${trimmed}$` };
+    }
+    const wrapped = trimmed.replace(/(\\[A-Za-z]+(?:\{[^{}]*\})*)/g, '$$$1$$');
+    return { mode: 'caption_mixed', caption: wrapped };
+  }
   return { mode: 'caption_plain', caption: trimmed };
 }
 

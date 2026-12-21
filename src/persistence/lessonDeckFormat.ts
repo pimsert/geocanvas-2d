@@ -114,21 +114,31 @@ const RawDeckSchema = z.object({
  */
 export function generateSlideThumbnailSvg(doc: GeometryDocument): string | undefined {
   try {
-    const scene = buildExportScene(
-      doc,
-      {
-        ...DEFAULT_EXPORT_OPTIONS,
-        widthMm: 64,
-        heightMm: 44,
-        boundsMode: 'viewport',
-        showAxes: doc.viewport.showAxes,
-        showGrid: false,
-        includeLabels: false,
-        includeAuxiliary: true,
-      },
-      doc.viewport.boundingBox
-    );
-    const svg = exportSceneToSvg(scene);
+    const hasVisibleObjects = doc.constructionOrder.some((id) => doc.objects[id]?.visible);
+    const buildThumb = (includeAuxiliary: boolean, precision: number) => {
+      const scene = buildExportScene(
+        doc,
+        {
+          ...DEFAULT_EXPORT_OPTIONS,
+          widthMm: 64,
+          heightMm: 44,
+          boundsMode: hasVisibleObjects ? 'content' : 'viewport',
+          padding: 0.8,
+          showAxes: doc.viewport.showAxes,
+          showGrid: false,
+          includeLabels: false,
+          includeAuxiliary,
+          precision,
+        },
+        doc.viewport.boundingBox
+      );
+      return exportSceneToSvg(scene);
+    };
+
+    let svg = buildThumb(true, 2);
+    if (svg.length > MAX_THUMBNAIL_BYTES) {
+      svg = buildThumb(false, 1);
+    }
     if (svg.length > MAX_THUMBNAIL_BYTES) return undefined;
     return svg;
   } catch {

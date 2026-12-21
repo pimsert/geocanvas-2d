@@ -512,96 +512,94 @@ export function GeometryBoard({ engineRef, toolControllerRef }: GeometryBoardPro
         </div>
       )}
 
-      {/* Phase A4.1: Floating Canvas Toolbar (Snap, Axes, Grid, Zoom & Reset/Fit View — anchored to canvas bottom-right) */}
-      <div
-        data-testid="floating-canvas-toolbar"
-        role="toolbar"
-        aria-label={locale === 'th' ? 'เครื่องมือมุมมองกระดาน' : 'Canvas View Controls'}
-        className="absolute bottom-3 right-3 z-10 flex items-center bg-white/95 dark:bg-slate-900/95 border border-slate-200 dark:border-slate-700 rounded-xl shadow-md backdrop-blur-xs p-1 gap-0.5"
-      >
-        {!presentationMode && (
-          <>
-            <button
-              type="button"
-              onClick={() => setSnapToGrid(!document.viewport.snapToGrid)}
-              title={t.menus.toggleSnap}
-              aria-label={t.menus.toggleSnap}
-              aria-pressed={document.viewport.snapToGrid}
-              data-testid="btn-toggle-snap"
-              className={`w-7 h-7 flex items-center justify-center rounded-lg border transition cursor-pointer ${
-                document.viewport.snapToGrid
-                  ? 'bg-indigo-50 border-indigo-200 text-indigo-700 dark:bg-indigo-950/70 dark:border-indigo-700 dark:text-indigo-300'
-                  : 'border-transparent text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-800 dark:hover:text-slate-200'
-              }`}
-            >
-              <Magnet className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setAxesVisible(!document.viewport.showAxes)}
-              title={t.menus.toggleAxes}
-              aria-label={t.menus.toggleAxes}
-              aria-pressed={document.viewport.showAxes}
-              data-testid="btn-toggle-axes"
-              className={`w-7 h-7 flex items-center justify-center rounded-lg border transition cursor-pointer ${
-                document.viewport.showAxes
-                  ? 'bg-indigo-50 border-indigo-200 text-indigo-700 dark:bg-indigo-950/70 dark:border-indigo-700 dark:text-indigo-300'
-                  : 'border-transparent text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-800 dark:hover:text-slate-200'
-              }`}
-            >
-              <Axis3D className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setGridVisible(!document.viewport.showGrid)}
-              title={t.menus.toggleGrid}
-              aria-label={t.menus.toggleGrid}
-              aria-pressed={document.viewport.showGrid}
-              data-testid="btn-toggle-grid"
-              className={`w-7 h-7 flex items-center justify-center rounded-lg border transition cursor-pointer ${
-                document.viewport.showGrid
-                  ? 'bg-indigo-50 border-indigo-200 text-indigo-700 dark:bg-indigo-950/70 dark:border-indigo-700 dark:text-indigo-300'
-                  : 'border-transparent text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-800 dark:hover:text-slate-200'
-              }`}
-            >
-              <Grid3X3 className="w-3.5 h-3.5" />
-            </button>
-            <div className="w-px h-4 bg-slate-200 dark:bg-slate-700 mx-0.5" />
-          </>
-        )}
-        <button
-          type="button"
-          onClick={() => engineRef.current?.zoomIn()}
-          title={t.viewport.zoomIn}
-          aria-label={t.viewport.zoomIn}
-          data-testid="btn-zoom-in"
-          className="w-7 h-7 flex items-center justify-center rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+      {/* Phase A4.1 & A4.6: Floating Canvas Toolbar — hidden completely in Presentation Mode */}
+      {!presentationMode && (
+        <div
+          data-testid="floating-canvas-toolbar"
+          role="toolbar"
+          aria-label={locale === 'th' ? 'เครื่องมือมุมมองกระดาน' : 'Canvas View Controls'}
+          className="absolute bottom-3 right-3 z-10 flex items-center bg-white/95 dark:bg-slate-900/95 border border-slate-200 dark:border-slate-700 rounded-xl shadow-md backdrop-blur-xs p-1 gap-0.5"
         >
-          <Plus className="w-3.5 h-3.5" />
-        </button>
-        <button
-          type="button"
-          onClick={() => engineRef.current?.zoomOut()}
-          title={t.viewport.zoomOut}
-          aria-label={t.viewport.zoomOut}
-          data-testid="btn-zoom-out"
-          className="w-7 h-7 flex items-center justify-center rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-        >
-          <Minus className="w-3.5 h-3.5" />
-        </button>
-        <div className="w-px h-4 bg-slate-200 dark:bg-slate-700 mx-0.5" />
-        <button
-          type="button"
-          onClick={() => engineRef.current?.resetViewport()}
-          title={t.menus.resetViewport}
-          aria-label={t.menus.resetViewport}
-          data-testid="btn-reset-viewport"
-          className="px-2 h-7 flex items-center gap-1 rounded-lg text-[11px] font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-        >
-          <RotateCcw className="w-3 h-3" />
-          <span className="hidden sm:inline">{t.viewport.reset}</span>
-        </button>
-      </div>
+          <button
+            type="button"
+            onClick={() => setSnapToGrid(!document.viewport.snapToGrid)}
+            title={t.menus.toggleSnap}
+            aria-label={t.menus.toggleSnap}
+            aria-pressed={document.viewport.snapToGrid}
+            data-testid="btn-toggle-snap"
+            className={`w-7 h-7 flex items-center justify-center rounded-lg border transition cursor-pointer ${
+              document.viewport.snapToGrid
+                ? 'bg-indigo-50 border-indigo-200 text-indigo-700 dark:bg-indigo-950/70 dark:border-indigo-700 dark:text-indigo-300'
+                : 'border-transparent text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-800 dark:hover:text-slate-200'
+            }`}
+          >
+            <Magnet className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setAxesVisible(!document.viewport.showAxes)}
+            title={t.menus.toggleAxes}
+            aria-label={t.menus.toggleAxes}
+            aria-pressed={document.viewport.showAxes}
+            data-testid="btn-toggle-axes"
+            className={`w-7 h-7 flex items-center justify-center rounded-lg border transition cursor-pointer ${
+              document.viewport.showAxes
+                ? 'bg-indigo-50 border-indigo-200 text-indigo-700 dark:bg-indigo-950/70 dark:border-indigo-700 dark:text-indigo-300'
+                : 'border-transparent text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-800 dark:hover:text-slate-200'
+            }`}
+          >
+            <Axis3D className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setGridVisible(!document.viewport.showGrid)}
+            title={t.menus.toggleGrid}
+            aria-label={t.menus.toggleGrid}
+            aria-pressed={document.viewport.showGrid}
+            data-testid="btn-toggle-grid"
+            className={`w-7 h-7 flex items-center justify-center rounded-lg border transition cursor-pointer ${
+              document.viewport.showGrid
+                ? 'bg-indigo-50 border-indigo-200 text-indigo-700 dark:bg-indigo-950/70 dark:border-indigo-700 dark:text-indigo-300'
+                : 'border-transparent text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-800 dark:hover:text-slate-200'
+            }`}
+          >
+            <Grid3X3 className="w-3.5 h-3.5" />
+          </button>
+          <div className="w-px h-4 bg-slate-200 dark:bg-slate-700 mx-0.5" />
+          <button
+            type="button"
+            onClick={() => engineRef.current?.zoomIn()}
+            title={t.viewport.zoomIn}
+            aria-label={t.viewport.zoomIn}
+            data-testid="btn-zoom-in"
+            className="w-7 h-7 flex items-center justify-center rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => engineRef.current?.zoomOut()}
+            title={t.viewport.zoomOut}
+            aria-label={t.viewport.zoomOut}
+            data-testid="btn-zoom-out"
+            className="w-7 h-7 flex items-center justify-center rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+          >
+            <Minus className="w-3.5 h-3.5" />
+          </button>
+          <div className="w-px h-4 bg-slate-200 dark:bg-slate-700 mx-0.5" />
+          <button
+            type="button"
+            onClick={() => engineRef.current?.resetViewport()}
+            title={t.menus.resetViewport}
+            aria-label={t.menus.resetViewport}
+            data-testid="btn-reset-viewport"
+            className="px-2 h-7 flex items-center gap-1 rounded-lg text-[11px] font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+          >
+            <RotateCcw className="w-3 h-3" />
+            <span className="hidden sm:inline">{t.viewport.reset}</span>
+          </button>
+        </div>
+      )}
     </main>
   );
 }

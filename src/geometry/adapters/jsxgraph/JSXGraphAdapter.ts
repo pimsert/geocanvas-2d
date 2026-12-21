@@ -683,16 +683,29 @@ export class JSXGraphAdapter implements GeometryEngine {
     this.board.update();
   }
 
-  zoomIn(): void {
+  private scaleViewportAroundCenter(factor: number): void {
     if (!this.board) return;
-    this.board.zoomIn();
+    const raw = this.board.getBoundingBox();
+    const xMin = raw[0] ?? DEFAULT_BOUNDING_BOX[0];
+    const yMax = raw[1] ?? DEFAULT_BOUNDING_BOX[1];
+    const xMax = raw[2] ?? DEFAULT_BOUNDING_BOX[2];
+    const yMin = raw[3] ?? DEFAULT_BOUNDING_BOX[3];
+    const cx = (xMin + xMax) / 2;
+    const cy = (yMin + yMax) / 2;
+    const halfW = ((xMax - xMin) / 2) * factor;
+    const halfH = ((yMax - yMin) / 2) * factor;
+    if (!Number.isFinite(halfW) || !Number.isFinite(halfH)) return;
+    if (halfW < 0.05 || halfW > 5000 || halfH < 0.05 || halfH > 5000) return;
+    this.board.setBoundingBox([cx - halfW, cy + halfH, cx + halfW, cy - halfH], true);
     this.emitViewportMetrics();
   }
 
+  zoomIn(): void {
+    this.scaleViewportAroundCenter(0.8);
+  }
+
   zoomOut(): void {
-    if (!this.board) return;
-    this.board.zoomOut();
-    this.emitViewportMetrics();
+    this.scaleViewportAroundCenter(1.25);
   }
 
   resetViewport(): void {

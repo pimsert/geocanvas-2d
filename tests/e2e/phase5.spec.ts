@@ -27,12 +27,9 @@ test.describe('ThaiGeo Studio — Phase 5 Persistence, Project Library, Recovery
       await cmdInput.press('Enter');
     }
     await expect(page.getByTestId('explorer-count')).toHaveText('3');
+    // Already created in Project Library -> Save writes directly without reopening Unified Save Dialog
     await page.getByTestId('btn-quick-save').click();
-    await expect(page.getByTestId('unified-save-modal')).toBeVisible();
-    await page.getByTestId('unified-save-to-file').uncheck();
-    await page.getByTestId('unified-save-confirm').click();
-    await expect(page.getByTestId('unified-save-library-status')).toHaveAttribute('data-status', 'saved');
-    await page.getByTestId('unified-save-cancel').click();
+    await expect(page.getByTestId('unified-save-modal')).toHaveCount(0);
     await expect(page.getByTestId('save-status-badge')).toContainText(/บันทึกแล้ว|Saved/);
 
     // 3. Reload page & reopen saved project from real Chromium IndexedDB
@@ -143,9 +140,7 @@ test.describe('ThaiGeo Studio — Phase 5 Persistence, Project Library, Recovery
     await page2.getByTestId('menu-open-library').click();
     await page2.locator('[data-testid^="open-project-"]').first().click();
     await page2.getByTestId('btn-quick-save').click();
-    await page2.getByTestId('unified-save-to-file').uncheck();
-    await page2.getByTestId('unified-save-confirm').click();
-    await page2.getByTestId('unified-save-cancel').click();
+    await expect(page2.getByTestId('unified-save-modal')).toHaveCount(0);
 
     // Tab 1 should receive BroadcastChannel revision conflict warning without silent overwrite
     await expect(page.getByTestId('conflict-banner')).toBeVisible();

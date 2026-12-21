@@ -293,7 +293,15 @@ function computeContentBounds(
     const ev = evals.get(id);
     if (!def || !def.visible || !ev || ev.status !== 'defined') continue;
     if ('x' in ev && ev.x !== undefined && ev.y !== undefined) add(ev.x, ev.y);
-    if ('p1' in ev && ev.p1 && ev.p2 && (def.kind === 'segment_two_points' || def.kind === 'vector_two_points')) {
+    if (
+      'p1' in ev &&
+      ev.p1 &&
+      ev.p2 &&
+      (def.kind === 'segment_two_points' ||
+        def.kind === 'vector_two_points' ||
+        (ev.kind === 'transformed_object' &&
+          (ev.shapeKind === 'segment' || ev.shapeKind === 'vector')))
+    ) {
       add(ev.p1[0], ev.p1[1]);
       add(ev.p2[0], ev.p2[1]);
     }
@@ -303,6 +311,14 @@ function computeContentBounds(
     }
     if ('vertices' in ev && ev.vertices) {
       for (const v of ev.vertices) add(v[0], v[1]);
+    }
+    if ('segments' in ev && ev.segments) {
+      for (const poly of ev.segments) {
+        for (const p of poly) add(p[0], p[1]);
+      }
+    }
+    if (ev.kind === 'measurement' && ev.angleVertices) {
+      add(ev.angleVertices[1][0], ev.angleVertices[1][1]);
     }
   }
 

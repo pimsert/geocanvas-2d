@@ -191,7 +191,20 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
       saveStatus: s.saveStatus === 'unavailable' ? 'unavailable' : 'unsaved',
     })),
 
-  setActiveProjectState: (meta) =>
+  setActiveProjectState: (meta) => {
+    if (meta.saved) {
+      const saveKey = projectSaveKey(meta.projectId);
+      if (!useSaveDestinationStore.getState().getTarget(saveKey)) {
+        useSaveDestinationStore.getState().recordSave(saveKey, {
+          filename: meta.title,
+          saveToFile: false,
+          saveToLibrary: true,
+          fileHandle: null,
+          fileStatus: 'skipped',
+          libraryStatus: 'saved',
+        });
+      }
+    }
     set({
       projectId: meta.projectId,
       title: meta.title,
@@ -205,7 +218,8 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
       saveError: null,
       conflict: null,
       lastSavedAt: meta.saved ? meta.updatedAt : null,
-    }),
+    });
+  },
 
   notifyRemoteRevision: (projectId, remoteRevision) => {
     const state = get();

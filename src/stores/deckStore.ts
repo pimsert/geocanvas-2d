@@ -28,6 +28,7 @@ import { defaultProjectRepository } from '../persistence/projectRepository';
 import { useDocumentStore } from './documentStore';
 import { useRuntimeStore } from './runtimeStore';
 import { useUIStore } from './uiStore';
+import { deckSaveKey, useSaveDestinationStore } from './saveDestinationStore';
 
 const DECK_SYNC_CHANNEL = 'thaigeo-deck-sync-v1';
 
@@ -286,6 +287,17 @@ export const useDeckStore = create<DeckStoreState>((set, get) => ({
     });
     if (deck.slides[0]) {
       loadSlideOntoBoard(deck.slides[0].document);
+    }
+    const saveKey = deckSaveKey(deck.deckId);
+    if (!useSaveDestinationStore.getState().getTarget(saveKey)) {
+      useSaveDestinationStore.getState().recordSave(saveKey, {
+        filename: deck.title,
+        saveToFile: false,
+        saveToLibrary: true,
+        fileHandle: null,
+        fileStatus: 'skipped',
+        libraryStatus: 'saved',
+      });
     }
     useUIStore.getState().setActiveWorkspace('deck');
     return true;

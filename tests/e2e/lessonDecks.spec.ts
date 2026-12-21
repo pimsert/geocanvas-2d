@@ -74,9 +74,13 @@ test.describe('Phase A6.3 — Interactive Lesson Decks E2E', () => {
     await expect(page.locator('[data-testid^="explorer-item-"]').filter({ hasText: 's1' }).first()).toBeVisible();
     await expect(page.locator('[data-testid^="explorer-item-"]').filter({ hasText: 'c1' })).toHaveCount(0);
 
-    // 8. Save Deck to IndexedDB
-    await page.getByTestId('btn-save-deck').click();
-    await page.waitForTimeout(300);
+    // 8. Save Deck to IndexedDB via consolidated Header Save (Unified Save -> Local Library)
+    await page.getByTestId('btn-quick-save').click();
+    await expect(page.getByTestId('unified-save-modal')).toBeVisible();
+    await page.getByTestId('unified-save-to-file').uncheck();
+    await page.getByTestId('unified-save-confirm').click();
+    await page.getByTestId('unified-save-cancel').click();
+    await page.waitForTimeout(200);
     if (artDir) {
       await page.screenshot({ path: path.join(artDir, 'deck-editor-5slides.png') });
     }
@@ -91,7 +95,8 @@ test.describe('Phase A6.3 — Interactive Lesson Decks E2E', () => {
     await page.locator('[data-testid^="btn-open-deck-"]').first().click();
     await expect(page.getByTestId('deck-slide-item-4')).toBeVisible();
 
-    // 10. Export portable .thaigeodeck & Multipage 5-page Hybrid Publication PDF
+    // 10. Export portable .thaigeodeck & Multipage 5-page Hybrid Publication PDF via consolidated Deck Export menu
+    await page.getByTestId('btn-deck-export-menu').click();
     await page.getByTestId('btn-open-deck-manager-from-rail').click();
     const [deckDownload] = await Promise.all([
       page.waitForEvent('download'),

@@ -2,6 +2,24 @@
 
 All notable changes to **ThaiGeo Studio** are documented in this file.
 
+## [1.3.0-alpha.8] — Workspace Command Consolidation & Presentation Bug Fixes (unreleased)
+
+- **Phase A4.6 — Task 1 (Contextual Workspace Menus)**:
+  - Made Global Header File Menu, Quick New button, Status Badge click target, and `Ctrl+O` contextual to the active Workspace: Geometry Studio shows Geometry Project commands only; Lesson Deck Studio shows Lesson Deck commands (`New Deck`, `Deck Library / .thaigeodeck`, `Save Deck`, `Save Deck As`, `Batch Import Slides`, `Close Deck`) with zero accidental edits to the paused Geometry Studio project.
+- **Phase A4.6 — Task 2 (Consolidate Save Workflow)**:
+  - Removed the duplicate `btn-save-deck` button from `DeckSlideRail` so Header Save and `Ctrl+S` are the single unified Save entry point for both Workspaces.
+  - Seeded `useSaveDestinationStore` when opening already-saved Projects/Decks from IndexedDB and routed Header File → Save through `triggerSmartSave('save')`, preventing Unified Save Dialog from reopening on already-saved work while saving all edited slides cleanly in one action.
+- **Phase A4.6 — Task 3 (Consolidate Deck Export & Fix Export Preview)**:
+  - Hid Global Header `btn-open-export` in Lesson Deck Studio and replaced Filmstrip `จัดการ / PDF` with a consolidated **Export** dropdown clearly separating **Export Entire Deck** (Multipage PDF, `.thaigeodeck`) and **Export Current Slide** (SVG/PNG/PDF/TikZ via `ExportFigureModal`, `.thaigeo`).
+  - Fixed `computeContentBounds` in `exportScene.ts` to include arcs, sectors, curves, and angle vertices, fixed `ExportFigureModal` SVG preview sizing/stale cache, and defaulted slide export to `Fit Content` while preserving `Current View` choice.
+- **Phase A4.6 — Task 4 (Presentation Controls)**:
+  - Hid the white `floating-canvas-toolbar` completely in Presentation Mode so the single-row `DeckPresentationBar` is the sole view control bar.
+  - Replaced `JSXGraphAdapter.zoomIn()` / `zoomOut()` with deterministic center-anchored bounding-box scaling (`0.8×` / `1.25×`) and exposed Zoom In, Zoom Out, and Fit/Reset View across desktop and overflow menu without mutating slide coordinates.
+- **Phase A4.6 — Task 5 (Additional UAT Regression Fixes)**:
+  - Updated `inferDisplayLabelMode` so bare LaTeX commands without `$` delimiters (e.g. GeoGebra angle captions like `\theta`) render via KaTeX instead of raw `\theta` text.
+  - Updated `generateSlideThumbnailSvg` to auto-frame visible slide content (`boundsMode: 'content'`) with size-budget fallback so off-origin or complex slides render visible thumbnails instead of looking blank.
+  - Scoped Geometry Project Draft Recovery / Conflict banners in `ProjectBanners.tsx` to Geometry Studio only while preserving recovery drafts intact.
+
 ## [1.3.0-alpha.7] — Mathematical Label Editing & Bulk Object Selection Refinement (unreleased)
 
 - **Phase A4.5 — Task 1 (Context Menu: Edit Mathematical Label)**:

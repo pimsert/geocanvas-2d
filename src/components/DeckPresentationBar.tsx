@@ -251,10 +251,33 @@ export function DeckPresentationBar({ engineRef }: DeckPresentationBarProps) {
           >
             <button
               type="button"
-              onClick={() => applyPresentationViewport('auto_fit')}
+              onClick={() => {
+                engineRef.current?.zoomIn();
+                revealToolbar();
+              }}
               className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 cursor-pointer"
             >
-              {isTh ? 'พอดีจอ' : 'Fit View'}
+              {isTh ? 'ขยาย (+)' : 'Zoom In'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                engineRef.current?.zoomOut();
+                revealToolbar();
+              }}
+              className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 cursor-pointer"
+            >
+              {isTh ? 'ย่อ (−)' : 'Zoom Out'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                applyPresentationViewport('auto_fit');
+                revealToolbar();
+              }}
+              className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 cursor-pointer"
+            >
+              {isTh ? 'พอดีจอ / รีเซ็ตมุมมอง' : 'Fit / Reset View'}
             </button>
             <button
               type="button"
@@ -345,10 +368,13 @@ export function DeckPresentationBar({ engineRef }: DeckPresentationBarProps) {
           <button
             type="button"
             data-testid="pres-btn-fit-view"
-            onClick={() => applyPresentationViewport('auto_fit')}
-            title={isTh ? 'จัดขนาดให้พอดีจอ (Fit View)' : 'Fit View'}
+            onClick={() => {
+              applyPresentationViewport('auto_fit');
+              revealToolbar();
+            }}
+            title={isTh ? 'จัดขนาดให้พอดีจอ / รีเซ็ตมุมมอง (Fit / Reset View)' : 'Fit / Reset View'}
             className="hidden md:inline-flex p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 cursor-pointer shrink-0"
-            aria-label={isTh ? 'จัดขนาดให้พอดีจอ' : 'Fit View'}
+            aria-label={isTh ? 'จัดขนาดให้พอดีจอ / รีเซ็ตมุมมอง' : 'Fit / Reset View'}
           >
             <Maximize className="w-3.5 h-3.5" />
           </button>
@@ -356,9 +382,12 @@ export function DeckPresentationBar({ engineRef }: DeckPresentationBarProps) {
           <button
             type="button"
             data-testid="pres-btn-zoom-in"
-            onClick={() => engineRef.current?.zoomIn()}
+            onClick={() => {
+              engineRef.current?.zoomIn();
+              revealToolbar();
+            }}
             title={isTh ? 'ขยาย (Zoom In)' : 'Zoom In'}
-            className="hidden lg:inline-flex p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 cursor-pointer shrink-0"
+            className="hidden md:inline-flex p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 cursor-pointer shrink-0"
             aria-label="Zoom In"
           >
             <Plus className="w-3.5 h-3.5" />
@@ -367,9 +396,12 @@ export function DeckPresentationBar({ engineRef }: DeckPresentationBarProps) {
           <button
             type="button"
             data-testid="pres-btn-zoom-out"
-            onClick={() => engineRef.current?.zoomOut()}
+            onClick={() => {
+              engineRef.current?.zoomOut();
+              revealToolbar();
+            }}
             title={isTh ? 'ย่อ (Zoom Out)' : 'Zoom Out'}
-            className="hidden lg:inline-flex p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 cursor-pointer shrink-0"
+            className="hidden md:inline-flex p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 cursor-pointer shrink-0"
             aria-label="Zoom Out"
           >
             <Minus className="w-3.5 h-3.5" />

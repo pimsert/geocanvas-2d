@@ -271,13 +271,21 @@ export function App() {
 
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'o') {
         e.preventDefault();
-        useProjectStore.getState().setLibraryOpen(true);
+        if (useUIStore.getState().activeWorkspace === 'deck') {
+          useDeckStore.getState().setDeckModalOpen(true);
+        } else {
+          useProjectStore.getState().setLibraryOpen(true);
+        }
         return;
       }
 
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'n') {
         e.preventDefault();
-        useProjectStore.getState().setLibraryOpen(true);
+        if (useUIStore.getState().activeWorkspace === 'deck') {
+          useDeckStore.getState().setDeckModalOpen(true);
+        } else {
+          useProjectStore.getState().setLibraryOpen(true);
+        }
         return;
       }
 

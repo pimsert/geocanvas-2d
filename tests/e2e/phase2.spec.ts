@@ -129,8 +129,11 @@ test.describe('ThaiGeo Studio — Phase 2 Core Geometry E2E Suite', () => {
     await page.getByTestId('demo-item-demo-triangle-circumcircle').click();
     await expect(page.getByTestId('explorer-count')).toHaveText('6');
 
-    // Construct a fresh 3-point circle with real clicks
+    // Construct a fresh 3-point circle with real clicks (confirm unsaved guard if prompted)
     await page.getByTestId('btn-new-canvas').click();
+    if (await page.getByTestId('unsaved-guard-discard').isVisible()) {
+      await page.getByTestId('unsaved-guard-discard').click();
+    }
     await selectTool(page, 'circle_three_points');
     await page.mouse.click(box.x + box.width * 0.35, box.y + box.height * 0.55);
     await page.mouse.click(box.x + box.width * 0.62, box.y + box.height * 0.55);
