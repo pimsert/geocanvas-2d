@@ -342,6 +342,10 @@ describe('Phase A4.7 — Live Thumbnails, Unique SVG ClipPaths, Polygon Edges & 
 
     const [p1Obj] = addCmd('P1 = Point(-1, 1)');
     const [p2Obj] = addCmd('P2 = Point(5, 1)');
+    expect(p1Obj).toBeDefined();
+    expect(p2Obj).toBeDefined();
+    const p1 = p1Obj!;
+    const p2 = p2Obj!;
     addCmd('l1 = Line(P1, P2)');
     const ixObjs = addCmd('Intersect(l1, T)');
     expect(ixObjs).toHaveLength(2);
@@ -357,8 +361,8 @@ describe('Phase A4.7 — Live Thumbnails, Unique SVG ClipPaths, Polygon Edges & 
       ...doc,
       objects: {
         ...doc.objects,
-        [p1Obj!.id]: { ...(doc.objects[p1Obj!.id] as typeof p1Obj), y: 10 } as typeof p1Obj,
-        [p2Obj!.id]: { ...(doc.objects[p2Obj!.id] as typeof p2Obj), y: 10 } as typeof p2Obj,
+        [p1.id]: { ...(doc.objects[p1.id] as typeof p1), y: 10 } as typeof p1,
+        [p2.id]: { ...(doc.objects[p2.id] as typeof p2), y: 10 } as typeof p2,
       },
     };
     const evMiss = evaluateDocument(doc);
@@ -369,8 +373,8 @@ describe('Phase A4.7 — Live Thumbnails, Unique SVG ClipPaths, Polygon Edges & 
       ...doc,
       objects: {
         ...doc.objects,
-        [p1Obj!.id]: { ...(doc.objects[p1Obj!.id] as typeof p1Obj), y: 1 } as typeof p1Obj,
-        [p2Obj!.id]: { ...(doc.objects[p2Obj!.id] as typeof p2Obj), y: 1 } as typeof p2Obj,
+        [p1.id]: { ...(doc.objects[p1.id] as typeof p1), y: 1 } as typeof p1,
+        [p2.id]: { ...(doc.objects[p2.id] as typeof p2), y: 1 } as typeof p2,
       },
     };
     const evBack = evaluateDocument(doc);
