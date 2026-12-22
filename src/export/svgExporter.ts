@@ -138,11 +138,18 @@ export function renderCompiledLabelToSvgMarkup(params: {
  * Asynchronous publication SVG export that lazy-loads MathJax SVG glyph paths
  * for every LaTeX & mixed Thai/LaTeX label before emitting standalone SVG.
  */
+let svgDefsSeq = 0;
+
 export async function exportSceneToSvgAsync(scene: ExportScene): Promise<string> {
   await prepareSceneMathLabels(scene);
   return exportSceneToSvg(scene);
 }
 export function exportSceneToSvg(scene: ExportScene): string {
+  // Unique per-SVG defs IDs prevent clipPath/marker collisions when multiple inline SVGs
+  // (e.g., Deck Filmstrip thumbnails and Export Preview) coexist in the same HTML document.
+  const defsSuffix = ++svgDefsSeq;
+  const clipId = `tg-clip-${defsSuffix}`;
+  const arrowId = `tg-arrow-${defsSuffix}`;
   // 1 mm = 3.7795275591 SVG px (96 DPI CSS standard)
   const MM_TO_PX = 96 / 25.4;
   const W = Number((scene.widthMm * MM_TO_PX).toFixed(2));
@@ -159,14 +166,14 @@ export function exportSceneToSvg(scene: ExportScene): string {
   const lines: string[] = [];
   lines.push(`<?xml version="1.0" encoding="UTF-8"?>`);
   lines.push(
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${scene.widthMm}mm" height="${scene.heightMm}mm" viewBox="0 0 ${W} ${H}">`
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${scene.widthMm}mm" height="${scene.heightMm}mm" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">`
   );
   lines.push(`  <defs>`);
   lines.push(
-    `    <clipPath id="tg-clip"><rect x="0" y="0" width="${W}" height="${H}" /></clipPath>`
+    `    <clipPath id="${clipId}"><rect x="0" y="0" width="${W}" height="${H}" /></clipPath>`
   );
   lines.push(
-    `    <marker id="tg-arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="context-stroke" /></marker>`
+    `    <marker id="${arrowId}" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="context-stroke" /></marker>`
   );
   lines.push(`  </defs>`);
 
@@ -176,7 +183,7 @@ export function exportSceneToSvg(scene: ExportScene): string {
     );
   }
 
-  lines.push(`  <g clip-path="url(#tg-clip)">`);
+  lines.push(`  <g clip-path="url(#${clipId})">`);
 
   // Grid (strictly square cells with shared X/Y step)
   if (scene.options.showGrid) {
@@ -298,7 +305,7 @@ export function exportSceneToSvg(scene: ExportScene): string {
   if (scene.linears.length > 0) {
     lines.push(`    <g id="layer-lines">`);
     for (const lin of scene.linears) {
-      const markerAttr = lin.kind === 'vector' ? ' marker-end="url(#tg-arrow)"' : '';
+      const markerAttr = lin.kind === 'vector' ? ` marker-end="url(#${arrowId})"` : '';
       lines.push(
         `      <line id="obj-${xmlEscape(lin.id)}" x1="${f(sx(lin.p1[0]))}" y1="${f(sy(lin.p1[1]))}" x2="${f(sx(lin.p2[0]))}" y2="${f(sy(lin.p2[1]))}" stroke="${xmlEscape(lin.strokeColor)}" stroke-width="${lin.strokeWidth.toFixed(2)}"${dashArray(lin.dash)}${markerAttr} stroke-linecap="round" />`
       );

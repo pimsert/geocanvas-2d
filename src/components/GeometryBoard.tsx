@@ -143,10 +143,18 @@ export function GeometryBoard({ engineRef, toolControllerRef }: GeometryBoardPro
       },
       onPointerMove: (coords) => {
         useRuntimeStore.getState().setPointerCoords(coords);
-        if (coords && toolControllerRef.current.hasInProgressStep()) {
-          const ui = useUIStore.getState();
+        const ui = useUIStore.getState();
+        const isEdgePreviewTool =
+          ui.activeTool === 'projection' ||
+          ui.activeTool === 'perpendicular' ||
+          ui.activeTool === 'parallel' ||
+          ui.activeTool === 'midpoint' ||
+          ui.activeTool === 'perpendicular_bisector';
+        if (coords && (toolControllerRef.current.hasInProgressStep() || isEdgePreviewTool)) {
+          const hoveredId = useRuntimeStore.getState().hoveredId;
           const nextPreview = toolControllerRef.current.handlePointerMove(coords, {
             doc: useDocumentStore.getState().document,
+            hitObjectId: hoveredId,
             locale: ui.locale,
             circleRadius: ui.circleRadiusInput,
             regularSides: ui.regularSidesInput,

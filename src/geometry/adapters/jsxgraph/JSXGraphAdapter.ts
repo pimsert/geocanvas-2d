@@ -74,7 +74,7 @@ const THEME_PALETTE = {
     tickStroke: '#e2e8f0',
     tickLabel: '#475569',
     pointLabel: '#0f172a',
-    selectedStroke: '#f59e0b',
+    selectedStroke: '#3b82f6',
     previewStroke: '#6366f1',
   },
   dark: {
@@ -83,7 +83,7 @@ const THEME_PALETTE = {
     tickStroke: '#1e293b',
     tickLabel: '#cbd5e1',
     pointLabel: '#f8fafc',
-    selectedStroke: '#fbbf24',
+    selectedStroke: '#60a5fa',
     previewStroke: '#818cf8',
   },
 } as const;
@@ -296,6 +296,7 @@ export class JSXGraphAdapter implements GeometryEngine {
   private theme: ThemeMode = 'light';
   private selectedId: ObjectId | null = null;
   private selectedIdSet = new Set<ObjectId>();
+  private selectionHaloEls: JXG.GeometryElement[] = [];
 
   private readonly registry = new Map<ObjectId, RuntimeEntry>();
   private readonly runtimeToDoc = new Map<string, ObjectId>();
@@ -438,6 +439,7 @@ export class JSXGraphAdapter implements GeometryEngine {
     }
 
     this.clearPreviewElements();
+    this.clearSelectionHalos();
     this.clearPolarGridElements();
     this.registry.clear();
     this.runtimeToDoc.clear();
@@ -501,23 +503,23 @@ export class JSXGraphAdapter implements GeometryEngine {
         }
       }
 
-      // 2. Create or update objects in topological order
+      // 2. Create or update objects in topological order (true object colors preserved — Soft Halo handles selection!)
       for (const docId of topoOrder) {
         const def = doc.objects[docId];
         if (!def) continue;
         const ev = this.latestEvals.get(docId);
-        const isSelected = this.selectedIdSet.has(docId);
         const existing = this.registry.get(docId);
 
         if (!existing) {
-          this.createRuntimeEntry(def, ev, isSelected, palette);
+          this.createRuntimeEntry(def, ev, false, palette);
         } else {
-          this.updateRuntimeEntry(def, existing, ev, isSelected, palette);
+          this.updateRuntimeEntry(def, existing, ev, false, palette);
         }
       }
 
-      // 3. Synchronize Cartesian / Polar grid overlay
+      // 3. Synchronize Cartesian / Polar grid overlay & non-destructive Soft Halo selection layer
       this.syncPolarGrid(doc);
+      this.syncSelectionHalos();
     } finally {
       this.board.unsuspendUpdate();
     }
@@ -540,8 +542,9 @@ export class JSXGraphAdapter implements GeometryEngine {
       for (const [id, entry] of this.registry.entries()) {
         const def = this.currentDoc.objects[id];
         if (!def) continue;
-        this.updateRuntimeEntry(def, entry, this.latestEvals.get(id), this.selectedIdSet.has(id), palette);
+        this.updateRuntimeEntry(def, entry, this.latestEvals.get(id), false, palette);
       }
+      this.syncSelectionHalos();
     } finally {
       this.board.unsuspendUpdate();
     }
@@ -1250,6 +1253,151 @@ export class JSXGraphAdapter implements GeometryEngine {
     }
     if (this.board.objects[entry.primary.id]) {
       this.board.removeObject(entry.primary);
+    }
+  }
+
+  private clearSelectionHalos(): void {
+    if (this.board && this.selectionHaloEls.length > 0) {
+      for (const el of this.selectionHaloEls) {
+        try {
+          this.board.removeObject(el);
+        } catch {
+          // ignore
+        }
+      }
+    }
+    this.selectionHaloEls = [];
+  }
+
+  private syncSelectionHalos(): void {
+    this.clearSelectionHalos();
+    if (!this.board || !this.currentDoc || this.selectedIdSet.size === 0) return;
+
+    const haloColor = THEME_PALETTE[this.theme].selectedStroke;
+    const baseAttrs = {
+      fixed: true,
+      highlight: false,
+      withLabel: false,
+      needsRegularUpdate: false,
+      showInfobox: false,
+    };
+
+    for (const id of this.selectedIdSet) {
+      const def = this.currentDoc.objects[id];
+      const ev = this.latestEvals.get(id);
+      if (!def || !this.isEffectiveVisible(def, ev) || !ev || ev.status !== 'defined') continue;
+
+      if (
+        (isPointKind(ev.kind) ||
+          ((ev.kind === 'transformed_object' || ev.kind === 'conic_feature') && ev.shapeKind === 'point')) &&
+        'x' in ev &&
+        ev.x !== undefined &&
+        ev.y !== undefined
+      ) {
+        const el = this.board.create('point', [ev.x, ev.y], {
+          ...baseAttrs,
+          size: def.style.pointSize + 5.5,
+          fillColor: haloColor,
+          fillOpacity: 0.2,
+          strokeColor: haloColor,
+          strokeOpacity: 0.6,
+          strokeWidth: 1.8,
+          layer: 3,
+        });
+        this.selectionHaloEls.push(el);
+      } else if (
+        (isLinearKind(ev.kind) ||
+          ev.kind === 'numerical_tangent' ||
+          (ev.kind === 'conic_feature' && ev.shapeKind === 'line') ||
+          (ev.kind === 'transformed_object' &&
+            (ev.shapeKind === 'line' ||
+              ev.shapeKind === 'segment' ||
+              ev.shapeKind === 'ray' ||
+              ev.shapeKind === 'vector'))) &&
+        'p1' in ev &&
+        ev.p1 &&
+        ev.p2
+      ) {
+        const isSeg =
+          ev.kind === 'segment_two_points' ||
+          ev.kind === 'vector_two_points' ||
+          (ev.kind === 'transformed_object' && (ev.shapeKind === 'segment' || ev.shapeKind === 'vector'));
+        const isRay =
+          ev.kind === 'ray_two_points' ||
+          (ev.kind === 'transformed_object' && ev.shapeKind === 'ray');
+        const el = this.board.create(
+          'line',
+          [
+            [ev.p1[0], ev.p1[1]],
+            [ev.p2[0], ev.p2[1]],
+          ],
+          {
+            ...baseAttrs,
+            straightFirst: !isSeg && !isRay,
+            straightLast: !isSeg,
+            strokeColor: haloColor,
+            strokeWidth: def.style.strokeWidth + 6,
+            strokeOpacity: 0.28,
+            layer: 2,
+          }
+        );
+        this.selectionHaloEls.push(el);
+      } else if (
+        (isCircleKind(ev.kind) || (ev.kind === 'transformed_object' && ev.shapeKind === 'circle')) &&
+        'center' in ev &&
+        ev.center &&
+        ev.radius !== undefined
+      ) {
+        const el = this.board.create('circle', [[ev.center[0], ev.center[1]], ev.radius], {
+          ...baseAttrs,
+          strokeColor: haloColor,
+          strokeWidth: def.style.strokeWidth + 6,
+          strokeOpacity: 0.28,
+          fillOpacity: 0,
+          layer: 2,
+        });
+        this.selectionHaloEls.push(el);
+      } else if (
+        (isPolygonKind(ev.kind) || (ev.kind === 'transformed_object' && ev.shapeKind === 'polygon')) &&
+        'vertices' in ev &&
+        ev.vertices &&
+        ev.vertices.length >= 3
+      ) {
+        const xs = [...ev.vertices.map((v) => v[0]), ev.vertices[0]![0]];
+        const ys = [...ev.vertices.map((v) => v[1]), ev.vertices[0]![1]];
+        const el = this.board.create('curve', [xs, ys], {
+          ...baseAttrs,
+          strokeColor: haloColor,
+          strokeWidth: def.style.strokeWidth + 6,
+          strokeOpacity: 0.28,
+          layer: 2,
+        });
+        this.selectionHaloEls.push(el);
+      } else if ('segments' in ev && ev.segments && ev.segments.length > 0) {
+        const xs: number[] = [];
+        const ys: number[] = [];
+        for (const seg of ev.segments) {
+          if (seg.length < 2) continue;
+          if (xs.length > 0) {
+            xs.push(NaN);
+            ys.push(NaN);
+          }
+          for (const p of seg) {
+            xs.push(p[0]);
+            ys.push(p[1]);
+          }
+        }
+        if (xs.length >= 2) {
+          const el = this.board.create('curve', [xs, ys], {
+            ...baseAttrs,
+            strokeColor: haloColor,
+            strokeWidth: def.style.strokeWidth + 6,
+            strokeOpacity: 0.28,
+            layer: 2,
+          });
+          this.selectionHaloEls.push(el);
+        }
+      }
     }
   }
 
@@ -2671,8 +2819,9 @@ export class JSXGraphAdapter implements GeometryEngine {
       for (const [id, entry] of this.registry.entries()) {
         const def = this.currentDoc.objects[id];
         if (!def) continue;
-        this.updateRuntimeEntry(def, entry, this.latestEvals.get(id), this.selectedIdSet.has(id), palette);
+        this.updateRuntimeEntry(def, entry, this.latestEvals.get(id), false, palette);
       }
+      this.syncSelectionHalos();
       this.syncPolarGrid(this.currentDoc);
     }
 
@@ -2906,7 +3055,7 @@ export class JSXGraphAdapter implements GeometryEngine {
                 def,
                 entry,
                 this.latestEvals.get(id),
-                this.selectedIdSet.has(id),
+                false,
                 palette
               );
             }

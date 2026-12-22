@@ -291,7 +291,7 @@ export const IntersectionPointSchema = z.object({
   parents: z.tuple([z.string().min(1), z.string().min(1)]),
   obj1: z.string().min(1),
   obj2: z.string().min(1),
-  branchIndex: z.union([z.literal(0), z.literal(1)]),
+  branchIndex: z.number().int().min(0).max(64),
 });
 
 export const MidpointTwoPointsSchema = z.object({
@@ -307,6 +307,7 @@ export const MidpointSegmentSchema = z.object({
   kind: z.literal('midpoint_segment'),
   parents: z.tuple([z.string().min(1)]),
   segmentId: z.string().min(1),
+  edgeIndex: z.number().int().min(0).optional(),
 });
 
 export const PerpendicularLineSchema = z.object({
@@ -315,6 +316,7 @@ export const PerpendicularLineSchema = z.object({
   parents: z.tuple([z.string().min(1), z.string().min(1)]),
   pointId: z.string().min(1),
   lineId: z.string().min(1),
+  edgeIndex: z.number().int().min(0).optional(),
 });
 
 export const ParallelLineSchema = z.object({
@@ -323,6 +325,7 @@ export const ParallelLineSchema = z.object({
   parents: z.tuple([z.string().min(1), z.string().min(1)]),
   pointId: z.string().min(1),
   lineId: z.string().min(1),
+  edgeIndex: z.number().int().min(0).optional(),
 });
 
 export const PerpendicularBisectorSchema = z.object({
@@ -335,6 +338,7 @@ export const PerpendicularBisectorSchema = z.object({
   p1: z.string().min(1).optional(),
   p2: z.string().min(1).optional(),
   segmentId: z.string().min(1).optional(),
+  edgeIndex: z.number().int().min(0).optional(),
 });
 
 export const AngleBisectorVariantSchema = z.enum(['internal', 'external']);
@@ -356,6 +360,7 @@ export const OrthogonalProjectionSchema = z.object({
   parents: z.tuple([z.string().min(1), z.string().min(1)]),
   pointId: z.string().min(1),
   lineId: z.string().min(1),
+  edgeIndex: z.number().int().min(0).optional(),
 });
 
 export const TangentLineSchema = z.object({

@@ -22,6 +22,7 @@ import { MAX_SLIDES_PER_DECK, serializeLessonDeckFile } from '../persistence/les
 import { sanitizeProjectFilename, serializeProjectFile } from '../persistence/projectFileFormat';
 import { useDeckStore } from '../stores/deckStore';
 import { useDocumentStore } from '../stores/documentStore';
+import { useRuntimeStore } from '../stores/runtimeStore';
 import { useUIStore } from '../stores/uiStore';
 
 /**
@@ -49,8 +50,12 @@ export function DeckSlideRail() {
   const setDeckModalOpen = useDeckStore((s) => s.setDeckModalOpen);
 
   const locale = useUIStore((s) => s.locale);
+  const presentationMode = useUIStore((s) => s.presentationMode);
   const setPresentationMode = useUIStore((s) => s.setPresentationMode);
   const setExportDialogOpen = useUIStore((s) => s.setExportDialogOpen);
+  const liveDocument = useDocumentStore((s) => s.document);
+  const draggingId = useRuntimeStore((s) => s.draggingId);
+  const transientOverrides = useRuntimeStore((s) => s.transientOverrides);
   const isTh = locale === 'th';
 
   const [notesOpen, setNotesOpen] = useState(false);
@@ -60,7 +65,34 @@ export function DeckSlideRail() {
   const stripRef = useRef<HTMLDivElement | null>(null);
   const itemRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
+  const activeDeckId = activeDeck?.deckId ?? null;
   const activeSlide = activeDeck?.slides[activeSlideIndex];
+
+  // Phase A4.7 Task 1: Debounced live thumbnail updates for active slide only (never in Presentation Mode,
+  // never marks dirty or pushes Undo; 220ms during point/slider drag, ~70ms on committed edits / drag end).
+  useEffect(() => {
+    if (!activeDeckId || presentationMode) return;
+    const isTransient = Boolean(draggingId) || Object.keys(transientOverrides).length > 0;
+    const delayMs = isTransient ? 220 : 70;
+    const timer = window.setTimeout(() => {
+      let docForThumb = liveDocument;
+      if (Object.keys(transientOverrides).length > 0) {
+        const patchedObjects = { ...liveDocument.objects };
+        for (const [oid, ov] of Object.entries(transientOverrides)) {
+          const existing = patchedObjects[oid];
+          if (!existing) continue;
+          if (existing.kind === 'free_point' && ov.x !== undefined && ov.y !== undefined) {
+            patchedObjects[oid] = { ...existing, x: ov.x, y: ov.y };
+          } else if (existing.kind === 'numeric_slider' && ov.value !== undefined) {
+            patchedObjects[oid] = { ...existing, value: ov.value };
+          }
+        }
+        docForThumb = { ...liveDocument, objects: patchedObjects };
+      }
+      useDeckStore.getState().refreshActiveSlideThumbnail(docForThumb);
+    }, delayMs);
+    return () => window.clearTimeout(timer);
+  }, [activeDeckId, activeSlideIndex, liveDocument, draggingId, transientOverrides, presentationMode]);
 
   // Auto-scroll ONLY the horizontal filmstrip container when active slide changes
   useEffect(() => {

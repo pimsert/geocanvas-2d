@@ -1,3 +1,9 @@
+import {
+  intersectCirclePolygonBoundary,
+  intersectLinearPolygonBoundary,
+  intersectPolygonPolygonBoundary,
+  type LinearGeometry,
+} from '../geometry/constructions/intersections';
 import { getDependencyGraph, validateDocumentGraph } from '../geometry/dependencies/dependencyGraph';
 import { evaluateDocument } from '../geometry/evaluation/evaluator';
 import {
@@ -595,15 +601,69 @@ function compileNamedCommand(
       if (args.length !== 2) return { ok: false, error: 'Intersect(obj1, obj2) expects 2 arguments' };
       const o1 = reqObj(args[0]!);
       const o2 = reqObj(args[1]!);
-      const o1Valid = Boolean(o1 && (isEffectiveLinear(doc, o1) || isEffectiveCircle(doc, o1) || o1.kind === 'circular_arc'));
-      const o2Valid = Boolean(o2 && (isEffectiveLinear(doc, o2) || isEffectiveCircle(doc, o2) || o2.kind === 'circular_arc'));
+      const o1Valid = Boolean(
+        o1 &&
+          (isEffectiveLinear(doc, o1) ||
+            isEffectiveCircle(doc, o1) ||
+            isEffectivePolygon(doc, o1) ||
+            o1.kind === 'circular_arc')
+      );
+      const o2Valid = Boolean(
+        o2 &&
+          (isEffectiveLinear(doc, o2) ||
+            isEffectiveCircle(doc, o2) ||
+            isEffectivePolygon(doc, o2) ||
+            o2.kind === 'circular_arc')
+      );
       if (!o1 || !o2 || !o1Valid || !o2Valid) {
-        return { ok: false, error: 'Intersect requires two lines or circles (including transformed lines/circles)' };
+        return {
+          ok: false,
+          error: 'Intersect requires two lines, circles, or polygons (including transformed equivalents)',
+        };
       }
       const bothLin = isEffectiveLinear(doc, o1) && isEffectiveLinear(doc, o2);
+      const involvesPoly = isEffectivePolygon(doc, o1) || isEffectivePolygon(doc, o2);
+      let branchCount = bothLin ? 1 : 2;
+      if (involvesPoly) {
+        const evals = evaluateDocument(doc);
+        const ev1 = evals.get(o1.id);
+        const ev2 = evals.get(o2.id);
+        const poly1 = ev1 && 'vertices' in ev1 && ev1.vertices ? ev1.vertices : null;
+        const poly2 = ev2 && 'vertices' in ev2 && ev2.vertices ? ev2.vertices : null;
+        const toLin = (ev: typeof ev1): LinearGeometry | null => {
+          if (!ev || ev.status !== 'defined') return null;
+          if ('p1' in ev && ev.p1 && ev.p2) {
+            const domain =
+              ev.kind === 'segment_two_points' || (ev.kind === 'transformed_object' && ev.shapeKind === 'segment')
+                ? 'segment'
+                : ev.kind === 'ray_two_points' || (ev.kind === 'transformed_object' && ev.shapeKind === 'ray')
+                  ? 'ray'
+                  : 'line';
+            return { p1: ev.p1, p2: ev.p2, domain };
+          }
+          return null;
+        };
+        const toCir = (ev: typeof ev1) =>
+          ev && ev.status === 'defined' && 'center' in ev && ev.center && ev.radius !== undefined
+            ? { center: ev.center, radius: ev.radius }
+            : ev && ev.status === 'defined' && ev.kind === 'circular_arc' && ev.arc
+              ? { center: ev.arc.center, radius: ev.arc.radius }
+              : null;
+        const l1 = toLin(ev1);
+        const l2 = toLin(ev2);
+        const c1 = toCir(ev1);
+        const c2 = toCir(ev2);
+        let pts = 0;
+        if (l1 && poly2) pts = intersectLinearPolygonBoundary(l1, poly2).length;
+        else if (poly1 && l2) pts = intersectLinearPolygonBoundary(l2, poly1).length;
+        else if (c1 && poly2) pts = intersectCirclePolygonBoundary(c1, poly2).length;
+        else if (poly1 && c2) pts = intersectCirclePolygonBoundary(c2, poly1).length;
+        else if (poly1 && poly2) pts = intersectPolygonPolygonBoundary(poly1, poly2).length;
+        branchCount = Math.min(64, Math.max(2, pts));
+      }
       const created: GeoObjectDefinition[] = [];
       const extra: string[] = [];
-      for (let b = 0; b < (bothLin ? 1 : 2); b++) {
+      for (let b = 0; b < branchCount; b++) {
         const name =
           b === 0 && assignedName
             ? assignedName
@@ -616,7 +676,7 @@ function compileNamedCommand(
           parents: [o1.id, o2.id],
           obj1: o1.id,
           obj2: o2.id,
-          branchIndex: b as 0 | 1,
+          branchIndex: b,
           visible: true,
           auxiliary: false,
           locked: true,

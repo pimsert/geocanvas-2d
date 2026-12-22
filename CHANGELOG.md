@@ -2,6 +2,19 @@
 
 All notable changes to **ThaiGeo Studio** are documented in this file.
 
+## [1.3.0-alpha.9] — Final UX Polish & Polygon Geometry Operations (unreleased)
+
+- **Phase A4.7 — Task 1 (Live Deck Thumbnail Updates)**:
+  - Added non-destructive `refreshActiveSlideThumbnail` in `deckStore.ts` and debounced live thumbnail updates in `DeckSlideRail.tsx` (220ms during point/slider drag, ~70ms on committed edits/Undo/Redo), updating only the active slide without creating dirty state, pushing Undo history, or mutating saved thumbnails during Presentation Mode.
+- **Phase A4.7 — Task 2 (Fix Export Preview in Lesson Deck Studio)**:
+  - Fixed root-cause SVG `<clipPath id="tg-clip">` and `<marker id="tg-arrow">` DOM ID collisions in `svgExporter.ts` by emitting unique per-SVG IDs (`tg-clip-<seq>`, `tg-arrow-<seq>`) and `preserveAspectRatio="xMidYMid meet"`, resolving top-left clipping in Deck Export Preview caused by Filmstrip thumbnail `<clipPath>` elements.
+- **Phase A4.7 — Task 3 (Non-destructive Soft Halo Selection Highlight)**:
+  - Replaced orange stroke-override selection highlighting in `JSXGraphAdapter.ts` with a dedicated non-interactive Soft Halo layer behind selected objects (`layer: 2/3`), preserving true object colors and `inherit_object` label colors immediately while selected (single or multi-selection), across Light/Dark mode, and never appearing in Exports or Thumbnails.
+- **Phase A4.7 — Task 4 (Polygon Edges as First-class Geometry References)**:
+  - Added backward-compatible optional `edgeIndex` to `OrthogonalProjection`, `PerpendicularLine`, `ParallelLine`, `MidpointSegment`, and `PerpendicularBisector` schemas and evaluator (`getDefinedLinearOrPolygonEdge`), supporting Triangle, Quadrilateral, Regular Polygon, General Polygon, and Transformed Polygons with hover edge preview in construction modes and unclamped Supporting Line semantics for altitudes/projections.
+- **Phase A4.7 — Task 5 (Polygon Boundary Intersection)**:
+  - Added `intersectLinearPolygonBoundary`, `intersectCirclePolygonBoundary`, and `intersectPolygonPolygonBoundary` in `intersections.ts` and wired them into `evaluator.ts`, `ToolController`, and `commandRegistry.ts` (`Intersect`), widening `IntersectionPointSchema.branchIndex` (`0..64`) for concave polygons and polygon-polygon intersections with deduplication, vertex tangency, finite domain enforcement, and coincident/degenerate safety.
+
 ## [1.3.0-alpha.8] — Workspace Command Consolidation & Presentation Bug Fixes (unreleased)
 
 - **Phase A4.6 — Task 1 (Contextual Workspace Menus)**:

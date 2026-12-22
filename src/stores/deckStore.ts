@@ -109,6 +109,7 @@ export interface DeckStoreState {
   deleteDeck: (deckId: string) => Promise<boolean>;
 
   syncCurrentSlideFromBoard: () => void;
+  refreshActiveSlideThumbnail: (liveDoc?: GeometryDocument) => void;
   goToSlide: (index: number) => void;
   nextSlide: () => void;
   prevSlide: () => void;
@@ -336,6 +337,30 @@ export const useDeckStore = create<DeckStoreState>((set, get) => ({
       updatedAt: updatedSlide.updatedAt,
     };
     set({ activeDeck: nextDeck, saveStatus: 'unsaved' });
+  },
+
+  refreshActiveSlideThumbnail: (liveDocOverride) => {
+    // Phase A4.7 Task 1: Non-destructive live thumbnail update for active slide ONLY.
+    // Never mutates saveStatus, revision, undo history, or Presentation Mode saved slides.
+    if (useUIStore.getState().presentationMode) return;
+    const { activeDeck, activeSlideIndex } = get();
+    if (!activeDeck) return;
+    const currentSlide = activeDeck.slides[activeSlideIndex];
+    if (!currentSlide) return;
+    const doc = liveDocOverride ?? useDocumentStore.getState().document;
+    const nextThumb = generateSlideThumbnailSvg(doc);
+    if (nextThumb === currentSlide.thumbnailSvg) return;
+    const nextSlides = [...activeDeck.slides];
+    nextSlides[activeSlideIndex] = {
+      ...currentSlide,
+      thumbnailSvg: nextThumb,
+    };
+    set({
+      activeDeck: {
+        ...activeDeck,
+        slides: nextSlides,
+      },
+    });
   },
 
   saveActiveDeck: async (forceOverwrite = false) => {

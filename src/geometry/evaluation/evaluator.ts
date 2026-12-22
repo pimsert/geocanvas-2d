@@ -73,8 +73,11 @@ import {
 } from '../constructions/functionsAndConics';
 import {
   intersectCircleCircle,
+  intersectCirclePolygonBoundary,
   intersectLinearCircle,
   intersectLinearLinear,
+  intersectLinearPolygonBoundary,
+  intersectPolygonPolygonBoundary,
   type CircleGeometry,
   type LinearDomain,
   type LinearGeometry,
@@ -425,6 +428,27 @@ function getDefinedPolygonVertices(evalMap: EvaluationMap, id: ObjectId): Vec2[]
     return ev.vertices;
   }
   return null;
+}
+
+function getDefinedLinearOrPolygonEdge(
+  evalMap: EvaluationMap,
+  id: ObjectId,
+  edgeIndex?: number
+): LinearGeometry | null {
+  if (edgeIndex !== undefined && edgeIndex >= 0) {
+    const verts = getDefinedPolygonVertices(evalMap, id);
+    if (verts && verts.length >= 3) {
+      const n = verts.length;
+      const idx = edgeIndex % n;
+      const p1 = verts[idx];
+      const p2 = verts[(idx + 1) % n];
+      if (p1 && p2) {
+        return { p1, p2, domain: 'segment' };
+      }
+    }
+    return null;
+  }
+  return getDefinedLinear(evalMap, id);
 }
 
 function getTriangleVertices(
@@ -1269,7 +1293,36 @@ export function evaluateDocument(
         const arc2 = a2?.kind === 'circular_arc' ? a2.arc : undefined;
         const c1 = getDefinedCircle(result, def.obj1) ?? arc1;
         const c2 = getDefinedCircle(result, def.obj2) ?? arc2;
-        const inDomain = (p: Vec2) => (!arc1 || containsArcPoint(arc1,p)) && (!arc2 || containsArcPoint(arc2,p));
+        const poly1 = getDefinedPolygonVertices(result, def.obj1);
+        const poly2 = getDefinedPolygonVertices(result, def.obj2);
+        const inDomain = (p: Vec2) => (!arc1 || containsArcPoint(arc1, p)) && (!arc2 || containsArcPoint(arc2, p));
+
+        // Phase A4.7 Task 5: Polygon Boundary Intersections (Line/Seg/Ray, Circle/Arc, Polygon, Transformed Polygon)
+        if (poly1 || poly2) {
+          let pts: Vec2[];
+          if (l1 && poly2) pts = intersectLinearPolygonBoundary(l1, poly2);
+          else if (poly1 && l2) pts = intersectLinearPolygonBoundary(l2, poly1);
+          else if (c1 && poly2) pts = intersectCirclePolygonBoundary(c1, poly2, inDomain);
+          else if (poly1 && c2) pts = intersectCirclePolygonBoundary(c2, poly1, inDomain);
+          else if (poly1 && poly2) pts = intersectPolygonPolygonBoundary(poly1, poly2);
+          else {
+            result.set(id, { id, kind: def.kind, status: 'undefined', reason: 'parent_undefined' });
+            break;
+          }
+
+          const pt = pts[def.branchIndex];
+          if (pt && Number.isFinite(pt[0]) && Number.isFinite(pt[1])) {
+            result.set(id, { id, kind: def.kind, status: 'defined', x: pt[0], y: pt[1] });
+          } else {
+            result.set(id, {
+              id,
+              kind: def.kind,
+              status: 'undefined',
+              reason: pts.length === 0 ? 'no_intersection' : 'branch_out_of_range',
+            });
+          }
+          break;
+        }
 
         let res;
         if (l1 && l2) res = intersectLinearLinear(l1, l2);
@@ -1323,25 +1376,19 @@ export function evaluateDocument(
       }
 
       case 'midpoint_segment': {
-        const segDef = doc.objects[def.segmentId];
-        if (!segDef || segDef.kind !== 'segment_two_points') {
-          result.set(id, { id, kind: def.kind, status: 'undefined', reason: 'invalid_parent' });
-          break;
-        }
-        const p1 = getDefinedPoint(result, segDef.p1);
-        const p2 = getDefinedPoint(result, segDef.p2);
-        if (!p1 || !p2) {
+        const edgeLin = getDefinedLinearOrPolygonEdge(result, def.segmentId, def.edgeIndex);
+        if (!edgeLin) {
           result.set(id, { id, kind: def.kind, status: 'undefined', reason: 'parent_undefined' });
           break;
         }
-        const [mx, my] = computeMidpoint(p1, p2);
+        const [mx, my] = computeMidpoint(edgeLin.p1, edgeLin.p2);
         result.set(id, { id, kind: def.kind, status: 'defined', x: mx, y: my });
         break;
       }
 
       case 'perpendicular_line': {
         const pt = getDefinedPoint(result, def.pointId);
-        const lin = getDefinedLinear(result, def.lineId);
+        const lin = getDefinedLinearOrPolygonEdge(result, def.lineId, def.edgeIndex);
         if (!pt || !lin) {
           result.set(id, { id, kind: def.kind, status: 'undefined', reason: 'parent_undefined' });
           break;
@@ -1357,7 +1404,7 @@ export function evaluateDocument(
 
       case 'parallel_line': {
         const pt = getDefinedPoint(result, def.pointId);
-        const lin = getDefinedLinear(result, def.lineId);
+        const lin = getDefinedLinearOrPolygonEdge(result, def.lineId, def.edgeIndex);
         if (!pt || !lin) {
           result.set(id, { id, kind: def.kind, status: 'undefined', reason: 'parent_undefined' });
           break;
@@ -1375,10 +1422,10 @@ export function evaluateDocument(
         let p1: Vec2 | null = null;
         let p2: Vec2 | null = null;
         if (def.segmentId) {
-          const segDef = doc.objects[def.segmentId];
-          if (segDef && segDef.kind === 'segment_two_points') {
-            p1 = getDefinedPoint(result, segDef.p1);
-            p2 = getDefinedPoint(result, segDef.p2);
+          const edgeLin = getDefinedLinearOrPolygonEdge(result, def.segmentId, def.edgeIndex);
+          if (edgeLin) {
+            p1 = edgeLin.p1;
+            p2 = edgeLin.p2;
           }
         } else if (def.p1 && def.p2) {
           p1 = getDefinedPoint(result, def.p1);
@@ -1416,11 +1463,12 @@ export function evaluateDocument(
 
       case 'orthogonal_projection': {
         const pt = getDefinedPoint(result, def.pointId);
-        const lin = getDefinedLinear(result, def.lineId);
+        const lin = getDefinedLinearOrPolygonEdge(result, def.lineId, def.edgeIndex);
         if (!pt || !lin) {
           result.set(id, { id, kind: def.kind, status: 'undefined', reason: 'parent_undefined' });
           break;
         }
+        // Uses Supporting Line (unclamped) so obtuse-triangle altitudes land naturally outside the segment
         const res = computeOrthogonalProjection(pt, lin.p1, lin.p2);
         if (res.status !== 'defined') {
           result.set(id, { id, kind: def.kind, status: 'degenerate', reason: res.reason });

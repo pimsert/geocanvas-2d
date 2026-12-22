@@ -39,6 +39,12 @@ import {
 import { extractReferencedSymbols, parseExpression } from '../mathematics/expressionEngine';
 import { validateLatexInput } from '../mathematics/latexSafety';
 import {
+  intersectCirclePolygonBoundary,
+  intersectLinearPolygonBoundary,
+  intersectPolygonPolygonBoundary,
+  type LinearGeometry,
+} from '../geometry/constructions/intersections';
+import {
   computeRegularPolygonVertices,
   evaluateDocument,
   projectPointOntoObject,
@@ -83,6 +89,7 @@ export class ToolController {
   private tool: ActiveTool = 'select';
   private pickedPointIds: ObjectId[] = [];
   private pickedRefIds: ObjectId[] = [];
+  private pickedRefEdgeIndex: number | undefined = undefined;
   private stagedPoints: FreePointObject[] = [];
 
   getActiveTool(): ActiveTool {
@@ -105,7 +112,112 @@ export class ToolController {
   cancel(): void {
     this.pickedPointIds = [];
     this.pickedRefIds = [];
+    this.pickedRefEdgeIndex = undefined;
     this.stagedPoints = [];
+  }
+
+  private findClosestPolygonEdge(
+    doc: GeometryDocument,
+    polygonId: ObjectId,
+    world: Vec2
+  ): { edgeIndex: number; p1: Vec2; p2: Vec2; dist: number } | null {
+    const evals = evaluateDocument(doc);
+    const ev = evals.get(polygonId);
+    if (!ev || ev.status !== 'defined') return null;
+    const verts =
+      (isPolygonKind(ev.kind) || (ev.kind === 'transformed_object' && ev.shapeKind === 'polygon')) &&
+      'vertices' in ev &&
+      ev.vertices &&
+      ev.vertices.length >= 3
+        ? ev.vertices
+        : null;
+    if (!verts) return null;
+
+    let best: { edgeIndex: number; p1: Vec2; p2: Vec2; dist: number } | null = null;
+    const n = verts.length;
+    for (let i = 0; i < n; i++) {
+      const a = verts[i]!;
+      const b = verts[(i + 1) % n]!;
+      const dx = b[0] - a[0];
+      const dy = b[1] - a[1];
+      const lenSq = dx * dx + dy * dy;
+      const t = lenSq > 1e-18 ? Math.max(0, Math.min(1, ((world[0] - a[0]) * dx + (world[1] - a[1]) * dy) / lenSq)) : 0;
+      const px = a[0] + t * dx;
+      const py = a[1] + t * dy;
+      const d = distance2D(world[0], world[1], px, py);
+      if (!best || d < best.dist) {
+        best = { edgeIndex: i, p1: a, p2: b, dist: d };
+      }
+    }
+    return best;
+  }
+
+  private countPolygonIntersections(doc: GeometryDocument, id1: ObjectId, id2: ObjectId): number {
+    const evals = evaluateDocument(doc);
+    const ev1 = evals.get(id1);
+    const ev2 = evals.get(id2);
+    if (!ev1 || !ev2 || ev1.status !== 'defined' || ev2.status !== 'defined') return 2;
+
+    const getPoly = (ev: EvaluatedObject): readonly Vec2[] | null =>
+      (isPolygonKind(ev.kind) || (ev.kind === 'transformed_object' && ev.shapeKind === 'polygon')) &&
+      'vertices' in ev &&
+      ev.vertices &&
+      ev.vertices.length >= 3
+        ? ev.vertices
+        : null;
+
+    const getLin = (ev: EvaluatedObject): LinearGeometry | null => {
+      if (isLinearKind(ev.kind) && 'p1' in ev && ev.p1 && ev.p2) {
+        const domain =
+          ev.kind === 'segment_two_points'
+            ? 'segment'
+            : ev.kind === 'ray_two_points'
+              ? 'ray'
+              : ev.kind === 'vector_two_points'
+                ? 'vector'
+                : 'line';
+        return { p1: ev.p1, p2: ev.p2, domain };
+      }
+      if (
+        ev.kind === 'transformed_object' &&
+        (ev.shapeKind === 'line' || ev.shapeKind === 'segment' || ev.shapeKind === 'ray' || ev.shapeKind === 'vector') &&
+        ev.p1 &&
+        ev.p2
+      ) {
+        return { p1: ev.p1, p2: ev.p2, domain: ev.shapeKind };
+      }
+      return null;
+    };
+
+    const getCir = (ev: EvaluatedObject) => {
+      if (
+        (isCircleKind(ev.kind) || (ev.kind === 'transformed_object' && ev.shapeKind === 'circle')) &&
+        'center' in ev &&
+        ev.center &&
+        ev.radius !== undefined
+      ) {
+        return { center: ev.center, radius: ev.radius };
+      }
+      if (ev.kind === 'circular_arc' && ev.arc) {
+        return { center: ev.arc.center, radius: ev.arc.radius };
+      }
+      return null;
+    };
+
+    const p1 = getPoly(ev1);
+    const p2 = getPoly(ev2);
+    const l1 = getLin(ev1);
+    const l2 = getLin(ev2);
+    const c1 = getCir(ev1);
+    const c2 = getCir(ev2);
+
+    let pts: Vec2[] = [];
+    if (l1 && p2) pts = intersectLinearPolygonBoundary(l1, p2);
+    else if (p1 && l2) pts = intersectLinearPolygonBoundary(l2, p1);
+    else if (c1 && p2) pts = intersectCirclePolygonBoundary(c1, p2);
+    else if (p1 && c2) pts = intersectCirclePolygonBoundary(c2, p1);
+    else if (p1 && p2) pts = intersectPolygonPolygonBoundary(p1, p2);
+    return Math.min(64, Math.max(2, pts.length));
   }
 
   private snapCoord(world: Vec2, doc: GeometryDocument): Vec2 {
@@ -293,18 +405,24 @@ export class ToolController {
       };
     }
 
-    // --- Phase 3 / A5.1C: Intersect (supports transformed lines & circles) ---
+    // --- Phase 3 / A5.1C / A4.7: Intersect (supports lines, circles, arcs, polygons & transformed equivalents) ---
     if (this.tool === 'intersect') {
       const hitDef = ctx.hitObjectId ? doc.objects[ctx.hitObjectId] : undefined;
-      if (!hitDef || (!isEffectiveLinear(doc, hitDef) && !isEffectiveCircle(doc, hitDef) && hitDef.kind !== 'circular_arc')) {
+      if (
+        !hitDef ||
+        (!isEffectiveLinear(doc, hitDef) &&
+          !isEffectiveCircle(doc, hitDef) &&
+          !isEffectivePolygon(doc, hitDef) &&
+          hitDef.kind !== 'circular_arc')
+      ) {
         return {
           preview: null,
           hint: this.stepHint(doc, locale),
           canFinishPolygon: false,
           hasInProgressStep: this.hasInProgressStep(),
           invalidMessage: isTh
-            ? 'กรุณาเลือกเส้นหรือวงกลม 2 วัตถุเพื่อหาจุดตัด'
-            : 'Please select two lines or circles to intersect',
+            ? 'กรุณาเลือกเส้น วงกลม หรือรูปหลายเหลี่ยม 2 วัตถุเพื่อหาจุดตัด'
+            : 'Please select two lines, circles, or polygons to intersect',
         };
       }
       if (this.pickedRefIds.length === 0) {
@@ -330,10 +448,15 @@ export class ToolController {
       }
       const firstDef = doc.objects[firstId]!;
       const bothLinear = isEffectiveLinear(doc, firstDef) && isEffectiveLinear(doc, hitDef);
+      const involvesPolygon = isEffectivePolygon(doc, firstDef) || isEffectivePolygon(doc, hitDef);
       const created: GeoObjectDefinition[] = [];
       const takenNames: string[] = [];
 
-      const count = bothLinear ? 1 : 2;
+      const count = bothLinear
+        ? 1
+        : involvesPolygon
+          ? this.countPolygonIntersections(doc, firstId, hitDef.id)
+          : 2;
       for (let b = 0; b < count; b++) {
         const name = generateNextPointName(this.allExistingNames(doc, takenNames));
         takenNames.push(name);
@@ -344,7 +467,7 @@ export class ToolController {
           parents: [firstId, hitDef.id],
           obj1: firstId,
           obj2: hitDef.id,
-          branchIndex: b as 0 | 1,
+          branchIndex: b,
           visible: true,
           auxiliary: false,
           locked: true,
@@ -363,10 +486,21 @@ export class ToolController {
       };
     }
 
-    // --- Phase 3: Midpoint (1 segment OR 2 points) & Perpendicular Bisector (1 segment OR 2 points) ---
+    // --- Phase 3 / A4.7: Midpoint & Perpendicular Bisector (1 segment, 1 polygon edge, OR 2 points) ---
     if (this.tool === 'midpoint' || this.tool === 'perpendicular_bisector') {
       const hitDef = ctx.hitObjectId ? doc.objects[ctx.hitObjectId] : undefined;
-      if (this.pickedPointIds.length === 0 && hitDef && hitDef.kind === 'segment_two_points') {
+      const polyEdge =
+        this.pickedPointIds.length === 0 && hitDef && isEffectivePolygon(doc, hitDef)
+          ? this.findClosestPolygonEdge(doc, hitDef.id, ctx.world)
+          : null;
+      if (
+        this.pickedPointIds.length === 0 &&
+        hitDef &&
+        (hitDef.kind === 'segment_two_points' ||
+          (hitDef.kind === 'transformed_object' && isEffectiveLinear(doc, hitDef)) ||
+          polyEdge !== null)
+      ) {
+        const edgeIndex = polyEdge?.edgeIndex;
         const obj: GeoObjectDefinition =
           this.tool === 'midpoint'
             ? {
@@ -375,6 +509,7 @@ export class ToolController {
                 kind: 'midpoint_segment',
                 parents: [hitDef.id],
                 segmentId: hitDef.id,
+                ...(edgeIndex !== undefined ? { edgeIndex } : {}),
                 visible: true,
                 auxiliary: false,
                 locked: true,
@@ -386,6 +521,7 @@ export class ToolController {
                 kind: 'perpendicular_bisector',
                 parents: [hitDef.id],
                 segmentId: hitDef.id,
+                ...(edgeIndex !== undefined ? { edgeIndex } : {}),
                 visible: true,
                 auxiliary: false,
                 locked: true,
@@ -463,30 +599,41 @@ export class ToolController {
       };
     }
 
-    // --- Phase 3: Point + Linear tools (perpendicular, parallel, projection) in EITHER order ---
+    // --- Phase 3 / A4.7: Point + Linear or Polygon Edge tools (perpendicular, parallel, projection) in EITHER order ---
     if (this.tool === 'perpendicular' || this.tool === 'parallel' || this.tool === 'projection') {
       const hitDef = ctx.hitObjectId ? doc.objects[ctx.hitObjectId] : undefined;
+      const isDirectLinear = Boolean(hitDef && isEffectiveLinear(doc, hitDef));
+      const polyEdge =
+        hitDef && isEffectivePolygon(doc, hitDef)
+          ? this.findClosestPolygonEdge(doc, hitDef.id, ctx.world)
+          : null;
+      const isLinearOrEdge = isDirectLinear || polyEdge !== null;
 
-      if (hitDef && isEffectiveLinear(doc, hitDef) && this.pickedRefIds.length === 0) {
+      if (hitDef && isLinearOrEdge && this.pickedRefIds.length === 0) {
         this.pickedRefIds.push(hitDef.id);
+        this.pickedRefEdgeIndex = polyEdge?.edgeIndex;
       } else if (this.pickedPointIds.length === 0) {
         const pick = this.resolveOrStagePoint(ctx);
         this.pickedPointIds.push(pick.id);
-      } else if (hitDef && isEffectiveLinear(doc, hitDef)) {
+      } else if (hitDef && isLinearOrEdge) {
         this.pickedRefIds = [hitDef.id];
+        this.pickedRefEdgeIndex = polyEdge?.edgeIndex;
       } else {
         return {
           preview: null,
           hint: this.stepHint(doc, locale),
           canFinishPolygon: false,
           hasInProgressStep: true,
-          invalidMessage: isTh ? 'กรุณาคลิกเลือกเส้นตรงหรือส่วนของเส้นตรงอ้างอิง' : 'Please select a reference line or segment',
+          invalidMessage: isTh
+            ? 'กรุณาคลิกเลือกเส้นตรง ส่วนของเส้นตรง หรือด้านของรูปหลายเหลี่ยมอ้างอิง'
+            : 'Please select a reference line, segment, or polygon edge',
         };
       }
 
       if (this.pickedPointIds.length === 1 && this.pickedRefIds.length === 1) {
         const pointId = this.pickedPointIds[0]!;
         const lineId = this.pickedRefIds[0]!;
+        const edgeIndex = this.pickedRefEdgeIndex;
         const obj: GeoObjectDefinition =
           this.tool === 'projection'
             ? {
@@ -496,6 +643,7 @@ export class ToolController {
                 parents: [pointId, lineId],
                 pointId,
                 lineId,
+                ...(edgeIndex !== undefined ? { edgeIndex } : {}),
                 visible: true,
                 auxiliary: false,
                 locked: true,
@@ -509,6 +657,7 @@ export class ToolController {
                   parents: [pointId, lineId],
                   pointId,
                   lineId,
+                  ...(edgeIndex !== undefined ? { edgeIndex } : {}),
                   visible: true,
                   auxiliary: false,
                   locked: true,
@@ -521,6 +670,7 @@ export class ToolController {
                   parents: [pointId, lineId],
                   pointId,
                   lineId,
+                  ...(edgeIndex !== undefined ? { edgeIndex } : {}),
                   visible: true,
                   auxiliary: false,
                   locked: true,
@@ -1890,10 +2040,16 @@ export class ToolController {
 
   handlePointerMove(
     world: Vec2,
-    ctx: Omit<ToolClickContext, 'world' | 'hitObjectId'>
+    ctx: Omit<ToolClickContext, 'world' | 'hitObjectId'> & { hitObjectId?: ObjectId | null }
   ): ToolPreview | null {
-    if (!this.hasInProgressStep()) return null;
-    return this.buildPreview(world, { ...ctx, world, hitObjectId: null });
+    const isEdgePreviewTool =
+      this.tool === 'projection' ||
+      this.tool === 'perpendicular' ||
+      this.tool === 'parallel' ||
+      this.tool === 'midpoint' ||
+      this.tool === 'perpendicular_bisector';
+    if (!this.hasInProgressStep() && !isEdgePreviewTool) return null;
+    return this.buildPreview(world, { ...ctx, world, hitObjectId: ctx.hitObjectId ?? null });
   }
 
   private buildTriangleDerived(
@@ -2105,6 +2261,25 @@ export class ToolController {
   }
 
   private buildPreview(cursorWorld: Vec2, ctx: ToolClickContext): ToolPreview | null {
+    // Phase A4.7 Task 4: Highlight the specific hovered polygon edge in edge-aware construction modes
+    if (
+      (this.tool === 'projection' ||
+        this.tool === 'perpendicular' ||
+        this.tool === 'parallel' ||
+        this.tool === 'midpoint' ||
+        this.tool === 'perpendicular_bisector') &&
+      this.pickedRefIds.length === 0 &&
+      ctx.hitObjectId
+    ) {
+      const hitDef = ctx.doc.objects[ctx.hitObjectId];
+      if (hitDef && isEffectivePolygon(ctx.doc, hitDef)) {
+        const edge = this.findClosestPolygonEdge(ctx.doc, hitDef.id, cursorWorld);
+        if (edge) {
+          return { kind: 'segment', from: edge.p1, to: edge.p2, stagedPoints: [] };
+        }
+      }
+    }
+
     const evals = evaluateDocument(ctx.doc);
     const snapped = this.snapCoord(cursorWorld, ctx.doc);
     const stagedCoords: Vec2[] = this.stagedPoints.map((p) => [p.x, p.y]);
