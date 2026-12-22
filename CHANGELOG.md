@@ -2,6 +2,26 @@
 
 All notable changes to **ThaiGeo Studio** are documented in this file.
 
+## [1.3.0-beta.1] — GeoGebra Compatibility Expansion (unreleased)
+
+- **Phase A5 — Task 1 (Preflight & Corpus Audit)**:
+  - Confirmed Phase A4.7 Manual UAT passed 21/21 and audited the full 27-file real GeoGebra corpus (`1,059` source objects across 27 files: baseline `774/1,059` = `73.09%`, 15 Full / 8 Partial / 4 Failed).
+- **Phase A5 — Task 2 (Built-in Coordinate References)**:
+  - Added lazy hidden-helper resolution for built-in GeoGebra `xAxis` and `yAxis` references (`Intersect`, `Point`, `Line` parallel, `OrthogonalLine` perpendicular, `Mirror`, etc.) without mutating source counts or creating static fallbacks, unlocking all 4 previously failed axis-rooted files (`02-T11`, `02-T6-1`, `AG-14`, `complex-10-1`).
+- **Phase A5 — Task 3 (Expanded Geometry Command Compatibility)**:
+  - Upgraded `importer.ts` shape predicates to `isEffectivePoint` / `isEffectiveLinear` / `isEffectiveCircle` / `isEffectivePolygon` so transformed objects compose natively with all downstream constructions.
+  - Added dynamic `Polygon(P, Q, n)` regular polygon import with generated `polygon_vertex` points and `segment_two_points` edges (with saved-coordinate orientation verification).
+  - Added dynamic `Rotate(obj, angleExpr, center)` (both literal degrees like `80°`, `-90°` and safe angle-measurement expressions like `(-α)`), `Mirror`/`Reflect`, `Translate`, `Dilate`, `Ray`, and `Vector`.
+  - Added dynamic `Circle(center, segment)` and `Circle(center, lengthExpr)` (e.g. `k + m`) via hidden `segment_length` measurements and `radiusExpr`.
+  - Added `InteriorAngles(polygon)` and 2-line `Angle(linear1, linear2)` using dynamic intersection vertices and translated direction-vector arms matching saved GeoGebra angle values and styles.
+  - Extended `Intersect` to support polygon boundaries (up to 32 branches matched against saved coordinates).
+  - Added safe plain/LaTeX/mixed `text` element import to native `text_annotation` (with KaTeX allowlist validation and anchor/position support; dynamic script/concatenation expressions safely omitted).
+- **Phase A5 — Task 4 & 5 (Label/Style Fidelity & Structured Diagnostics)**:
+  - Added `fontFamily` (`serif`/`sans`) and `labelMode=9` (Caption & Value) handling.
+  - Added structured `GgbImportDiagnostics` on `GgbImportReport` separating `helperCount` from source counts and categorizing omissions into `unsupportedCommands`, `unsupportedElements`, `missingDependencies`, `invalidGeometry`, and `intentionalOmissions`.
+- **Phase A5 — Task 6 (Full Corpus Verification)**:
+  - Full 27-file real corpus reached **27/27 Full Success** (**1,059/1,059** source objects = **100.00%**, **0 omissions**, **0 diagnostic mismatches**), while preserving the core 6-file **338/338** corpus, dynamic dragging, `.thaigeo`/`.thaigeodeck` persistence, and SVG/TikZ export.
+
 ## [1.3.0-alpha.9] — Final UX Polish & Polygon Geometry Operations (unreleased)
 
 - **Phase A4.7 — Task 1 (Live Deck Thumbnail Updates)**:
