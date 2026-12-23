@@ -15,10 +15,16 @@ Derived directly from `src/mathematics/commandRegistry.ts`. ThaiGeo Studio suppo
 | **Points & Sliders** | `Point` | `Point(x, y)` | `A = Point(2, 3)` |
 | | `Slider` | `Slider(min, max, [step], [value])` | `a = Slider(-5, 5, 0.1, 1)` |
 | **Linear** | `Line` | `Line(P1, P2)` | `l1 = Line(A, B)` |
-| | `Segment` | `Segment(P1, P2)` | `s1 = Segment(A, B)` |
+| | `Segment` | `Segment(P1, P2)` · `Segment(Start, lengthExpr)` | `s1 = Segment(A, B)` · `s2 = Segment(A, L / 2)` |
 | | `Ray` | `Ray(Origin, Through)` | `r1 = Ray(A, B)` |
 | | `Vector` | `Vector(From, To)` | `v1 = Vector(A, B)` |
 | **Circles & Polygons** | `Circle` | `Circle(Center, Through)` · `Circle(Center, radiusExpr)` · `Circle(Center, Segment)` · `Circle(P1, P2, P3)` | `c = Circle(O, s1)` · `c2 = Circle(O, s1 + s2)` |
+| | `Compass` | `Compass(Segment, Center)` · `Compass(P1, P2, Center)` | `c = Compass(s1, O)` |
+| | `Semicircle` | `Semicircle(P1, P2)` | `arc1 = Semicircle(A, B)` |
+| | `CircularArc` / `CircleArc` | `CircularArc(Center, Start, End)` | `arc2 = CircularArc(O, A, B)` |
+| | `CircumcircularArc` | `CircumcircularArc(P1, P2, P3)` | `arc3 = CircumcircularArc(A, M, B)` |
+| | `CircularSector` / `CircleSector` | `CircularSector(Center, Start, End)` | `sec1 = CircularSector(O, A, B)` |
+| | `CircumcircularSector` | `CircumcircularSector(P1, P2, P3)` | `sec2 = CircumcircularSector(A, M, B)` |
 | | `Polygon` | `Polygon(P1, P2, P3, ...)` | `P = Polygon(A, B, C, D)` |
 | | `RegularPolygon` | `RegularPolygon(P1, P2, sides)` | `pent = RegularPolygon(A, B, 5)` |
 | **Constructions** | `Intersect` | `Intersect(Obj1, Obj2, [branchIndex])` | `X = Intersect(l1, c1, 0)` |
@@ -37,8 +43,11 @@ Derived directly from `src/mathematics/commandRegistry.ts`. ThaiGeo Studio suppo
 | **Measurements** | `Distance` | `Distance(P1, P2)` · `Distance(Point, Line)` | `d = Distance(A, B)` |
 | | `Length` | `Length(Segment)` | `L = Length(s1)` |
 | | `Angle` | `Angle(P1, Vertex, P2)` · `Angle(Line1, Line2)` · `Angle(Arm, Vertex, angleExpr[, "cw"\|"ccw"])` | `ang = Angle(A, B, C)` · `ang2 = Angle(D, E, ang/2)` |
-| | `Area` | `Area(Polygon)` · `Area(Circle)` | `ar = Area(T)` |
-| | `Perimeter` | `Perimeter(Polygon)` · `Perimeter(Circle)` | `per = Perimeter(T)` |
+| | `ReflexAngle` | `ReflexAngle(P1, Vertex, P2)` (180–360°) | `ref = ReflexAngle(A, B, C)` |
+| | `DirectedAngle` | `DirectedAngle(P1, Vertex, P2[, "cw"\|"ccw"])` (0–360°) | `dir = DirectedAngle(A, B, C, "cw")` |
+| | `InteriorAngles` | `InteriorAngles(Polygon)` (convex & concave >180°) | `InteriorAngles(P)` |
+| | `Area` | `Area(Polygon)` · `Area(Circle)` · `Area(Sector)` | `ar = Area(sec1)` |
+| | `Perimeter` | `Perimeter(Polygon)` · `Perimeter(Circle)` · `Perimeter(Arc)` · `Perimeter(Sector)` | `per = Perimeter(arc1)` |
 | | `Slope` | `Slope(Linear)` | `m = Slope(l1)` |
 | **Transformations** | `Translate` | `Translate(Obj, Vector)` | `T1 = Translate(A, v1)` |
 | | `Reflect` | `Reflect(Obj, LineOrPoint)` | `R1 = Reflect(A, l1)` |

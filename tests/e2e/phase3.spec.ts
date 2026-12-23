@@ -154,10 +154,10 @@ test.describe('ThaiGeo Studio — Phase 3 Dynamic Construction E2E Suite', () =>
     // 18. Construct Regular Pentagon -> create a segment from generated polygon_vertex -> cascade delete & undo
     await page.getByTestId('btn-new-canvas').click();
     await selectTool(page, 'regular_polygon');
-    await page.getByTestId('param-sides-input').fill('5');
     await page.mouse.click(box.x + box.width * 0.42, box.y + box.height * 0.58);
     await page.mouse.click(box.x + box.width * 0.56, box.y + box.height * 0.58);
     await expect(page.getByTestId('tool-parameter-dialog')).toBeVisible();
+    await page.getByTestId('tool-param-input').fill('5');
     await page.getByTestId('tool-param-apply').click();
     // 2 auto pts + regular_polygon + 3 polygon_vertex = 6 objects
     await expect(page.getByTestId('explorer-count')).toHaveText('6');

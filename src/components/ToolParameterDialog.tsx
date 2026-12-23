@@ -8,6 +8,7 @@ import {
   buildDynamicCircleFromExpression,
   buildRegularPolygonObjects,
   buildRotateObject,
+  buildSegmentGivenLengthObjects,
   isAngleMeasurementObject,
   isNumericSourceObject,
   isSegmentLikeObject,
@@ -105,7 +106,7 @@ const ToolParameterDialogInner: React.FC<InnerProps> = ({
   // Available clickable reference chips from the current document
   const referenceChips = useMemo(() => {
     const objs = Object.values(doc.objects).filter((o) => !o.auxiliary);
-    if (req.kind === 'circle_center_radius') {
+    if (req.kind === 'circle_center_radius' || req.kind === 'segment_given_length') {
       return objs
         .filter((o) => isNumericSourceObject(o) || isSegmentLikeObject(doc, o))
         .map((o) => ({
@@ -229,37 +230,59 @@ const ToolParameterDialogInner: React.FC<InnerProps> = ({
         return;
       }
       onCommit(res.items, res.selectId, res.description);
+      return;
+    }
+
+    if (req.kind === 'segment_given_length') {
+      const res = buildSegmentGivenLengthObjects({
+        startId: req.startId,
+        rawExpr: expr,
+        doc,
+        locale,
+        stagedPoints: req.stagedPoints,
+      });
+      if (!res.ok) {
+        setError(res.error);
+        return;
+      }
+      onCommit(res.items, res.selectId, res.description);
     }
   };
 
   const title =
     req.kind === 'circle_center_radius'
       ? isTh ? 'วงกลม (กำหนดรัศมี)' : 'Circle with Radius'
-      : req.kind === 'regular_polygon'
-        ? isTh ? 'รูปหลายเหลี่ยมด้านเท่า' : 'Regular Polygon'
-        : req.kind === 'rotate'
-          ? isTh ? 'หมุนวัตถุ (Rotate)' : 'Rotate Object'
-          : req.kind === 'dilate'
-            ? isTh ? 'ย่อ/ขยายวัตถุ (Dilate)' : 'Dilate Object'
-            : isTh ? 'สร้างมุมตามขนาด' : 'Angle with Given Size';
+      : req.kind === 'segment_given_length'
+        ? isTh ? 'ส่วนของเส้นตรงตามความยาว' : 'Segment with Given Length'
+        : req.kind === 'regular_polygon'
+          ? isTh ? 'รูปหลายเหลี่ยมด้านเท่า' : 'Regular Polygon'
+          : req.kind === 'rotate'
+            ? isTh ? 'หมุนวัตถุ (Rotate)' : 'Rotate Object'
+            : req.kind === 'dilate'
+              ? isTh ? 'ย่อ/ขยายวัตถุ (Dilate)' : 'Dilate Object'
+              : isTh ? 'สร้างมุมตามขนาด' : 'Angle with Given Size';
 
   const contextSummary =
     req.kind === 'circle_center_radius'
       ? `${isTh ? 'จุดศูนย์กลาง' : 'Center'}: ${req.centerName}`
-      : req.kind === 'regular_polygon'
-        ? `${isTh ? 'จุดฐาน' : 'Base vertices'}: ${req.p1Name}, ${req.p2Name}`
-        : req.kind === 'rotate' || req.kind === 'dilate'
-          ? `${req.targetName}  •  ${isTh ? 'จุดศูนย์กลาง' : 'Center'}: ${req.centerName}`
-          : `${isTh ? 'จุดแขน' : 'Arm'}: ${req.armName}  •  ${isTh ? 'จุดยอด' : 'Vertex'}: ${req.vertexName}`;
+      : req.kind === 'segment_given_length'
+        ? `${isTh ? 'จุดเริ่มต้น' : 'Start point'}: ${req.startName}`
+        : req.kind === 'regular_polygon'
+          ? `${isTh ? 'จุดฐาน' : 'Base vertices'}: ${req.p1Name}, ${req.p2Name}`
+          : req.kind === 'rotate' || req.kind === 'dilate'
+            ? `${req.targetName}  •  ${isTh ? 'จุดศูนย์กลาง' : 'Center'}: ${req.centerName}`
+            : `${isTh ? 'จุดแขน' : 'Arm'}: ${req.armName}  •  ${isTh ? 'จุดยอด' : 'Vertex'}: ${req.vertexName}`;
 
   const inputLabel =
     req.kind === 'circle_center_radius'
       ? isTh ? 'รัศมี (ตัวเลข, ตัวแปร, ส่วนของเส้นตรง หรือนิพจน์ เช่น 3, r, L/2, s1+s2)' : 'Radius (number, variable, segment, or expression e.g. 3, r, L/2)'
-      : req.kind === 'regular_polygon'
-        ? isTh ? `จำนวนด้าน (${MIN_REGULAR_SIDES}–${MAX_REGULAR_SIDES})` : `Number of sides (${MIN_REGULAR_SIDES}–${MAX_REGULAR_SIDES})`
-        : req.kind === 'dilate'
-          ? isTh ? 'อัตราส่วนขยาย (เช่น 2, -1.5, k, a/2)' : 'Scale factor (e.g. 2, -1.5, k, a/2)'
-          : isTh ? 'ขนาดมุม (เช่น 45°, 90°, pi/3, ang1, ang1/2)' : 'Angle size (e.g. 45°, 90°, pi/3, ang1, ang1/2)';
+      : req.kind === 'segment_given_length'
+        ? isTh ? 'ความยาว (ตัวเลข, ตัวแปร, ส่วนของเส้นตรง หรือนิพจน์ เช่น 4, L, L/2, 2*a)' : 'Length (number, variable, segment, or expression e.g. 4, L, L/2)'
+        : req.kind === 'regular_polygon'
+          ? isTh ? `จำนวนด้าน (${MIN_REGULAR_SIDES}–${MAX_REGULAR_SIDES})` : `Number of sides (${MIN_REGULAR_SIDES}–${MAX_REGULAR_SIDES})`
+          : req.kind === 'dilate'
+            ? isTh ? 'อัตราส่วนขยาย (เช่น 2, -1.5, k, a/2)' : 'Scale factor (e.g. 2, -1.5, k, a/2)'
+            : isTh ? 'ขนาดมุม (เช่น 45°, 90°, 270°, pi/3, ang1, ang1/2)' : 'Angle size (e.g. 45°, 90°, 270°, pi/3, ang1, ang1/2)';
 
   const insertToken = (tok: string) => {
     setExpr((prev) => {

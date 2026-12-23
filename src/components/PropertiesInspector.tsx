@@ -353,10 +353,55 @@ export function PropertiesInspector() {
             </div>
           </div>
 
+          {/* Angle Type Selector (Phase A5.2: Interior / Reflex / CCW / CW) */}
+          {selectedObj.kind === 'measurement' &&
+            (selectedObj.metric === 'angle_three_points' ||
+              selectedObj.metric === 'angle_three_points_ccw' ||
+              selectedObj.metric === 'angle_three_points_cw' ||
+              selectedObj.metric === 'angle_three_points_reflex') && (
+              <div>
+                <span className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
+                  {locale === 'th' ? 'ประเภทมุม' : 'Angle Type'}
+                </span>
+                <div className="grid grid-cols-2 gap-1">
+                  {(
+                    [
+                      { id: 'angle_three_points', th: 'มุมเล็ก (0–180°)', en: 'Interior (0–180°)' },
+                      { id: 'angle_three_points_reflex', th: 'มุมกลับ (180–360°)', en: 'Reflex (180–360°)' },
+                      { id: 'angle_three_points_ccw', th: 'ทวนเข็ม (0–360°)', en: 'CCW (0–360°)' },
+                      { id: 'angle_three_points_cw', th: 'ตามเข็ม (0–360°)', en: 'CW (0–360°)' },
+                    ] as const
+                  ).map((opt) => {
+                    const active = selectedObj.metric === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        data-testid={`inspector-angle-type-${opt.id}`}
+                        onClick={() => {
+                          useDocumentStore.getState().updateObject(selectedObj.id, (cur) =>
+                            cur.kind === 'measurement' ? { ...cur, metric: opt.id } : cur
+                          );
+                        }}
+                        className={`px-2 py-1 rounded-md text-[11px] font-medium border transition ${
+                          active
+                            ? 'bg-sky-600 text-white border-sky-600'
+                            : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700'
+                        }`}
+                      >
+                        {locale === 'th' ? opt.th : opt.en}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
           {/* Angle Marker Mode (Phase A5.1: Auto / Arc / Right-angle square) */}
           {selectedObj.kind === 'measurement' &&
             (selectedObj.metric === 'angle_three_points' ||
               selectedObj.metric === 'angle_three_points_ccw' ||
+              selectedObj.metric === 'angle_three_points_cw' ||
               selectedObj.metric === 'angle_three_points_reflex' ||
               selectedObj.metric === 'angle_lines') && (
               <div>

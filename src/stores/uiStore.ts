@@ -11,6 +11,7 @@ export type ActiveTool =
   | 'projection'
   | 'line'
   | 'segment'
+  | 'segment_given_length'
   | 'ray'
   | 'vector'
   | 'perpendicular'
@@ -21,6 +22,12 @@ export type ActiveTool =
   | 'circle_center_point'
   | 'circle_center_radius'
   | 'circle_three_points'
+  | 'compass'
+  | 'semicircle'
+  | 'circular_arc'
+  | 'circumcircular_arc'
+  | 'circular_sector'
+  | 'circumcircular_sector'
   | 'tangent'
   | 'triangle'
   | 'polygon'
@@ -35,6 +42,7 @@ export type ActiveTool =
   | 'angle'
   | 'angle_given_size'
   | 'area'
+  | 'perimeter'
   | 'slope'
   | 'translate'
   | 'reflect_line'
@@ -107,6 +115,13 @@ export type PendingToolParamRequest =
       armName: string;
       vertexId: ObjectId;
       vertexName: string;
+      stagedPoints: GeoObjectDefinition[];
+      initialExpr: string;
+    }
+  | {
+      kind: 'segment_given_length';
+      startId: ObjectId;
+      startName: string;
       stagedPoints: GeoObjectDefinition[];
       initialExpr: string;
     };

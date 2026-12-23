@@ -1022,6 +1022,7 @@ export function buildExportScene(
       def.kind === 'measurement' &&
       (def.metric === 'angle_three_points' ||
         def.metric === 'angle_three_points_ccw' ||
+        def.metric === 'angle_three_points_cw' ||
         def.metric === 'angle_three_points_reflex' ||
         def.metric === 'angle_lines') &&
       ev.kind === 'measurement' &&

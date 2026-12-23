@@ -47,7 +47,9 @@ test.describe('Phase A5.1 — Grouped Toolbar, Square Grid, 5-Pt Conic, 4-Pt Par
     await search.fill('dilate');
     await expect(page.getByTestId('tool-search-result-dilate')).toBeVisible();
     await page.getByTestId('tool-search-result-dilate').click();
-    await expect(page.getByTestId('tool-params-dilate')).toBeVisible();
+    await expect(page.getByTestId('tool-dilate')).toHaveAttribute('aria-pressed', 'true');
+    // Legacy inline dilate param bar is removed in favor of unified ToolParameterDialog
+    await expect(page.getByTestId('tool-params-dilate')).toHaveCount(0);
 
     await search.fill('ภาคตัดกรวย');
     await expect(page.getByTestId('tool-search-result-conic_five_points')).toBeVisible();

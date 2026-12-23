@@ -2,6 +2,7 @@ import {
   DEFAULT_CIRCLE_STYLE,
   DEFAULT_POINT_STYLE,
   DEFAULT_POLYGON_STYLE,
+  DEFAULT_SEGMENT_STYLE,
   MAX_NUMERIC_RADIUS,
   MAX_REGULAR_SIDES,
   MIN_REGULAR_SIDES,
@@ -48,6 +49,7 @@ export function isAngleMeasurementObject(obj: GeoObjectDefinition | undefined): 
   return (
     obj.metric === 'angle_three_points' ||
     obj.metric === 'angle_three_points_ccw' ||
+    obj.metric === 'angle_three_points_cw' ||
     obj.metric === 'angle_three_points_reflex' ||
     obj.metric === 'angle_lines'
   );
@@ -478,8 +480,8 @@ export function buildAngleGivenSizeObjects(params: {
     id: angId,
     name: angName,
     kind: 'measurement',
-    parents: direction === 'ccw' ? [armId, vertexId, rotPtId] : [rotPtId, vertexId, armId],
-    metric: 'angle_three_points_ccw',
+    parents: [armId, vertexId, rotPtId],
+    metric: direction === 'ccw' ? 'angle_three_points_ccw' : 'angle_three_points_cw',
     displayUnit: 'deg',
     emphasizeRightAngle: true,
     angleMarkerMode: 'auto',
@@ -676,5 +678,194 @@ export function buildRegularPolygonObjects(params: {
     items: [...stagedPoints, polyObj, ...vertexObjs],
     selectId: polyId,
     description: `Regular ${n}-gon ${polyName}`,
+  };
+}
+
+/**
+ * Builds a Segment with Given Length:
+ * - hidden dynamic circle_center_radius (center = startId, radiusExpr = resolved length)
+ * - dependent endpoint point_on_object constrained to the circle (rotatable while preserving exact length!)
+ * - segment_two_points connecting startId -> endpoint
+ */
+export function buildSegmentGivenLengthObjects(params: {
+  startId: ObjectId;
+  rawExpr: string;
+  doc: GeometryDocument;
+  locale: 'th' | 'en';
+  assignedName?: string;
+  stagedPoints?: GeoObjectDefinition[];
+}): ParameterBuildResult {
+  const { startId, rawExpr, doc, locale, assignedName, stagedPoints = [] } = params;
+  const resolved = resolveRadiusExpression(rawExpr, doc, locale);
+  if (!resolved.ok) return resolved;
+
+  const existingNames = new Set([
+    ...Object.values(doc.objects).map((o) => o.name),
+    ...stagedPoints.map((p) => p.name),
+    ...resolved.helperItems.map((h) => h.name),
+  ]);
+
+  const helperCircleId = generateObjectId('cir');
+  const helperCircleName = generateNextNamedSeries('segLenC_', existingNames);
+  existingNames.add(helperCircleName);
+  const helperCircle: GeoObjectDefinition = {
+    id: helperCircleId,
+    name: helperCircleName,
+    kind: 'circle_center_radius',
+    parents: Array.from(new Set([startId, ...resolved.parentIds])),
+    center: startId,
+    radius: resolved.evaluatedValue,
+    ...(resolved.isDynamic ? { radiusExpr: resolved.expr } : {}),
+    visible: false,
+    auxiliary: true,
+    locked: true,
+    style: { ...DEFAULT_CIRCLE_STYLE, labelVisible: false },
+  };
+
+  const endId = generateObjectId('pt');
+  const endName = generateNextNamedSeries('B', existingNames);
+  existingNames.add(endName);
+  const endPt: GeoObjectDefinition = {
+    id: endId,
+    name: endName,
+    kind: 'point_on_object',
+    parents: [helperCircleId],
+    targetId: helperCircleId,
+    paramType: 'circle',
+    parameter: 0,
+    visible: true,
+    auxiliary: false,
+    locked: false,
+    style: { ...DEFAULT_POINT_STYLE },
+  };
+
+  const segName = assignedName ?? generateNextNamedSeries('s', existingNames);
+  const segId = generateObjectId('seg');
+  const segObj: GeoObjectDefinition = {
+    id: segId,
+    name: segName,
+    kind: 'segment_two_points',
+    parents: [startId, endId],
+    p1: startId,
+    p2: endId,
+    visible: true,
+    auxiliary: false,
+    locked: false,
+    style: { ...DEFAULT_SEGMENT_STYLE },
+  };
+
+  return {
+    ok: true,
+    items: [...stagedPoints, ...resolved.helperItems, helperCircle, endPt, segObj],
+    selectId: segId,
+    description: `Segment ${segName} (length ${rawExpr.trim()})`,
+  };
+}
+
+/**
+ * Builds dynamic Interior Angles for any Polygon (including concave polygons with >180° reflex interior vertices).
+ */
+export function buildPolygonInteriorAngles(params: {
+  polygonId: ObjectId;
+  doc: GeometryDocument;
+  locale: 'th' | 'en';
+}): ParameterBuildResult {
+  const { polygonId, doc, locale } = params;
+  const polyObj = doc.objects[polygonId];
+  if (!polyObj || !isEffectivePolygon(doc, polyObj)) {
+    return {
+      ok: false,
+      error: locale === 'th' ? 'กรุณาเลือกรูปหลายเหลี่ยม' : 'Please select a polygon',
+    };
+  }
+
+  const evals = evaluateDocument(doc);
+  const evPoly = evals.get(polygonId);
+  if (!evPoly || evPoly.status !== 'defined' || !('vertices' in evPoly) || !evPoly.vertices || evPoly.vertices.length < 3) {
+    return {
+      ok: false,
+      error: locale === 'th' ? 'รูปหลายเหลี่ยมไม่นิยาม' : 'Polygon is undefined',
+    };
+  }
+
+  const existingNames = new Set(Object.values(doc.objects).map((o) => o.name));
+  const helperItems: GeoObjectDefinition[] = [];
+  let vertIds: ObjectId[] = [];
+
+  if (polyObj.kind === 'triangle' || polyObj.kind === 'polygon') {
+    vertIds = [...polyObj.vertices];
+  } else {
+    // regular_polygon or transformed_object polygon -> resolve or create polygon_vertex helpers
+    const n = evPoly.vertices.length;
+    for (let k = 0; k < n; k++) {
+      const existingVert = Object.values(doc.objects).find(
+        (o) => o.kind === 'polygon_vertex' && o.polygonId === polygonId && o.vertexIndex === k
+      );
+      if (existingVert) {
+        vertIds.push(existingVert.id);
+      } else if (polyObj.kind === 'regular_polygon' && k === 0) {
+        vertIds.push(polyObj.p1);
+      } else if (polyObj.kind === 'regular_polygon' && k === 1) {
+        vertIds.push(polyObj.p2);
+      } else {
+        const vId = generateObjectId('pv');
+        const vName = generateNextNamedSeries('pv_', existingNames);
+        existingNames.add(vName);
+        helperItems.push({
+          id: vId,
+          name: vName,
+          kind: 'polygon_vertex',
+          parents: [polygonId],
+          polygonId,
+          vertexIndex: k,
+          visible: false,
+          auxiliary: true,
+          locked: true,
+          style: { ...DEFAULT_POINT_STYLE, labelVisible: false },
+        });
+        vertIds.push(vId);
+      }
+    }
+  }
+
+  // Signed shoelace area determines CCW vs CW winding so interior angles at concave vertices exceed 180° properly
+  const verts = evPoly.vertices;
+  let signedArea2 = 0;
+  for (let i = 0; i < verts.length; i++) {
+    const [x1, y1] = verts[i]!;
+    const [x2, y2] = verts[(i + 1) % verts.length]!;
+    signedArea2 += x1 * y2 - x2 * y1;
+  }
+  const isCcw = signedArea2 >= 0;
+
+  const n = vertIds.length;
+  const angleObjs: GeoObjectDefinition[] = [];
+  for (let i = 0; i < n; i++) {
+    const prev = vertIds[(i - 1 + n) % n]!;
+    const curr = vertIds[i]!;
+    const next = vertIds[(i + 1) % n]!;
+    const angName = generateNextNamedSeries('ang', existingNames);
+    existingNames.add(angName);
+    angleObjs.push({
+      id: generateObjectId('msr'),
+      name: angName,
+      kind: 'measurement',
+      parents: isCcw ? [next, curr, prev] : [prev, curr, next],
+      metric: 'angle_three_points_ccw',
+      displayUnit: 'deg',
+      emphasizeRightAngle: true,
+      angleMarkerMode: 'auto',
+      visible: true,
+      auxiliary: false,
+      locked: true,
+      style: { ...DEFAULT_POINT_STYLE, strokeColor: '#d97706', fillColor: '#d97706', fillOpacity: 0.16 },
+    });
+  }
+
+  return {
+    ok: true,
+    items: [...helperItems, ...angleObjs],
+    selectId: angleObjs[0]!.id,
+    description: `Interior angles of ${polyObj.name}`,
   };
 }

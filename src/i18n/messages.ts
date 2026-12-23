@@ -28,6 +28,7 @@ export interface Messages {
     projection: string;
     line: string;
     segment: string;
+    segment_given_length: string;
     ray: string;
     vector: string;
     perpendicular: string;
@@ -38,6 +39,12 @@ export interface Messages {
     circle_center_point: string;
     circle_center_radius: string;
     circle_three_points: string;
+    compass: string;
+    semicircle: string;
+    circular_arc: string;
+    circumcircular_arc: string;
+    circular_sector: string;
+    circumcircular_sector: string;
     tangent: string;
     triangle: string;
     polygon: string;
@@ -52,6 +59,7 @@ export interface Messages {
     angle: string;
     angle_given_size: string;
     area: string;
+    perimeter: string;
     slope: string;
     translate: string;
     reflect_line: string;
@@ -93,6 +101,7 @@ export interface Messages {
     projection: string;
     line: string;
     segment: string;
+    segment_given_length: string;
     ray: string;
     vector: string;
     perpendicular: string;
@@ -103,6 +112,12 @@ export interface Messages {
     circle_center_point: string;
     circle_center_radius: string;
     circle_three_points: string;
+    compass: string;
+    semicircle: string;
+    circular_arc: string;
+    circumcircular_arc: string;
+    circular_sector: string;
+    circumcircular_sector: string;
     tangent: string;
     triangle: string;
     polygon: string;
@@ -117,6 +132,7 @@ export interface Messages {
     angle: string;
     angle_given_size: string;
     area: string;
+    perimeter: string;
     slope: string;
     translate: string;
     reflect_line: string;
@@ -290,6 +306,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       projection: 'จุดฉายตั้งฉาก',
       line: 'เส้นตรง',
       segment: 'ส่วนของเส้นตรง',
+      segment_given_length: 'ส่วนของเส้นตรงตามความยาว',
       ray: 'รังสี',
       vector: 'เวกเตอร์',
       perpendicular: 'เส้นตั้งฉาก',
@@ -300,6 +317,12 @@ export const MESSAGES: Record<Locale, Messages> = {
       circle_center_point: 'วงกลม (2 จุด)',
       circle_center_radius: 'วงกลม (รัศมี)',
       circle_three_points: 'วงกลม (3 จุด)',
+      compass: 'วงเวียน (คัดลอกรัศมี)',
+      semicircle: 'ครึ่งวงกลม',
+      circular_arc: 'ส่วนโค้ง (จุดศูนย์กลาง + 2 จุด)',
+      circumcircular_arc: 'ส่วนโค้งผ่าน 3 จุด',
+      circular_sector: 'ภาควงกลม (จุดศูนย์กลาง + 2 จุด)',
+      circumcircular_sector: 'ภาควงกลมผ่าน 3 จุด',
       tangent: 'เส้นสัมผัสวงกลม',
       triangle: 'สามเหลี่ยม',
       polygon: 'หลายเหลี่ยม',
@@ -314,6 +337,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       angle: 'วัดมุม',
       angle_given_size: 'สร้างมุมตามขนาด',
       area: 'วัดพื้นที่',
+      perimeter: 'วัดเส้นรอบรูป',
       slope: 'วัดความชัน',
       translate: 'เลื่อนขนาน',
       reflect_line: 'สะท้อนเส้น',
@@ -355,6 +379,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       projection: 'เลือกจุดและเส้นอ้างอิงเพื่อหาจุดฉายตั้งฉากบนเส้นตรง',
       line: 'เลือกหรือวาง 2 จุดเพื่อสร้างเส้นตรง',
       segment: 'เลือกหรือวาง 2 จุดเพื่อสร้างส่วนของเส้นตรง',
+      segment_given_length: 'เลือกจุดเริ่มต้น แล้วระบุความยาว (ค่าคงที่/ตัวแปร/ส่วนของเส้นตรง)',
       ray: 'เลือกจุดเริ่มต้นและจุดกำหนดทิศทางของรังสี',
       vector: 'เลือกจุดเริ่มต้นและจุดปลายของเวกเตอร์',
       perpendicular: 'เลือกจุดและเส้นอ้างอิงเพื่อสร้างเส้นตั้งฉาก',
@@ -365,6 +390,12 @@ export const MESSAGES: Record<Locale, Messages> = {
       circle_center_point: 'เลือกจุดศูนย์กลาง แล้วเลือกจุดบนเส้นรอบวง',
       circle_center_radius: 'กำหนดรัศมีด้านบน แล้วคลิกเลือกจุดศูนย์กลางของวงกลม',
       circle_three_points: 'เลือกหรือวาง 3 จุดที่ไม่เรียงเป็นเส้นตรงเพื่อสร้างวงกลม',
+      compass: 'เลือกส่วนของเส้นตรง (หรือ 2 จุด) เพื่อกำหนดรัศมี แล้วคลิกจุดศูนย์กลาง',
+      semicircle: 'เลือก 2 จุดปลายเพื่อสร้างครึ่งวงกลม',
+      circular_arc: 'เลือกจุดศูนย์กลาง จุดเริ่มต้น และจุดสิ้นสุดเพื่อสร้างส่วนโค้งวงกลม',
+      circumcircular_arc: 'เลือก 3 จุดเพื่อสร้างส่วนโค้งผ่านทั้ง 3 จุด',
+      circular_sector: 'เลือกจุดศูนย์กลาง จุดเริ่มต้น และจุดสิ้นสุดเพื่อสร้างภาควงกลม',
+      circumcircular_sector: 'เลือก 3 จุดเพื่อสร้างภาควงกลมผ่านทั้ง 3 จุด',
       tangent: 'เลือกจุดและวงกลมเพื่อสร้างเส้นสัมผัสและจุดสัมผัสวงกลม',
       triangle: 'เลือกหรือวาง 3 จุดยอดเพื่อสร้างสามเหลี่ยม',
       polygon: 'คลิกวางจุดยอดอย่างน้อย 3 จุด แล้วคลิกจุดแรกหรือกด "ปิดรูป" / Enter',
@@ -378,7 +409,8 @@ export const MESSAGES: Record<Locale, Messages> = {
       distance: 'เลือกจุด 2 จุด ส่วนของเส้นตรง หรือจุดกับเส้น เพื่อวัดระยะทางแบบพลวัต',
       angle: 'เลือก 3 จุด (แขน 1 → จุดยอดมุม → แขน 2) เพื่อวัดมุมแบบพลวัต',
       angle_given_size: 'เลือกจุดแขนเริ่มต้น แล้วเลือกจุดยอดมุม เพื่อกำหนดขนาดมุม (องศา/เรเดียน/ตัวแปร/มุมเดิม)',
-      area: 'คลิกรูปหลายเหลี่ยมหรือวงกลมเพื่อวัดพื้นที่แบบพลวัต',
+      area: 'คลิกรูปหลายเหลี่ยม วงกลม หรือภาควงกลมเพื่อวัดพื้นที่แบบพลวัต',
+      perimeter: 'คลิกรูปหลายเหลี่ยม วงกลม ส่วนโค้ง หรือภาควงกลมเพื่อวัดความยาวรอบรูป',
       slope: 'คลิกเส้นตรง ส่วนของเส้นตรง หรือรังสีเพื่อวัดความชัน',
       translate: 'เลือกวัตถุที่จะเลื่อนขนาน แล้วเลือกเวกเตอร์กำหนดทิศทางและระยะ',
       reflect_line: 'เลือกวัตถุที่จะสะท้อน แล้วเลือกเส้นตรงเป็นแกนสะท้อน',
@@ -550,6 +582,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       projection: 'Projection',
       line: 'Line',
       segment: 'Segment',
+      segment_given_length: 'Segment (Length)',
       ray: 'Ray',
       vector: 'Vector',
       perpendicular: 'Perpendicular',
@@ -560,6 +593,12 @@ export const MESSAGES: Record<Locale, Messages> = {
       circle_center_point: 'Circle (2 pts)',
       circle_center_radius: 'Circle (Radius)',
       circle_three_points: 'Circle (3 pts)',
+      compass: 'Compass',
+      semicircle: 'Semicircle',
+      circular_arc: 'Circular Arc',
+      circumcircular_arc: 'Circumcircular Arc',
+      circular_sector: 'Circular Sector',
+      circumcircular_sector: 'Circumcircular Sector',
       tangent: 'Tangents',
       triangle: 'Triangle',
       polygon: 'Polygon',
@@ -574,6 +613,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       angle: 'Angle',
       angle_given_size: 'Angle (Given Size)',
       area: 'Area',
+      perimeter: 'Perimeter',
       slope: 'Slope',
       translate: 'Translate',
       reflect_line: 'Reflect Line',
@@ -615,6 +655,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       projection: 'Select a point and a reference line for orthogonal projection',
       line: 'Select or place 2 points to construct a line',
       segment: 'Select or place 2 points to construct a segment',
+      segment_given_length: 'Select a start point, then specify a dynamic length (number, variable, or segment)',
       ray: 'Select origin point and a direction point for the ray',
       vector: 'Select initial point and terminal point for the vector',
       perpendicular: 'Select a point and a reference line for a perpendicular line',
@@ -625,6 +666,12 @@ export const MESSAGES: Record<Locale, Messages> = {
       circle_center_point: 'Select center point, then a point on the circumference',
       circle_center_radius: 'Set radius above, then click center point',
       circle_three_points: 'Select or place 3 non-collinear points for the circle',
+      compass: 'Select a segment (or 2 points) for radius, then select the center point',
+      semicircle: 'Select 2 endpoints to construct a semicircle',
+      circular_arc: 'Select center, start point, and end point for a circular arc',
+      circumcircular_arc: 'Select 3 points to construct an arc passing through all three',
+      circular_sector: 'Select center, start point, and end point for a circular sector',
+      circumcircular_sector: 'Select 3 points to construct a circular sector through all three',
       tangent: 'Select a point and a circle to construct tangent lines and tangent points',
       triangle: 'Select or place 3 vertices to construct a triangle',
       polygon: 'Click at least 3 vertices, then click the first vertex or press Finish / Enter',
@@ -638,7 +685,8 @@ export const MESSAGES: Record<Locale, Messages> = {
       distance: 'Select 2 points, a segment, or a point and line to measure distance',
       angle: 'Select 3 points (Arm 1 → Vertex → Arm 2) to measure the dynamic angle',
       angle_given_size: 'Select an initial arm point, then vertex, to construct an angle with a given size',
-      area: 'Click a polygon or circle to measure its dynamic area',
+      area: 'Click a polygon, circle, or sector to measure its dynamic area',
+      perimeter: 'Click a polygon, circle, arc, or sector to measure its perimeter or arc length',
       slope: 'Click a line, segment, or ray to measure its slope',
       translate: 'Select an object to translate, then select a translation vector',
       reflect_line: 'Select an object to reflect, then select a reflection line',

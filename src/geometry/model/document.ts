@@ -447,6 +447,7 @@ export const MeasurementMetricSchema = z.enum([
   'distance_point_line',
   'angle_three_points',
   'angle_three_points_ccw',
+  'angle_three_points_cw',
   'angle_three_points_reflex',
   'angle_lines',
   'polygon_perimeter',

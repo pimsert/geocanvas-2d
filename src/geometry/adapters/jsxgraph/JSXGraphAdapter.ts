@@ -205,6 +205,7 @@ function isThreePointAngleMetric(metric: string | undefined): boolean {
   return (
     metric === 'angle_three_points' ||
     metric === 'angle_three_points_ccw' ||
+    metric === 'angle_three_points_cw' ||
     metric === 'angle_three_points_reflex' ||
     metric === 'angle_lines'
   );

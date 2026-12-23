@@ -865,6 +865,7 @@ export function evaluateDocument(
           }
           case 'angle_three_points':
           case 'angle_three_points_ccw':
+          case 'angle_three_points_cw':
           case 'angle_three_points_reflex': {
             const a = def.parents[0] ? getDefinedPoint(result, def.parents[0]) : null;
             const b = def.parents[1] ? getDefinedPoint(result, def.parents[1]) : null;
@@ -882,6 +883,8 @@ export function evaluateDocument(
                 const signed = Math.atan2(ux * vy - uy * vx, ux * vx + uy * vy);
                 if (def.metric === 'angle_three_points_ccw') {
                   angleSweep = normalizeAngle(signed);
+                } else if (def.metric === 'angle_three_points_cw') {
+                  angleSweep = -normalizeAngle(-signed);
                 } else if (def.metric === 'angle_three_points_reflex') {
                   const ccw = normalizeAngle(signed);
                   angleSweep = ccw >= Math.PI - 1e-9 ? ccw : -(2 * Math.PI - ccw);
@@ -942,6 +945,22 @@ export function evaluateDocument(
           }
           case 'circle_circumference':
           case 'circle_area': {
+            const parentEv = def.parents[0] ? result.get(def.parents[0]) : undefined;
+            if (parentEv?.status === 'defined' && parentEv.kind === 'circular_sector') {
+              val =
+                def.metric === 'circle_area'
+                  ? (parentEv.area ?? null)
+                  : parentEv.arc
+                    ? Math.abs(parentEv.arc.sweep) * parentEv.arc.radius + 2 * parentEv.arc.radius
+                    : null;
+              break;
+            }
+            if (parentEv?.status === 'defined' && parentEv.kind === 'circular_arc' && parentEv.arc) {
+              if (def.metric === 'circle_circumference') {
+                val = Math.abs(parentEv.arc.sweep) * parentEv.arc.radius;
+              }
+              break;
+            }
             const cir = def.parents[0] ? getDefinedCircle(result, def.parents[0]) : null;
             if (cir) {
               val =
@@ -1943,6 +1962,22 @@ export function evaluateDocument(
 
       case 'conic_feature': {
         const parentEv = result.get(def.conicId);
+        if (def.role === 'center') {
+          const cir = getDefinedCircle(result, def.conicId);
+          if (cir) {
+            result.set(id, { id, kind: def.kind, status: 'defined', x: cir.center[0], y: cir.center[1] });
+            break;
+          }
+          if (
+            parentEv?.status === 'defined' &&
+            (parentEv.kind === 'conic_ellipse' || parentEv.kind === 'conic_hyperbola') &&
+            'center' in parentEv &&
+            Array.isArray(parentEv.center)
+          ) {
+            result.set(id, { id, kind: def.kind, status: 'defined', x: parentEv.center[0] as number, y: parentEv.center[1] as number });
+            break;
+          }
+        }
         if (
           !parentEv ||
           parentEv.status !== 'defined' ||

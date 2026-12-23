@@ -2,6 +2,23 @@
 
 All notable changes to **ThaiGeo Studio** are documented in this file.
 
+## [1.3.0-beta.3] — Essential Geometry Tools & UX Completion (unreleased)
+
+- **Phase A5.2 — Task 1 (Reflex & Directed Angle Tools)**:
+  - Added `angle_three_points_cw` (Clockwise Directed Angle `0–360°`) alongside `angle_three_points` (Interior `0–180°`), `angle_three_points_reflex` (Reflex `180–360°`), and `angle_three_points_ccw` (Counterclockwise Directed `0–360°`) across `document.ts`, `evaluator.ts`, `JSXGraphAdapter.ts`, and `exportScene.ts`.
+  - Added a dedicated **Angle Type** selector in `PropertiesInspector` separated from **Angle Marker Style** (`Auto` / `Arc` / `Right ∟`).
+  - Ensured `Angle with Given Size` preserves 180–360° reflex/directed angles accurately for both CCW and CW directions, and added Command Bar `ReflexAngle(A, B, C)` and `DirectedAngle(A, B, C [, "cw"|"ccw"])`.
+- **Phase A5.2 — Task 2 (Complete Unified Parameter Dialog UX)**:
+  - Removed all 4 duplicate legacy inline parameter bars (`tool-params-rotate`, `tool-params-dilate`, `tool-params-radius`, `tool-params-regular`) from `Toolbar.tsx` so `ToolParameterDialog` is the sole parameter workflow, and updated legacy E2E tests accordingly.
+- **Phase A5.2 — Task 3 (Segment with Given Length)**:
+  - Added `segment_given_length` Canvas tool (Lines group) using `ToolParameterDialog` and Command Bar `Segment(A, lengthExpr)` supporting constants, variables, sliders, length measurements, segment references, and expressions (`L/2`, `2*L`) via a hidden dynamic circle + constrained rotatable `point_on_object` endpoint.
+- **Phase A5.2 — Task 4 (Native Arc, Sector & Compass Construction Tools)**:
+  - Added `semicircle`, `circular_arc`, `circumcircular_arc`, `circular_sector`, `circumcircular_sector`, and `compass` Canvas tools (Circles group) and Command Bar `Semicircle`, `CircularArc`/`CircleArc`, `CircumcircularArc`, `CircularSector`/`CircleSector`, `CircumcircularSector`, and `Compass` reusing native `circular_arc`/`circular_sector` and `parameterConstructions.ts`.
+- **Phase A5.2 — Task 5 (Complete Measurement & Center Workflows)**:
+  - Extended `midpoint` tool to construct dynamic Circle and Conic centers (`conic_feature` `center`), extended `angle` tool to construct all interior angles of a Polygon (including concave reflex interior vertices `> 180°` via signed winding) and 2-line angles, added `perimeter` tool (Polygon, Circle, Arc length, Sector perimeter), extended `area` to Circular Sectors, and added Command Bar `InteriorAngles(Polygon)`.
+- **Phase A5.2 — Task 6 (GeoGebra Graphics Tools Coverage Audit)**:
+  - Added `docs/GEOMETRY_TOOL_COVERAGE_MATRIX.md` auditing ThaiGeo Studio against GeoGebra Graphics Tools Manual with v1.4+ Roadmap items.
+
 ## [1.3.0-beta.2] — Native Geometry Construction & Dynamic Parameter Refinement (unreleased)
 
 - **Phase A5.1 — Task 1 (Automatic Right-angle Markers)**:
