@@ -12,6 +12,7 @@ import {
   isLinearKind,
   isPointKind,
   isPolygonKind,
+  shouldRenderRightAngleSquare,
   type BoundingBox,
   type GeometryDocument,
   type ObjectId,
@@ -1021,7 +1022,8 @@ export function buildExportScene(
       def.kind === 'measurement' &&
       (def.metric === 'angle_three_points' ||
         def.metric === 'angle_three_points_ccw' ||
-        def.metric === 'angle_three_points_reflex') &&
+        def.metric === 'angle_three_points_reflex' ||
+        def.metric === 'angle_lines') &&
       ev.kind === 'measurement' &&
       ev.angleVertices &&
       ev.angleDeg !== undefined
@@ -1037,7 +1039,7 @@ export function buildExportScene(
       const armLen = Math.min(Math.hypot(pA[0] - pB[0], pA[1] - pB[1]), Math.hypot(pC[0] - pB[0], pC[1] - pB[1]));
       const rawR = def.arcSizePx !== undefined ? def.arcSizePx * worldPerPx : 0.7;
       const r = Math.min(Math.max(rawR, 0.15), Math.max(0.25, armLen * 0.45));
-      const isRightAngle = def.emphasizeRightAngle === true && Math.abs(ev.angleDeg - 90) < 0.08;
+      const isRightAngle = shouldRenderRightAngleSquare(def, ev.value);
       const mid = a1 + delta / 2;
       const showLabel = options.includeLabels && def.style.labelVisible;
       const customCaption = def.style.labelCaption?.trim();

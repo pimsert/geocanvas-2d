@@ -184,6 +184,8 @@ test.describe('ThaiGeo Studio — Phase 2 Core Geometry E2E Suite', () => {
     await page.getByTestId('param-sides-input').fill('5');
     await page.mouse.click(box.x + box.width * 0.7, box.y + box.height * 0.6);
     await page.mouse.click(box.x + box.width * 0.8, box.y + box.height * 0.6);
+    await expect(page.getByTestId('tool-parameter-dialog')).toBeVisible();
+    await page.getByTestId('tool-param-apply').click();
     await expect(page.getByTestId('explorer-count')).toHaveText('15');
 
     // 14. Change style (dash + color) on selected regular pentagon without breaking geometry

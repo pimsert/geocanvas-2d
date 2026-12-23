@@ -7,7 +7,10 @@ import { useDocumentStore } from '../stores/documentStore';
 import { useRuntimeStore } from '../stores/runtimeStore';
 import { useUIStore } from '../stores/uiStore';
 import { ToolController } from '../tools/toolController';
+import { buildDynamicCircleFromLinearOrEdge } from '../geometry/constructions/parameterConstructions';
+import { isEffectiveLinear, isEffectivePolygon } from '../geometry/model/document';
 import { DraggableLabelsOverlay } from './DraggableLabelsOverlay';
+import { ToolParameterDialog } from './ToolParameterDialog';
 
 interface GeometryBoardProps {
   engineRef: React.MutableRefObject<GeometryEngine | null>;
@@ -90,6 +93,47 @@ export function GeometryBoard({ engineRef, toolControllerRef }: GeometryBoardPro
           return;
         }
         const docState = useDocumentStore.getState();
+
+        // Phase A5.1: Picking a segment or polygon edge on Canvas as dynamic Circle radius
+        if (ui.pickingCircleRadiusForCenter) {
+          const pickCtx = ui.pickingCircleRadiusForCenter;
+          const hitDef = hitObjectId ? docState.document.objects[hitObjectId] : undefined;
+          let edgeIndex: number | undefined;
+          if (hitDef && !isEffectiveLinear(docState.document, hitDef) && isEffectivePolygon(docState.document, hitDef)) {
+            const foundEdge = toolControllerRef.current.findClosestPolygonEdge(
+              docState.document,
+              hitDef.id,
+              world
+            );
+            if (foundEdge) edgeIndex = foundEdge.edgeIndex;
+          }
+          if (hitDef && (isEffectiveLinear(docState.document, hitDef) || edgeIndex !== undefined)) {
+            const built = buildDynamicCircleFromLinearOrEdge({
+              centerId: pickCtx.centerId,
+              sourceId: hitDef.id,
+              edgeIndex,
+              doc: docState.document,
+              locale: ui.locale,
+              stagedPoints: pickCtx.stagedPoints,
+            });
+            if (built.ok) {
+              docState.commitBatchCreate(built.items, built.description);
+              ui.setSelectedId(built.selectId);
+              ui.setPickingCircleRadiusForCenter(null);
+              ui.setInvalidFeedback(null);
+            } else {
+              ui.setInvalidFeedback(built.error);
+            }
+          } else {
+            ui.setInvalidFeedback(
+              ui.locale === 'th'
+                ? 'กรุณาคลิกเลือกส่วนของเส้นตรงหรือด้านของรูปหลายเหลี่ยม'
+                : 'Please click a segment or polygon edge for the circle radius'
+            );
+          }
+          return;
+        }
+
         const result = toolControllerRef.current.handleClick({
           world,
           hitObjectId,
@@ -103,10 +147,14 @@ export function GeometryBoard({ engineRef, toolControllerRef }: GeometryBoardPro
           markerCount: ui.markerCountInput,
           rotateAngleExpr: ui.rotateAngleInput,
           dilateFactorExpr: ui.dilateFactorInput,
+          useParameterDialog: true,
         });
 
         if (result.commitItems && result.commitItems.length > 0) {
           docState.commitBatchCreate(result.commitItems, result.commitDescription);
+        }
+        if (result.requestParam) {
+          ui.setPendingToolParam(result.requestParam);
         }
         if (result.selectId !== undefined) {
           ui.setSelectedId(result.selectId);
@@ -608,6 +656,18 @@ export function GeometryBoard({ engineRef, toolControllerRef }: GeometryBoardPro
           </button>
         </div>
       )}
+
+      <ToolParameterDialog
+        onResetTool={() => {
+          toolControllerRef.current.cancel();
+          useRuntimeStore.getState().setPreview(null);
+          useUIStore.getState().setToolStepState({
+            hint: null,
+            canFinishPolygon: false,
+            hasInProgressStep: false,
+          });
+        }}
+      />
     </main>
   );
 }

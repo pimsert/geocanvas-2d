@@ -2,6 +2,22 @@
 
 All notable changes to **ThaiGeo Studio** are documented in this file.
 
+## [1.3.0-beta.2] — Native Geometry Construction & Dynamic Parameter Refinement (unreleased)
+
+- **Phase A5.1 — Task 1 (Automatic Right-angle Markers)**:
+  - Enabled automatic right-angle square markers (`emphasizeRightAngle: true`, `angleMarkerMode: 'auto'`) by default for newly constructed 3-point and 2-line angles across Canvas Tools and Command Bar, evaluated on exact unrounded radians (`|θ - π/2| < 1e-3`) via shared `shouldRenderRightAngleSquare` in both `JSXGraphAdapter` and `exportScene` (Canvas, Thumbnails, Presentation, SVG/PNG/PDF/TikZ).
+  - Extended `angle_lines` evaluation to compute intersection vertex and arm rays (including Polygon edges via `edgeIndex`/`edgeIndex2`) so 2-line angles render dynamic arcs and right-angle squares.
+  - Added an **Angle Marker Style** selector (`Auto` / `Arc` / `Right ∟`) in `PropertiesInspector` while preserving explicit marker settings of existing `.thaigeo` and GeoGebra-imported projects.
+- **Phase A5.1 — Task 2 (Unified Contextual Tool Parameter Dialog)**:
+  - Added `ToolParameterDialog.tsx` automatically opening when target & reference objects are selected for **Dilate**, **Rotate**, **Circle with Radius**, **Regular Polygon**, and **Angle with Given Size** — featuring autofocus, Enter/Escape support, inline validation, clickable variable/slider/measurement/segment chips, TH/EN labels, Light/Dark mode, and zero leaked objects on cancel.
+- **Phase A5.1 — Task 3 (Dynamic Radius & Segment-based Circle Construction)**:
+  - Added shared `parameterConstructions.ts` supporting constant radii, variables, sliders, length measurements, multi-variable expressions (`L/2`, `L1+L2`, `sqrt(2)*L`), direct Segment selection (including transformed segments), and Polygon edge selection on Canvas or via Command Bar `Circle(O, s)` / `Circle(O, s1 + s2)`.
+  - Enforced strict mathematical validation rejecting non-positive, undefined, or non-finite radii without fallback circles.
+- **Phase A5.1 — Task 4 (Angle with Given Size)**:
+  - Added `angle_given_size` Canvas tool in the Measure/Angle category and Command Bar `Angle(A, B, angleExpr [, 'cw'|'ccw'])` supporting degrees (`30°`, `45°`, `90°`), radians (`pi/3`, `pi/2`), sliders, existing angle references (`ang1`, `ang1/2`, `2*ang1`, `-ang1`), and CW/CCW direction with zero degree/radian double-conversion.
+- **Phase A5.1 — Task 5 & 6 (Interoperability Audit & Regression Tests)**:
+  - Added `tests/unit/phaseA51NativeParameters.test.ts` and cross-browser `tests/e2e/phaseA51NativeConstruction.spec.ts`, preserving 338/338 core + 1,059/1,059 extended GeoGebra corpus compatibility.
+
 ## [1.3.0-beta.1] — GeoGebra Compatibility Expansion (unreleased)
 
 - **Phase A5 — Task 1 (Preflight & Corpus Audit)**:

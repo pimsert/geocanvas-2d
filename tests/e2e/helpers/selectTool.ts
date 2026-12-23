@@ -45,6 +45,7 @@ const TOOL_TO_GROUP: Record<string, string> = {
   rotate: 'transform',
   dilate: 'transform',
   angle: 'measure',
+  angle_given_size: 'measure',
   distance: 'measure',
   area: 'measure',
   slope: 'measure',

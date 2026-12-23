@@ -460,6 +460,25 @@ export const MeasurementMetricSchema = z.enum([
 ]);
 export type MeasurementMetric = z.infer<typeof MeasurementMetricSchema>;
 
+export const AngleMarkerModeSchema = z.enum(['auto', 'arc', 'right_angle']);
+export type AngleMarkerMode = z.infer<typeof AngleMarkerModeSchema>;
+
+export const RIGHT_ANGLE_TOL_RAD = 1e-3; // ~0.057° evaluated on exact unrounded radians
+
+export function shouldRenderRightAngleSquare(
+  def: { kind: string; emphasizeRightAngle?: boolean; angleMarkerMode?: AngleMarkerMode } | undefined,
+  angleRad: number | undefined
+): boolean {
+  if (!def || def.kind !== 'measurement' || angleRad === undefined || !Number.isFinite(angleRad)) {
+    return false;
+  }
+  const isNinety = Math.abs(angleRad - Math.PI / 2) < RIGHT_ANGLE_TOL_RAD;
+  if (def.angleMarkerMode === 'arc') return false;
+  if (def.angleMarkerMode === 'right_angle') return true;
+  if (def.angleMarkerMode === 'auto') return isNinety;
+  return def.emphasizeRightAngle === true && isNinety;
+}
+
 export const MeasurementObjectSchema = z.object({
   ...BaseObjectFields,
   kind: z.literal('measurement'),
@@ -467,7 +486,10 @@ export const MeasurementObjectSchema = z.object({
   metric: MeasurementMetricSchema,
   displayUnit: z.enum(['deg', 'rad']).optional(),
   emphasizeRightAngle: z.boolean().optional(),
+  angleMarkerMode: AngleMarkerModeSchema.optional(),
   arcSizePx: z.number().finite().min(6).max(160).optional(),
+  edgeIndex: z.number().int().min(0).optional(),
+  edgeIndex2: z.number().int().min(0).optional(),
 });
 
 export const PointExpressionSchema = z.object({

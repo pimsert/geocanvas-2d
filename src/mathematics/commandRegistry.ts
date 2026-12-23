@@ -4,6 +4,10 @@ import {
   intersectPolygonPolygonBoundary,
   type LinearGeometry,
 } from '../geometry/constructions/intersections';
+import {
+  buildAngleGivenSizeObjects,
+  buildDynamicCircleFromExpression,
+} from '../geometry/constructions/parameterConstructions';
 import { getDependencyGraph, validateDocumentGraph } from '../geometry/dependencies/dependencyGraph';
 import { evaluateDocument } from '../geometry/evaluation/evaluator';
 import {
@@ -536,26 +540,15 @@ function compileNamedCommand(
         };
         return { ok: true, created: [obj], selectId: obj.id, message: `Created ${name}` };
       }
-      const rDeps = resolveExpressionDeps(args[1]!, doc);
-      if (!rDeps.ok) return rDeps;
-      const staticR = evaluateStaticNumber(args[1]!, doc);
-      if (rDeps.parentIds.length === 0 && (staticR === null || staticR <= 0)) {
-        return { ok: false, error: 'Circle radius must be positive' };
-      }
-      const obj: GeoObjectDefinition = {
-        id: generateObjectId('cir'),
-        name,
-        kind: 'circle_center_radius',
-        parents: Array.from(new Set([center.id, ...rDeps.parentIds])),
-        center: center.id,
-        radius: staticR !== null && staticR > 0 ? staticR : 1,
-        ...(rDeps.parentIds.length > 0 ? { radiusExpr: args[1]! } : {}),
-        visible: true,
-        auxiliary: false,
-        locked: false,
-        style: { ...DEFAULT_CIRCLE_STYLE },
-      };
-      return { ok: true, created: [obj], selectId: obj.id, message: `Created ${name}` };
+      const built = buildDynamicCircleFromExpression({
+        centerId: center.id,
+        rawExpr: args[1]!,
+        doc,
+        locale: 'en',
+        assignedName: name,
+      });
+      if (!built.ok) return { ok: false, error: built.error };
+      return { ok: true, created: built.items, selectId: built.selectId, message: `Created ${name}` };
     }
 
     case 'Polygon': {
@@ -869,19 +862,38 @@ function compileNamedCommand(
 
     case 'Angle': {
       const name = assignedName ?? generateNextNamedSeries('ang', existingNames);
-      if (args.length === 3) {
+      if (args.length === 3 || args.length === 4) {
         const a = reqPoint(args[0]!);
         const b = reqPoint(args[1]!);
-        const c = reqPoint(args[2]!);
-        if (!a || !b || !c) return { ok: false, error: 'Angle(A, B, C) requires 3 points' };
-        const obj: GeoObjectDefinition = { id: generateObjectId('msr'), name, kind: 'measurement', parents: [a.id, b.id, c.id], metric: 'angle_three_points', displayUnit: 'deg', visible: true, auxiliary: false, locked: true, style: { ...DEFAULT_POINT_STYLE, strokeColor: '#d97706', fillColor: '#d97706', fillOpacity: 0.16 } };
-        return { ok: true, created: [obj], selectId: obj.id, message: `Created ${name}` };
+        const c = args.length === 3 ? reqPoint(args[2]!) : null;
+        if (a && b && c) {
+          const obj: GeoObjectDefinition = { id: generateObjectId('msr'), name, kind: 'measurement', parents: [a.id, b.id, c.id], metric: 'angle_three_points', displayUnit: 'deg', emphasizeRightAngle: true, angleMarkerMode: 'auto', visible: true, auxiliary: false, locked: true, style: { ...DEFAULT_POINT_STYLE, strokeColor: '#d97706', fillColor: '#d97706', fillOpacity: 0.16 } };
+          return { ok: true, created: [obj], selectId: obj.id, message: `Created ${name}` };
+        }
+        // Phase A5.1: Angle(A, B, angleExpr [, 'cw'|'ccw']) -> Angle with Given Size
+        if (a && b) {
+          const dirRaw = args[3]?.trim().replace(/^['"]|['"]$/g, '').toLowerCase();
+          const direction: 'ccw' | 'cw' = dirRaw === 'cw' ? 'cw' : 'ccw';
+          const built = buildAngleGivenSizeObjects({
+            armId: a.id,
+            vertexId: b.id,
+            rawExpr: args[2]!,
+            unitMode: 'deg',
+            direction,
+            doc,
+            locale: 'en',
+            assignedName: name,
+          });
+          if (!built.ok) return { ok: false, error: built.error };
+          return { ok: true, created: built.items, selectId: built.selectId, message: `Created ${name}` };
+        }
+        return { ok: false, error: 'Angle(A, B, C) requires 3 points, or Angle(A, B, angleExpr) requires 2 points and an angle expression' };
       }
       if (args.length === 2) {
         const l1 = reqLinear(args[0]!);
         const l2 = reqLinear(args[1]!);
         if (!l1 || !l2) return { ok: false, error: 'Angle(l1, l2) requires 2 lines' };
-        const obj: GeoObjectDefinition = { id: generateObjectId('msr'), name, kind: 'measurement', parents: [l1.id, l2.id], metric: 'angle_lines', displayUnit: 'deg', visible: true, auxiliary: false, locked: true, style: { ...DEFAULT_POINT_STYLE } };
+        const obj: GeoObjectDefinition = { id: generateObjectId('msr'), name, kind: 'measurement', parents: [l1.id, l2.id], metric: 'angle_lines', displayUnit: 'deg', emphasizeRightAngle: true, angleMarkerMode: 'auto', visible: true, auxiliary: false, locked: true, style: { ...DEFAULT_POINT_STYLE, strokeColor: '#d97706', fillColor: '#d97706', fillOpacity: 0.16 } };
         return { ok: true, created: [obj], selectId: obj.id, message: `Created ${name}` };
       }
       return { ok: false, error: 'Angle expects 3 points or 2 lines' };

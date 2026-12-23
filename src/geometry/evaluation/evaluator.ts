@@ -848,7 +848,9 @@ export function evaluateDocument(
           }
           case 'segment_length':
           case 'vector_magnitude': {
-            const lin = def.parents[0] ? getDefinedLinear(result, def.parents[0]) : null;
+            const lin = def.parents[0]
+              ? getDefinedLinearOrPolygonEdge(result, def.parents[0], def.edgeIndex)
+              : null;
             if (lin) val = distance2D(lin.p1[0], lin.p1[1], lin.p2[0], lin.p2[1]);
             break;
           }
@@ -894,8 +896,12 @@ export function evaluateDocument(
             break;
           }
           case 'angle_lines': {
-            const l1 = def.parents[0] ? getDefinedLinear(result, def.parents[0]) : null;
-            const l2 = def.parents[1] ? getDefinedLinear(result, def.parents[1]) : null;
+            const l1 = def.parents[0]
+              ? getDefinedLinearOrPolygonEdge(result, def.parents[0], def.edgeIndex)
+              : null;
+            const l2 = def.parents[1]
+              ? getDefinedLinearOrPolygonEdge(result, def.parents[1], def.edgeIndex2)
+              : null;
             if (l1 && l2) {
               const ux = l1.p2[0] - l1.p1[0];
               const uy = l1.p2[1] - l1.p1[1];
@@ -904,6 +910,24 @@ export function evaluateDocument(
               const raw = Math.atan2(Math.abs(ux * vy - uy * vx), Math.abs(ux * vx + uy * vy));
               val = raw;
               angleDeg = (raw * 180) / Math.PI;
+              const det = ux * vy - uy * vx;
+              const uLen = Math.hypot(ux, uy);
+              const vLen = Math.hypot(vx, vy);
+              if (uLen > 1e-12 && vLen > 1e-12 && Math.abs(det) > 1e-10 * uLen * vLen) {
+                const t = ((l2.p1[0] - l1.p1[0]) * vy - (l2.p1[1] - l1.p1[1]) * vx) / det;
+                const vxPt = l1.p1[0] + t * ux;
+                const vyPt = l1.p1[1] + t * uy;
+                const uHatX = ux / uLen;
+                const uHatY = uy / uLen;
+                const flip = ux * vx + uy * vy < 0 ? -1 : 1;
+                const vHatX = (flip * vx) / vLen;
+                const vHatY = (flip * vy) / vLen;
+                const armA: Vec2 = [vxPt + uHatX * 2, vyPt + uHatY * 2];
+                const armC: Vec2 = [vxPt + vHatX * 2, vyPt + vHatY * 2];
+                const signed = Math.atan2(uHatX * vHatY - uHatY * vHatX, uHatX * vHatX + uHatY * vHatY);
+                angleVertices = [armA, [vxPt, vyPt], armC];
+                angleSweep = signed;
+              }
             }
             break;
           }

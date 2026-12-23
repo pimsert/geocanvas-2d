@@ -18,6 +18,7 @@ import {
   isMarkerKind,
   isPointKind,
   isPolygonKind,
+  shouldRenderRightAngleSquare,
   type BoundingBox,
   type GeoObjectDefinition,
   type GeometryDocument,
@@ -204,7 +205,8 @@ function isThreePointAngleMetric(metric: string | undefined): boolean {
   return (
     metric === 'angle_three_points' ||
     metric === 'angle_three_points_ccw' ||
-    metric === 'angle_three_points_reflex'
+    metric === 'angle_three_points_reflex' ||
+    metric === 'angle_lines'
   );
 }
 
@@ -236,8 +238,7 @@ function buildAngleArcXY(
   const rawR = arcSizePx !== undefined ? arcSizePx * worldPerPx : 0.7;
   const r = Math.min(Math.max(rawR, 0.15), Math.max(0.25, armLen * 0.45));
 
-  const emphasizeRight = def?.kind === 'measurement' && def.emphasizeRightAngle === true;
-  const isRightAngle = emphasizeRight && Math.abs(ev.angleDeg - 90) < 0.08;
+  const isRightAngle = shouldRenderRightAngleSquare(def, ev.value);
 
   const xs: number[] = [];
   const ys: number[] = [];

@@ -18,7 +18,7 @@ Derived directly from `src/mathematics/commandRegistry.ts`. ThaiGeo Studio suppo
 | | `Segment` | `Segment(P1, P2)` | `s1 = Segment(A, B)` |
 | | `Ray` | `Ray(Origin, Through)` | `r1 = Ray(A, B)` |
 | | `Vector` | `Vector(From, To)` | `v1 = Vector(A, B)` |
-| **Circles & Polygons** | `Circle` | `Circle(Center, Through)` · `Circle(Center, radiusExpr)` · `Circle(P1, P2, P3)` | `c = Circle(O, d / 2)` |
+| **Circles & Polygons** | `Circle` | `Circle(Center, Through)` · `Circle(Center, radiusExpr)` · `Circle(Center, Segment)` · `Circle(P1, P2, P3)` | `c = Circle(O, s1)` · `c2 = Circle(O, s1 + s2)` |
 | | `Polygon` | `Polygon(P1, P2, P3, ...)` | `P = Polygon(A, B, C, D)` |
 | | `RegularPolygon` | `RegularPolygon(P1, P2, sides)` | `pent = RegularPolygon(A, B, 5)` |
 | **Constructions** | `Intersect` | `Intersect(Obj1, Obj2, [branchIndex])` | `X = Intersect(l1, c1, 0)` |
@@ -36,7 +36,7 @@ Derived directly from `src/mathematics/commandRegistry.ts`. ThaiGeo Studio suppo
 | | `Incircle` | `Incircle(A, B, C)` | `ic = Incircle(A, B, C)` |
 | **Measurements** | `Distance` | `Distance(P1, P2)` · `Distance(Point, Line)` | `d = Distance(A, B)` |
 | | `Length` | `Length(Segment)` | `L = Length(s1)` |
-| | `Angle` | `Angle(P1, Vertex, P2)` | `ang = Angle(A, B, C)` |
+| | `Angle` | `Angle(P1, Vertex, P2)` · `Angle(Line1, Line2)` · `Angle(Arm, Vertex, angleExpr[, "cw"\|"ccw"])` | `ang = Angle(A, B, C)` · `ang2 = Angle(D, E, ang/2)` |
 | | `Area` | `Area(Polygon)` · `Area(Circle)` | `ar = Area(T)` |
 | | `Perimeter` | `Perimeter(Polygon)` · `Perimeter(Circle)` | `per = Perimeter(T)` |
 | | `Slope` | `Slope(Linear)` | `m = Slope(l1)` |

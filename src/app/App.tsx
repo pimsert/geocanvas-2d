@@ -192,6 +192,24 @@ export function App() {
       }
 
       const target = e.target as HTMLElement | null;
+      if (e.key === 'Escape') {
+        const ui = useUIStore.getState();
+        if (ui.pendingToolParam || ui.pickingCircleRadiusForCenter) {
+          e.preventDefault();
+          ui.setPendingToolParam(null);
+          ui.setPickingCircleRadiusForCenter(null);
+          toolControllerRef.current.cancel();
+          useRuntimeStore.getState().setPreview(null);
+          ui.setToolStepState({
+            hint: null,
+            canFinishPolygon: false,
+            hasInProgressStep: false,
+          });
+          ui.setInvalidFeedback(null);
+          return;
+        }
+      }
+
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) {
         return;
       }

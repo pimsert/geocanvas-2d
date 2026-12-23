@@ -180,6 +180,7 @@ const TOOL_GROUPS: ToolGroup[] = [
     labelEn: 'Measure',
     tools: [
       { id: 'angle', activeTool: 'angle', available: true, labelKey: 'angle', icon: Compass },
+      { id: 'angle_given_size', activeTool: 'angle_given_size', available: true, labelKey: 'angle_given_size', icon: RotateCw },
       { id: 'distance', activeTool: 'distance', available: true, labelKey: 'distance', icon: Ruler },
       { id: 'area', activeTool: 'area', available: true, labelKey: 'area', icon: Square },
       { id: 'slope', activeTool: 'slope', available: true, labelKey: 'slope', icon: TrendingUp },

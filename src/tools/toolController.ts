@@ -15,7 +15,6 @@ import {
   DEFAULT_SLIDER_STYLE,
   DEFAULT_TEXT_STYLE,
   DEFAULT_VECTOR_STYLE,
-  MAX_NUMERIC_RADIUS,
   MAX_REGULAR_SIDES,
   MAX_TEXT_LENGTH,
   MIN_REGULAR_SIDES,
@@ -36,7 +35,6 @@ import {
   type ObjectId,
   type TriangleCenterType,
 } from '../geometry/model/document';
-import { extractReferencedSymbols, parseExpression } from '../mathematics/expressionEngine';
 import { validateLatexInput } from '../mathematics/latexSafety';
 import {
   intersectCirclePolygonBoundary,
@@ -53,7 +51,7 @@ import {
 } from '../geometry/evaluation/evaluator';
 import { computeCircumcenter, distance2D, epsLen } from '../geometry/validation/tolerances';
 import type { ToolPreview } from '../stores/runtimeStore';
-import type { ActiveTool } from '../stores/uiStore';
+import type { ActiveTool, PendingToolParamRequest } from '../stores/uiStore';
 import type { Locale } from '../i18n/messages';
 
 export interface ToolClickContext {
@@ -69,6 +67,7 @@ export interface ToolClickContext {
   markerCount?: 1 | 2 | 3;
   rotateAngleExpr?: string;
   dilateFactorExpr?: string;
+  useParameterDialog?: boolean;
 }
 
 export interface ToolActionResult {
@@ -80,6 +79,7 @@ export interface ToolActionResult {
   canFinishPolygon: boolean;
   hasInProgressStep: boolean;
   invalidMessage?: string;
+  requestParam?: PendingToolParamRequest;
 }
 
 /**
@@ -116,7 +116,7 @@ export class ToolController {
     this.stagedPoints = [];
   }
 
-  private findClosestPolygonEdge(
+  public findClosestPolygonEdge(
     doc: GeometryDocument,
     polygonId: ObjectId,
     world: Vec2
@@ -948,42 +948,76 @@ export class ToolController {
       };
     }
 
-    // --- Phase 2: Circle Center + Radius ---
+    // --- Phase 2 / A5.1: Circle Center + Radius (opens unified contextual parameter dialog) ---
     if (this.tool === 'circle_center_radius') {
-      const r = ctx.circleRadius;
-      if (!Number.isFinite(r) || r <= 0 || r > MAX_NUMERIC_RADIUS) {
-        return {
-          preview: null,
-          hint: null,
-          canFinishPolygon: false,
-          hasInProgressStep: false,
-          invalidMessage: isTh ? 'รัศมีต้องเป็นจำนวนจริงบวกที่มีค่าจำกัด' : 'Radius must be a finite positive number',
-        };
-      }
       const centerPick = this.resolveOrStagePoint(ctx);
-      const name = generateNextNamedSeries('c', this.allExistingNames(doc));
-      const circleObj: GeoObjectDefinition = {
-        id: generateObjectId('cir'),
-        name,
-        kind: 'circle_center_radius',
-        parents: [centerPick.id],
-        center: centerPick.id,
-        radius: r,
-        visible: true,
-        auxiliary: false,
-        locked: false,
-        style: { ...DEFAULT_CIRCLE_STYLE },
-      };
-      const items: GeoObjectDefinition[] = [...this.stagedPoints, circleObj];
+      const centerObj =
+        doc.objects[centerPick.id] ?? this.stagedPoints.find((p) => p.id === centerPick.id);
+      const staged = [...this.stagedPoints];
+      const initialExpr =
+        Number.isFinite(ctx.circleRadius) && ctx.circleRadius > 0
+          ? String(ctx.circleRadius)
+          : '3';
       this.cancel();
       return {
-        commitItems: items,
-        commitDescription: `Create circle ${name}`,
-        selectId: circleObj.id,
         preview: null,
         hint: null,
         canFinishPolygon: false,
         hasInProgressStep: false,
+        requestParam: {
+          kind: 'circle_center_radius',
+          centerId: centerPick.id,
+          centerName: centerObj?.name ?? 'O',
+          stagedPoints: staged,
+          initialExpr,
+        },
+      };
+    }
+
+    // --- Phase A5.1: Angle with Given Size (Arm point → Vertex → contextual parameter dialog) ---
+    if (this.tool === 'angle_given_size') {
+      const pick = this.resolveOrStagePoint(ctx);
+      if (this.pickedPointIds.length === 0) {
+        this.pickedPointIds.push(pick.id);
+        return {
+          preview: this.buildPreview(ctx.world, ctx),
+          hint: isTh
+            ? `เลือกจุดยอดมุม (จุดแขน: ${doc.objects[pick.id]?.name ?? this.stagedPoints.find((p) => p.id === pick.id)?.name ?? ''})`
+            : `Select vertex point (arm: ${doc.objects[pick.id]?.name ?? this.stagedPoints.find((p) => p.id === pick.id)?.name ?? ''})`,
+          canFinishPolygon: false,
+          hasInProgressStep: true,
+        };
+      }
+      const armId = this.pickedPointIds[0]!;
+      if (armId === pick.id) {
+        return {
+          preview: this.buildPreview(ctx.world, ctx),
+          hint: this.stepHint(doc, locale),
+          canFinishPolygon: false,
+          hasInProgressStep: true,
+          invalidMessage: isTh
+            ? 'จุดยอดมุมต้องต่างจากจุดแขนเริ่มต้น'
+            : 'Vertex must be distinct from the arm point',
+        };
+      }
+      const armObj = doc.objects[armId] ?? this.stagedPoints.find((p) => p.id === armId);
+      const vertexObj = doc.objects[pick.id] ?? this.stagedPoints.find((p) => p.id === pick.id);
+      const staged = [...this.stagedPoints];
+      this.cancel();
+      return {
+        preview: null,
+        hint: null,
+        canFinishPolygon: false,
+        hasInProgressStep: false,
+        requestParam: {
+          kind: 'angle_given_size',
+          armId,
+          armName: armObj?.name ?? 'A',
+          vertexId: pick.id,
+          vertexName: vertexObj?.name ?? 'B',
+          stagedPoints: staged,
+          initialExpr: '45°',
+        },
       };
     }
 
@@ -1015,6 +1049,29 @@ export class ToolController {
           canFinishPolygon: false,
           hasInProgressStep: true,
           invalidMessage: isTh ? 'ไม่สามารถเลือกจุดเดิมซ้ำเป็นจุดที่ 2 ได้' : 'Second point must be distinct from the first point',
+        };
+      }
+
+      if (this.tool === 'regular_polygon' && ctx.useParameterDialog) {
+        const p1Obj = doc.objects[firstId] ?? this.stagedPoints.find((p) => p.id === firstId);
+        const p2Obj = doc.objects[pick.id] ?? this.stagedPoints.find((p) => p.id === pick.id);
+        const staged = [...this.stagedPoints];
+        this.cancel();
+        return {
+          preview: null,
+          hint: null,
+          canFinishPolygon: false,
+          hasInProgressStep: false,
+          requestParam: {
+            kind: 'regular_polygon',
+            p1Id: firstId,
+            p2Id: pick.id,
+            p1Name: p1Obj?.name ?? 'A',
+            p2Name: p2Obj?.name ?? 'B',
+            stagedPoints: staged,
+            initialSides: ctx.regularSides,
+            initialOrientation: ctx.regularOrientation,
+          },
         };
       }
 
@@ -1389,6 +1446,8 @@ export class ToolController {
         parents: [a, b, c],
         metric: 'angle_three_points',
         displayUnit: 'deg',
+        emphasizeRightAngle: true,
+        angleMarkerMode: 'auto',
         visible: true,
         auxiliary: false,
         locked: true,
@@ -1472,18 +1531,6 @@ export class ToolController {
       const name = existingNames.includes(baseName)
         ? generateNextNamedSeries(`${targetObj.name}'`, existingNames)
         : baseName;
-
-      const resolveExprParents = (expr: string): ObjectId[] => {
-        const parsed = parseExpression(expr);
-        if (!parsed.ok) return [];
-        const syms = extractReferencedSymbols(parsed.ast);
-        const ids: ObjectId[] = [];
-        for (const sym of syms) {
-          const found = Object.values(doc.objects).find((o) => o.name === sym);
-          if (found) ids.push(found.id);
-        }
-        return ids;
-      };
 
       if (this.tool === 'translate') {
         if (hitObj.kind !== 'vector_two_points') {
@@ -1592,78 +1639,40 @@ export class ToolController {
       }
 
       if (this.tool === 'rotate') {
-        const angleExpr = (ctx.rotateAngleExpr ?? '45°').trim() || '45°';
-        if (!parseExpression(angleExpr).ok) {
-          return {
-            preview: null,
-            hint: null,
-            canFinishPolygon: false,
-            hasInProgressStep: true,
-            invalidMessage: isTh ? 'นิพจน์มุมหมุนไม่ถูกต้อง' : 'Invalid rotation angle expression',
-          };
-        }
-        const parents = Array.from(new Set([targetId, hitObj.id, ...resolveExprParents(angleExpr)]));
-        const obj: GeoObjectDefinition = {
-          id: generateObjectId('tr'),
-          name,
-          kind: 'transformed_object',
-          parents,
-          op: 'rotate',
-          sourceId: targetId,
-          centerId: hitObj.id,
-          angleExpr,
-          visible: true,
-          auxiliary: false,
-          locked: true,
-          style: { ...targetObj.style, strokeColor: '#8b5cf6', fillColor: '#8b5cf6' },
-        };
+        const initialExpr = (ctx.rotateAngleExpr ?? '45°').trim() || '45°';
         this.cancel();
         return {
-          commitItems: [obj],
-          commitDescription: `Rotate ${targetObj.name}`,
-          selectId: obj.id,
           preview: null,
           hint: null,
           canFinishPolygon: false,
           hasInProgressStep: false,
+          requestParam: {
+            kind: 'rotate',
+            targetId,
+            targetName: targetObj.name,
+            centerId: hitObj.id,
+            centerName: hitObj.name,
+            initialExpr,
+          },
         };
       }
 
       // dilate
-      const factorExpr = (ctx.dilateFactorExpr ?? '2').trim() || '2';
-      if (!parseExpression(factorExpr).ok) {
-        return {
-          preview: null,
-          hint: null,
-          canFinishPolygon: false,
-          hasInProgressStep: true,
-          invalidMessage: isTh ? 'นิพจน์อัตราส่วนไม่ถูกต้อง' : 'Invalid scale factor expression',
-        };
-      }
-      const parents = Array.from(new Set([targetId, hitObj.id, ...resolveExprParents(factorExpr)]));
-      const obj: GeoObjectDefinition = {
-        id: generateObjectId('tr'),
-        name,
-        kind: 'transformed_object',
-        parents,
-        op: 'dilate',
-        sourceId: targetId,
-        centerId: hitObj.id,
-        factorExpr,
-        visible: true,
-        auxiliary: false,
-        locked: true,
-        style: { ...targetObj.style, strokeColor: '#14b8a6', fillColor: '#14b8a6' },
-      };
+      const initialExpr = (ctx.dilateFactorExpr ?? '2').trim() || '2';
       this.cancel();
       return {
-        commitItems: [obj],
-        commitDescription: `Dilate ${targetObj.name}`,
-        selectId: obj.id,
         preview: null,
         hint: null,
         canFinishPolygon: false,
         hasInProgressStep: false,
+        requestParam: {
+          kind: 'dilate',
+          targetId,
+          targetName: targetObj.name,
+          centerId: hitObj.id,
+          centerName: hitObj.name,
+          initialExpr,
+        },
       };
     }
 

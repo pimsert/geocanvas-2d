@@ -353,6 +353,58 @@ export function PropertiesInspector() {
             </div>
           </div>
 
+          {/* Angle Marker Mode (Phase A5.1: Auto / Arc / Right-angle square) */}
+          {selectedObj.kind === 'measurement' &&
+            (selectedObj.metric === 'angle_three_points' ||
+              selectedObj.metric === 'angle_three_points_ccw' ||
+              selectedObj.metric === 'angle_three_points_reflex' ||
+              selectedObj.metric === 'angle_lines') && (
+              <div>
+                <span className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
+                  {locale === 'th' ? 'รูปแบบสัญลักษณ์มุม' : 'Angle Marker Style'}
+                </span>
+                <div className="grid grid-cols-3 gap-1">
+                  {(
+                    [
+                      { id: 'auto', th: 'อัตโนมัติ', en: 'Auto' },
+                      { id: 'arc', th: 'ส่วนโค้ง', en: 'Arc' },
+                      { id: 'right_angle', th: 'มุมฉาก ∟', en: 'Right ∟' },
+                    ] as const
+                  ).map((opt) => {
+                    const currentMode =
+                      selectedObj.angleMarkerMode ??
+                      (selectedObj.emphasizeRightAngle ? 'auto' : 'arc');
+                    const active = currentMode === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        data-testid={`inspector-angle-marker-${opt.id}`}
+                        onClick={() => {
+                          useDocumentStore.getState().updateObject(selectedObj.id, (cur) =>
+                            cur.kind === 'measurement'
+                              ? {
+                                  ...cur,
+                                  angleMarkerMode: opt.id,
+                                  emphasizeRightAngle: opt.id !== 'arc',
+                                }
+                              : cur
+                          );
+                        }}
+                        className={`px-2 py-1 rounded-md text-[11px] font-medium border transition ${
+                          active
+                            ? 'bg-sky-600 text-white border-sky-600'
+                            : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700'
+                        }`}
+                      >
+                        {locale === 'th' ? opt.th : opt.en}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
           {/* Type-specific parameters: General Conic Analysis (Phase A1) */}
           {selectedObj.kind === 'general_conic' && (
             <ConicAnalysisSection

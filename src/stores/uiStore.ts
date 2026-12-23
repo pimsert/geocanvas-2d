@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import type { Locale } from '../i18n/messages';
-import type { ObjectId, RegularPolygonOrientation } from '../geometry/model/document';
+import type { GeoObjectDefinition, ObjectId, RegularPolygonOrientation } from '../geometry/model/document';
 
 export type ActiveTool =
   | 'select'
@@ -33,6 +33,7 @@ export type ActiveTool =
   | 'incircle'
   | 'distance'
   | 'angle'
+  | 'angle_given_size'
   | 'area'
   | 'slope'
   | 'translate'
@@ -65,6 +66,50 @@ export interface ObjectContextMenuState {
   y: number;
   source: 'canvas' | 'explorer';
 }
+
+export type PendingToolParamRequest =
+  | {
+      kind: 'circle_center_radius';
+      centerId: ObjectId;
+      centerName: string;
+      stagedPoints: GeoObjectDefinition[];
+      initialExpr: string;
+    }
+  | {
+      kind: 'regular_polygon';
+      p1Id: ObjectId;
+      p2Id: ObjectId;
+      p1Name: string;
+      p2Name: string;
+      stagedPoints: GeoObjectDefinition[];
+      initialSides: number;
+      initialOrientation: RegularPolygonOrientation;
+    }
+  | {
+      kind: 'rotate';
+      targetId: ObjectId;
+      targetName: string;
+      centerId: ObjectId;
+      centerName: string;
+      initialExpr: string;
+    }
+  | {
+      kind: 'dilate';
+      targetId: ObjectId;
+      targetName: string;
+      centerId: ObjectId;
+      centerName: string;
+      initialExpr: string;
+    }
+  | {
+      kind: 'angle_given_size';
+      armId: ObjectId;
+      armName: string;
+      vertexId: ObjectId;
+      vertexName: string;
+      stagedPoints: GeoObjectDefinition[];
+      initialExpr: string;
+    };
 
 export interface WorkspaceLayoutPref {
   explorerOpen: boolean;
@@ -195,6 +240,20 @@ export interface UIStoreState {
   setInvalidFeedback: (msg: string | null) => void;
   setPendingDeleteId: (id: ObjectId | null) => void;
   setPendingDeleteIds: (ids: ObjectId[] | null) => void;
+  pendingToolParam: PendingToolParamRequest | null;
+  setPendingToolParam: (req: PendingToolParamRequest | null) => void;
+  pickingCircleRadiusForCenter: {
+    centerId: ObjectId;
+    centerName: string;
+    stagedPoints: GeoObjectDefinition[];
+  } | null;
+  setPickingCircleRadiusForCenter: (
+    val: {
+      centerId: ObjectId;
+      centerName: string;
+      stagedPoints: GeoObjectDefinition[];
+    } | null
+  ) => void;
 }
 
 const initialLayouts = loadWorkspaceLayouts();
@@ -209,6 +268,8 @@ export const useUIStore = create<UIStoreState>((set) => ({
   inspectorOpen: initialLayouts.geometry.inspectorOpen,
   workspaceLayouts: initialLayouts,
   contextMenu: null,
+  pendingToolParam: null,
+  pickingCircleRadiusForCenter: null,
 
   circleRadiusInput: 3,
   regularSidesInput: 5,
@@ -345,6 +406,8 @@ export const useUIStore = create<UIStoreState>((set) => ({
         explorerOpen: targetLayout.explorerOpen,
         inspectorOpen: targetLayout.inspectorOpen,
         contextMenu: null,
+  pendingToolParam: null,
+  pickingCircleRadiusForCenter: null,
       };
     }),
   setUnifiedSaveOpen: (unifiedSaveOpen) => set({ unifiedSaveOpen }),
@@ -367,4 +430,6 @@ export const useUIStore = create<UIStoreState>((set) => ({
   setInvalidFeedback: (invalidFeedback) => set({ invalidFeedback }),
   setPendingDeleteId: (pendingDeleteId) => set({ pendingDeleteId }),
   setPendingDeleteIds: (pendingDeleteIds) => set({ pendingDeleteIds }),
+  setPendingToolParam: (pendingToolParam) => set({ pendingToolParam }),
+  setPickingCircleRadiusForCenter: (pickingCircleRadiusForCenter) => set({ pickingCircleRadiusForCenter }),
 }));

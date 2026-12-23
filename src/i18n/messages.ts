@@ -50,6 +50,7 @@ export interface Messages {
     incircle: string;
     distance: string;
     angle: string;
+    angle_given_size: string;
     area: string;
     slope: string;
     translate: string;
@@ -114,6 +115,7 @@ export interface Messages {
     incircle: string;
     distance: string;
     angle: string;
+    angle_given_size: string;
     area: string;
     slope: string;
     translate: string;
@@ -310,6 +312,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       incircle: 'วงกลมแนบใน',
       distance: 'วัดระยะทาง',
       angle: 'วัดมุม',
+      angle_given_size: 'สร้างมุมตามขนาด',
       area: 'วัดพื้นที่',
       slope: 'วัดความชัน',
       translate: 'เลื่อนขนาน',
@@ -374,6 +377,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       incircle: 'คลิกสามเหลี่ยมหรือเลือก 3 จุดเพื่อสร้างวงกลมแนบใน',
       distance: 'เลือกจุด 2 จุด ส่วนของเส้นตรง หรือจุดกับเส้น เพื่อวัดระยะทางแบบพลวัต',
       angle: 'เลือก 3 จุด (แขน 1 → จุดยอดมุม → แขน 2) เพื่อวัดมุมแบบพลวัต',
+      angle_given_size: 'เลือกจุดแขนเริ่มต้น แล้วเลือกจุดยอดมุม เพื่อกำหนดขนาดมุม (องศา/เรเดียน/ตัวแปร/มุมเดิม)',
       area: 'คลิกรูปหลายเหลี่ยมหรือวงกลมเพื่อวัดพื้นที่แบบพลวัต',
       slope: 'คลิกเส้นตรง ส่วนของเส้นตรง หรือรังสีเพื่อวัดความชัน',
       translate: 'เลือกวัตถุที่จะเลื่อนขนาน แล้วเลือกเวกเตอร์กำหนดทิศทางและระยะ',
@@ -568,6 +572,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       incircle: 'Incircle',
       distance: 'Distance',
       angle: 'Angle',
+      angle_given_size: 'Angle (Given Size)',
       area: 'Area',
       slope: 'Slope',
       translate: 'Translate',
@@ -632,6 +637,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       incircle: 'Click a triangle or 3 points for the Incircle',
       distance: 'Select 2 points, a segment, or a point and line to measure distance',
       angle: 'Select 3 points (Arm 1 → Vertex → Arm 2) to measure the dynamic angle',
+      angle_given_size: 'Select an initial arm point, then vertex, to construct an angle with a given size',
       area: 'Click a polygon or circle to measure its dynamic area',
       slope: 'Click a line, segment, or ray to measure its slope',
       translate: 'Select an object to translate, then select a translation vector',
