@@ -7,6 +7,7 @@ import { useDocumentStore } from '../stores/documentStore';
 import { useRuntimeStore } from '../stores/runtimeStore';
 import { useUIStore } from '../stores/uiStore';
 import { ToolController } from '../tools/toolController';
+import { cancelConstructionAndSwitchToSelect, clearConstructionSession } from '../tools/toolSession';
 import { buildDynamicCircleFromLinearOrEdge } from '../geometry/constructions/parameterConstructions';
 import { isEffectiveLinear, isEffectivePolygon } from '../geometry/model/document';
 import { DraggableLabelsOverlay } from './DraggableLabelsOverlay';
@@ -297,14 +298,7 @@ export function GeometryBoard({ engineRef, toolControllerRef }: GeometryBoardPro
   };
 
   const handleCancelStep = () => {
-    toolControllerRef.current.cancel();
-    useRuntimeStore.getState().setPreview(null);
-    useUIStore.getState().setToolStepState({
-      hint: null,
-      canFinishPolygon: false,
-      hasInProgressStep: false,
-    });
-    useUIStore.getState().setInvalidFeedback(null);
+    clearConstructionSession(toolControllerRef.current);
   };
 
   const clearLongPress = () => {
@@ -321,6 +315,18 @@ export function GeometryBoard({ engineRef, toolControllerRef }: GeometryBoardPro
     const ui = useUIStore.getState();
     if (ui.presentationMode) return;
     if (useRuntimeStore.getState().draggingId) return;
+
+    // Phase A5.4 Case A: Construction tool active (or segment-radius picking active)
+    // -> Cancel active construction session, clear staged points/previews/hints,
+    //    switch immediately to Select/Move, and suppress both Object & Browser context menus.
+    if (ui.activeTool !== 'select' || ui.pickingCircleRadiusForCenter) {
+      e.preventDefault();
+      e.stopPropagation();
+      cancelConstructionAndSwitchToSelect(toolControllerRef.current, engineRef.current);
+      return;
+    }
+
+    // Phase A5.4 Case B: Select/Move already active -> preserve existing Object/Bulk context menu
     const engine = engineRef.current;
     if (!engine) return;
     const world = engine.screenToWorld(e.clientX, e.clientY);
@@ -385,7 +391,7 @@ export function GeometryBoard({ engineRef, toolControllerRef }: GeometryBoardPro
     longPressTimerRef.current = window.setTimeout(() => {
       longPressTimerRef.current = null;
       const curUi = useUIStore.getState();
-      if (curUi.presentationMode || useRuntimeStore.getState().draggingId) return;
+      if (curUi.presentationMode || curUi.activeTool !== 'select' || useRuntimeStore.getState().draggingId) return;
       const engine = engineRef.current;
       if (!engine) return;
       const world = engine.screenToWorld(startX, startY);

@@ -193,8 +193,22 @@ const TOOL_GROUPS: ToolGroup[] = [
       { id: 'angle', activeTool: 'angle', available: true, labelKey: 'angle', icon: Compass },
       { id: 'angle_given_size', activeTool: 'angle_given_size', available: true, labelKey: 'angle_given_size', icon: RotateCw },
       { id: 'distance', activeTool: 'distance', available: true, labelKey: 'distance', icon: Ruler },
-      { id: 'area', activeTool: 'area', available: true, labelKey: 'area', icon: Square },
-      { id: 'perimeter', activeTool: 'perimeter', available: true, labelKey: 'perimeter', icon: Circle },
+      {
+        id: 'area',
+        activeTool: 'area',
+        available: true,
+        labelKey: 'area',
+        icon: Square,
+        keywords: ['area', 'sector area', 'polygon area', 'circle area', 'พื้นที่', 'พื้นที่ภาควงกลม', 'พื้นที่เซกเตอร์'],
+      },
+      {
+        id: 'perimeter',
+        activeTool: 'perimeter',
+        available: true,
+        labelKey: 'perimeter',
+        icon: Circle,
+        keywords: ['perimeter', 'circumference', 'arc length', 'sector perimeter', 'ความยาวส่วนโค้ง', 'เส้นรอบรูป', 'เส้นรอบวง', 'ภาควงกลม'],
+      },
       { id: 'slope', activeTool: 'slope', available: true, labelKey: 'slope', icon: TrendingUp },
     ],
   },
@@ -235,6 +249,10 @@ export function Toolbar() {
   const [ineqInput, setIneqInput] = useState('x^2 + y^2 <= 4');
   const [ineqError, setIneqError] = useState<string | null>(null);
   const [openGroupId, setOpenGroupId] = useState<string | null>(null);
+  const openGroupIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    openGroupIdRef.current = openGroupId;
+  }, [openGroupId]);
   const [toolSearch, setToolSearch] = useState('');
   const [lastUsedByGroup, setLastUsedByGroup] = useState<Record<string, ActiveTool>>(() => {
     const initial: Record<string, ActiveTool> = {};
@@ -256,16 +274,17 @@ export function Toolbar() {
     };
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        setOpenGroupId((currentOpen) => {
-          if (currentOpen) {
-            const trigger = groupTriggerRefs.current[currentOpen];
-            if (trigger) {
-              requestAnimationFrame(() => trigger.focus());
-            }
+        const currentOpen = openGroupIdRef.current;
+        if (currentOpen) {
+          e.preventDefault();
+          e.stopPropagation();
+          setOpenGroupId(null);
+          setToolSearch('');
+          const trigger = groupTriggerRefs.current[currentOpen];
+          if (trigger) {
+            requestAnimationFrame(() => trigger.focus());
           }
-          return null;
-        });
-        setToolSearch('');
+        }
       }
     };
     document.addEventListener('mousedown', handleOutsideClick);

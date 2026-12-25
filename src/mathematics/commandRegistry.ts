@@ -86,8 +86,8 @@ export const COMMAND_CATALOG: CommandSignatureInfo[] = [
   { name: 'Distance', signatures: ['Distance(A, B)', 'Distance(P, l)'], descriptionTh: 'วัดระยะทาง', descriptionEn: 'Distance between points or point-to-line' },
   { name: 'Length', signatures: ['Length(seg)', 'Length(v)'], descriptionTh: 'วัดความยาวส่วนของเส้นตรงหรือเวกเตอร์', descriptionEn: 'Length of segment or vector' },
   { name: 'Angle', signatures: ['Angle(A, B, C)', 'Angle(l1, l2)'], descriptionTh: 'วัดขนาดมุม', descriptionEn: 'Angle of 3 points or 2 lines' },
-  { name: 'Area', signatures: ['Area(poly)', 'Area(circle)'], descriptionTh: 'วัดพื้นที่รูปหลายเหลี่ยมหรือวงกลม', descriptionEn: 'Area of polygon or circle' },
-  { name: 'Perimeter', signatures: ['Perimeter(poly)', 'Perimeter(circle)'], descriptionTh: 'วัดเส้นรอบรูปหรือเส้นรอบวง', descriptionEn: 'Perimeter or circumference' },
+  { name: 'Area', signatures: ['Area(poly)', 'Area(circle)', 'Area(sector)'], descriptionTh: 'วัดพื้นที่รูปหลายเหลี่ยม วงกลม หรือภาควงกลม', descriptionEn: 'Area of polygon, circle, or circular sector' },
+  { name: 'Perimeter', signatures: ['Perimeter(poly)', 'Perimeter(circle)', 'Perimeter(arc)', 'Perimeter(sector)'], descriptionTh: 'วัดเส้นรอบรูป เส้นรอบวง ความยาวส่วนโค้ง หรือเส้นรอบภาควงกลม', descriptionEn: 'Perimeter, circumference, arc length, or sector perimeter' },
   { name: 'Slope', signatures: ['Slope(l)'], descriptionTh: 'วัดความชันของเส้นตรง', descriptionEn: 'Slope of line' },
   { name: 'Translate', signatures: ['Translate(obj, v)'], descriptionTh: 'เลื่อนขนานด้วยเวกเตอร์', descriptionEn: 'Translate object by vector' },
   { name: 'Reflect', signatures: ['Reflect(obj, line)', 'Reflect(obj, P)'], descriptionTh: 'สะท้อนข้ามเส้นตรงหรือผ่านจุด', descriptionEn: 'Reflect across line or through point' },
@@ -112,7 +112,7 @@ export const COMMAND_CATALOG: CommandSignatureInfo[] = [
   { name: 'AreaBetween', signatures: ['AreaBetween(f, g, a, b)', 'AreaBetween(f, a, b)'], descriptionTh: 'พื้นที่เรขาคณิตระหว่างสองเส้นโค้งหรือใต้กราฟ', descriptionEn: 'Unsigned geometric area between f and g (or x-axis) over [a, b]' },
   { name: 'PolarArea', signatures: ['PolarArea(curve)', 'PolarArea(curve, alpha, beta)'], descriptionTh: 'พื้นที่เชิงขั้ว 1/2 ∫ r² dθ', descriptionEn: 'Polar swept area 1/2 integral r(theta)^2 dtheta' },
   { name: 'RegionArea', signatures: ['RegionArea(region)'], descriptionTh: 'วัดพื้นที่อาณาบริเวณอสมการด้วย Adaptive Subdivision', descriptionEn: 'Measure bounded inequality region area via adaptive subdivision' },
-  { name: 'ArcLength', signatures: ['ArcLength(curve)', 'ArcLength(curve, a, b)'], descriptionTh: 'วัดความยาวส่วนโค้งของฟังก์ชัน พาราเมตริก เชิงขั้ว หรือโดยนัย', descriptionEn: 'Measure numerical arc length of function, parametric, polar, or implicit curve' },
+  { name: 'ArcLength', signatures: ['ArcLength(arc)', 'ArcLength(curve)', 'ArcLength(curve, a, b)'], descriptionTh: 'วัดความยาวส่วนโค้งของส่วนโค้งวงกลม ฟังก์ชัน พาราเมตริก เชิงขั้ว หรือโดยนัย', descriptionEn: 'Measure arc length of a circular arc or function, parametric, polar, or implicit curve' },
   { name: 'DerivativeAt', signatures: ['DerivativeAt(f, x)'], descriptionTh: 'อนุพันธ์เชิงตัวเลขที่จุด x พร้อมตรวจจับมุมแหลม', descriptionEn: 'Numerical derivative f\'(x) with corner/singularity diagnostics' },
   { name: 'TangentAt', signatures: ['TangentAt(curve, xOrPoint)'], descriptionTh: 'เส้นสัมผัสเชิงตัวเลขของเส้นโค้ง (รองรับเส้นตั้งฉากแนวดิ่ง)', descriptionEn: 'Numerical tangent line to function, parametric, polar, conic, or implicit curve' },
   { name: 'NormalAt', signatures: ['NormalAt(curve, xOrPoint)'], descriptionTh: 'เส้นตั้งฉาก (Normal Line) ของเส้นโค้งที่จุดที่กำหนด', descriptionEn: 'Numerical normal line to function, parametric, polar, conic, or implicit curve' },
@@ -1894,9 +1894,24 @@ function compileNamedCommand(
 
     case 'ArcLength': {
       if (args.length !== 1 && args.length !== 3) {
-        return { ok: false, error: 'ArcLength(curve[, a, b]) expects 1 or 3 arguments' };
+        return { ok: false, error: 'ArcLength(arc) or ArcLength(curve[, a, b]) expects 1 or 3 arguments' };
       }
       const cObj = reqObj(args[0]!);
+      if (cObj && cObj.kind === 'circular_arc' && args.length === 1) {
+        const name = assignedName ?? generateNextNamedSeries('L', existingNames);
+        const obj: GeoObjectDefinition = {
+          id: generateObjectId('msr'),
+          name,
+          kind: 'measurement',
+          parents: [cObj.id],
+          metric: 'circle_circumference',
+          visible: true,
+          auxiliary: false,
+          locked: true,
+          style: { ...DEFAULT_MEASUREMENT_STYLE },
+        };
+        return { ok: true, created: [obj], selectId: obj.id, message: `Created ${name}` };
+      }
       if (
         !cObj ||
         (cObj.kind !== 'function_plot' &&
@@ -1906,7 +1921,7 @@ function compileNamedCommand(
       ) {
         return {
           ok: false,
-          error: 'ArcLength supports function_plot, parametric_curve, polar_curve, and implicit_curve',
+          error: 'ArcLength supports circular_arc, function_plot, parametric_curve, polar_curve, and implicit_curve',
         };
       }
       if (cObj.kind === 'function_plot' && args.length !== 3) {

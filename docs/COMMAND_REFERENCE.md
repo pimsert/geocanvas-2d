@@ -46,8 +46,8 @@ Derived directly from `src/mathematics/commandRegistry.ts`. ThaiGeo Studio suppo
 | | `ReflexAngle` | `ReflexAngle(P1, Vertex, P2)` (180–360°) | `ref = ReflexAngle(A, B, C)` |
 | | `DirectedAngle` | `DirectedAngle(P1, Vertex, P2[, "cw"\|"ccw"])` (0–360°) | `dir = DirectedAngle(A, B, C, "cw")` |
 | | `InteriorAngles` | `InteriorAngles(Polygon)` (convex & concave >180°) | `InteriorAngles(P)` |
-| | `Area` | `Area(Polygon)` · `Area(Circle)` · `Area(Sector)` | `ar = Area(sec1)` |
-| | `Perimeter` | `Perimeter(Polygon)` · `Perimeter(Circle)` · `Perimeter(Arc)` · `Perimeter(Sector)` | `per = Perimeter(arc1)` |
+| | `Area` | `Area(Polygon)` · `Area(Circle)` · `Area(Sector)` | `ar = Area(sec1)` *(Sector area: `½ r² θ`)* |
+| | `Perimeter` | `Perimeter(Polygon)` · `Perimeter(Circle)` · `Perimeter(Arc)` · `Perimeter(Sector)` | `per = Perimeter(arc1)` *(Arc length: `r θ`; Sector perimeter: `2r + r θ`)* |
 | | `Slope` | `Slope(Linear)` | `m = Slope(l1)` |
 | **Transformations** | `Translate` | `Translate(Obj, Vector)` | `T1 = Translate(A, v1)` |
 | | `Reflect` | `Reflect(Obj, LineOrPoint)` | `R1 = Reflect(A, l1)` |
@@ -71,11 +71,16 @@ Derived directly from `src/mathematics/commandRegistry.ts`. ThaiGeo Studio suppo
 | | `AreaBetween` | `AreaBetween(f, g, a, b)` or `AreaBetween(f, a, b)` (unsigned geometric area with crossing split) | `A1 = AreaBetween(f, g, -2, 2)` |
 | | `PolarArea` | `PolarArea(curve[, alpha, beta])` (swept area `1/2 ∫ r² dθ` with repeated-traversal check) | `Ap = PolarArea(cardioid, 0, 2*pi)` |
 | | `RegionArea` | `RegionArea(region)` (adaptive boundary-cell subdivision area with clipping disclosure) | `Ar = RegionArea(Annulus)` |
-| | `ArcLength` | `ArcLength(curve[, a, b])` (Cartesian, Parametric, Polar, or approximate Implicit polyline length) | `L = ArcLength(c3, 0, 2*pi)` |
+| | `ArcLength` | `ArcLength(arc)` · `ArcLength(curve[, a, b])` (Circular Arc `r θ`, or Cartesian/Parametric/Polar/Implicit polyline length) | `L = ArcLength(arc1)` · `L2 = ArcLength(c3, 0, 2*pi)` |
 | | `DerivativeAt` | `DerivativeAt(f, x)` (scale-aware Richardson derivative with corner/singularity diagnostics) | `df = DerivativeAt(f, 2)` |
 | | `TangentAt` | `TangentAt(curve, xOrPoint)` (numerical tangent line supporting vertical tangents) | `T1 = TangentAt(f, x0)` |
 | | `NormalAt` | `NormalAt(curve, xOrPoint)` (numerical normal line) | `N1 = NormalAt(f, x0)` |
 | | `NumericalIntersect` | `NumericalIntersect(c1, c2[, slotIndex])` (residual-verified numerical intersection point) | `P1 = NumericalIntersect(C, f, 0)` |
 
-## 3. Error Conditions & Security Limits
+## 3. Canvas Drawing Workflow Shortcuts
+- **Right-click on Canvas (while a construction tool is active)**: Cancels any in-progress construction step, clears staged points/previews, and switches immediately to **Select / Move** (suppressing both Object and Browser context menus so you can drag immediately).
+- **Right-click on an object (while Select / Move is active)**: Opens the **Object Context Menu** (or **Bulk Context Menu** when right-clicking an object in a multi-selection).
+- **Escape**: Closes open dialogs, popovers, or context menus first; otherwise cancels the active construction tool and switches to **Select / Move** (or clears selection when already in Select / Move). Does not interfere with typing in text inputs.
+
+## 4. Error Conditions & Security Limits
 - Rejects undefined object references, wrong argument arity/types, dependency cycles, non-finite numbers, expression length > 300 chars, AST depth > 32, and AST nodes > 128.

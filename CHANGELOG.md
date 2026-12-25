@@ -2,6 +2,16 @@
 
 All notable changes to **ThaiGeo Studio** are documented in this file.
 
+## [1.3.0-beta.5] — Final Drawing Workflow Polish & Measurement Verification (unreleased)
+
+- **Phase A5.4 — Task 1 (Right-Click to Select/Move & Escape Consistency)**:
+  - Added shared `src/tools/toolSession.ts` (`clearConstructionSession`, `cancelConstructionAndSwitchToSelect`) so cancelling an active construction session synchronously clears staged points, previews, hints, pending parameter dialogs, and segment-radius picking while switching `ToolController`, `GeometryEngine`, and `UIStore` to `select` without creating stray objects or Undo transactions.
+  - Updated `GeometryBoard.tsx` context-menu handler: when any construction tool is active, right-clicking anywhere on the canvas (empty space or object) cancels the in-progress session, switches immediately to Select/Move, and suppresses both Object Context Menu and Browser Context Menu (allowing immediate drag on the next pointer event); when Select/Move is already active, Object Context Menu and Bulk Context Menu behavior is preserved unchanged across both Geometry Studio and Lesson Deck Studio Edit Mode without affecting Presentation Mode.
+  - Unified `Escape` handling across `App.tsx` and `Toolbar.tsx` so open modals, `ToolParameterDialog`, toolbar dropdown popovers, and `ObjectContextMenu` close first (without interfering with typing in inputs/textareas), followed by cancelling active construction tools to Select/Move.
+- **Phase A5.4 — Task 2 (Arc Length & Sector Area/Perimeter Verification)**:
+  - Verified exact mathematical formulas (`L = rθ`, `A = ½r²θ`, `P = 2r + rθ`) across minor, 180°, reflex (> 180°), semicircle, and circumcircular arcs/sectors with dynamic updates, expression references, `.thaigeo` Save/Load, and SVG/TikZ export.
+  - Extended Command Bar `ArcLength(arc)` to also accept `circular_arc` directly alongside `Perimeter(arc)`, updated `Area`/`Perimeter`/`ArcLength` catalog signatures, renamed `perimeter` tool label to **วัดเส้นรอบรูป / ความยาวส่วนโค้ง** / **Perimeter / Arc Length**, and added TH/EN search keywords for discoverability.
+
 ## [1.3.0-beta.4] — Implicit Curve & Circular Construction Bug Fixes (unreleased)
 
 - **Phase A5.3 — Task 1 (Implicit Curve Rendering Accuracy)**:

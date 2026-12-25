@@ -21,6 +21,7 @@ import { useUIStore } from '../stores/uiStore';
 import { triggerSmartSave } from '../stores/saveWorkflow';
 import { addCurrentGeometryToDeck, switchWorkspace } from '../stores/workspaceManager';
 import { ToolController } from '../tools/toolController';
+import { cancelConstructionAndSwitchToSelect } from '../tools/toolSession';
 
 const ConstructionProtocolPanel = lazy(() =>
   import('../components/ConstructionProtocolPanel').then((m) => ({ default: m.ConstructionProtocolPanel }))
@@ -194,18 +195,9 @@ export function App() {
       const target = e.target as HTMLElement | null;
       if (e.key === 'Escape') {
         const ui = useUIStore.getState();
-        if (ui.pendingToolParam || ui.pickingCircleRadiusForCenter) {
+        if (ui.pickingCircleRadiusForCenter) {
           e.preventDefault();
-          ui.setPendingToolParam(null);
-          ui.setPickingCircleRadiusForCenter(null);
-          toolControllerRef.current.cancel();
-          useRuntimeStore.getState().setPreview(null);
-          ui.setToolStepState({
-            hint: null,
-            canFinishPolygon: false,
-            hasInProgressStep: false,
-          });
-          ui.setInvalidFeedback(null);
+          cancelConstructionAndSwitchToSelect(toolControllerRef.current, engineRef.current);
           return;
         }
       }
@@ -216,24 +208,30 @@ export function App() {
 
       if (e.key === 'Escape') {
         const ui = useUIStore.getState();
+        if (ui.presentationMode) return;
         if (ui.pendingDeleteId || ui.pendingDeleteIds) {
           ui.setPendingDeleteId(null);
           ui.setPendingDeleteIds(null);
           return;
         }
-        if (toolControllerRef.current.hasInProgressStep()) {
-          toolControllerRef.current.cancel();
-          useRuntimeStore.getState().setPreview(null);
-          ui.setToolStepState({
-            hint: null,
-            canFinishPolygon: false,
-            hasInProgressStep: false,
-          });
-          ui.setInvalidFeedback(null);
+        // Preserve modal/popover/context-menu dismissal order before canvas Escape actions
+        if (
+          ui.pendingToolParam ||
+          ui.contextMenu ||
+          ui.unifiedSaveOpen ||
+          ui.batchImportOpen ||
+          ui.exportDialogOpen ||
+          ui.helpOpen ||
+          useProjectStore.getState().libraryOpen ||
+          useDeckStore.getState().deckModalOpen
+        ) {
+          return;
+        }
+        if (ui.activeTool !== 'select' || toolControllerRef.current.hasInProgressStep()) {
+          e.preventDefault();
+          cancelConstructionAndSwitchToSelect(toolControllerRef.current, engineRef.current);
         } else if (ui.selectedIds.length > 0) {
           ui.clearSelection();
-        } else {
-          setActiveTool('select');
         }
         return;
       }
