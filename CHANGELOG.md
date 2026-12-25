@@ -2,6 +2,14 @@
 
 All notable changes to **ThaiGeo Studio** are documented in this file.
 
+## [1.3.0-rc.1] — Release Candidate Stabilization & Final QA (unreleased)
+
+- **Phase A6 — Feature Freeze, Comprehensive Audit & Release Candidate Verification**:
+  - Recorded Product Owner Manual UAT acceptance for Phase A5.4 (9/9 PASS) and Phase A5.3 Arc/Sector measurement acceptance (17/17 PASS), preserving historical Phase A4.1 (9/9), A4.7 (21/21), and A5/A5.1/A5.2 acceptance records accurately.
+  - Added `tests/unit/phaseA6ReleaseAuditV13.test.ts` verifying mathematical degeneracies (coincident points, parallel line intersections, zero/negative radii & lengths, negative dilation scaling, dynamic recovery), legacy `.thaigeo` `v1 → v10` & `v8 → v10` migration, untrusted `.thaigeodeck` SVG thumbnail sanitization against XSS, malformed `.ggb` ZIP rejection, multi-format export fidelity (SVG, TikZ, Vector PDF with Thai/LaTeX/right-angle/reflex/arc/sector/hidden objects), and classroom/deck performance budgets.
+  - Completed Security & Privacy Audit (`npm audit`: **0 vulnerabilities** across 289 total / 24 prod dependencies; zero `eval`/`new Function` in app code; zero tracked `.ggb`/`.thaigeo`/secret files; `.thaigeodeck` thumbnails always regenerated locally; `.ggb` ZIP bomb & script isolation verified).
+  - Prepared full v1.3.0 Release Candidate documentation: `docs/RELEASE_NOTES_1.3.0.md`, updated `docs/PHASE_STATUS.md`, `docs/FEATURE_TEST_MATRIX.md`, `docs/RELEASE_CHECKLIST.md`, `docs/KNOWN_LIMITATIONS.md`, `docs/SECURITY_AUDIT.md`, and `docs/ROLLBACK_PLAN.md`.
+
 ## [1.3.0-beta.5] — Final Drawing Workflow Polish & Measurement Verification (unreleased)
 
 - **Phase A5.4 — Task 1 (Right-Click to Select/Move & Escape Consistency)**:

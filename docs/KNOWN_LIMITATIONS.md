@@ -23,3 +23,10 @@
 ## Phase A6.2 (`1.1.0-rc.3`) Notes
 - **Typography Engines**: On-screen board uses KaTeX (`0.19.1`), standalone SVG/PNG/Hybrid PDF export uses lazy-loaded MathJax SVG (`3.2.2`, `base` + `ams`, `fontCache: 'none'`), and TikZ uses XeLaTeX. Minor sub-pixel metric differences between KaTeX, MathJax, and XeLaTeX are mathematically normal and expected.
 - **Pure Vector ASCII PDF**: Continues to explicitly omit non-ASCII/Thai/LaTeX labels with honest pre-export warnings (use Hybrid Publication PDF or TikZ/XeLaTeX for full Thai & math typography).
+
+
+## Phase A6 (`1.3.0-rc.1`) Notes
+- **GeoGebra Import Scope**: Verified 100% across the 6-file core Olympiad corpus (`338/338`) and 27-file extended private corpus (`1,059/1,059`), but does not claim universal GeoGebra compatibility. GeoGebra scripts, JavaScript, custom macros, 3D objects, spreadsheets, CAS, Locus, and unsupported commands are omitted with explicit diagnostics.
+- **Implicit Curves**: Non-sign-changing zero sets (e.g., isolated points such as $x^2 + y^2 = 0$) cannot be extracted by marching squares and report `possible_unresolved_zero_set`.
+- **Touch Long-Press & Empty-Canvas Right-Click**: Touch long-press (520 ms) opens Object Context Menu only in Select/Move mode so it never interrupts construction gestures; right-clicking empty canvas in Select/Move mode retains native browser behavior.
+- **Polygon × Conic Intersections & Dynamic Regular Polygon `n`**: Deferred to `v1.4+` roadmap (see `docs/GEOMETRY_TOOL_COVERAGE_MATRIX.md`).
