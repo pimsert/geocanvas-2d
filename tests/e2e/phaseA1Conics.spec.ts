@@ -16,7 +16,8 @@ test.describe('Phase A1: General Conic Analysis, Rotated Conics & Dynamic Analyt
     await expect(page.getByTestId('tool-params-general-conic')).toBeVisible();
     await page.getByTestId('param-conic-create-btn').click();
 
-    // 2. Inspector opens automatically with Conic Analysis section showing Ellipse
+    // 2. Open Inspector on demand with Conic Analysis section showing Ellipse
+    await page.getByTestId('btn-toggle-inspector').click();
     await expect(page.getByTestId('conic-analysis-section')).toBeVisible();
     await expect(page.getByTestId('conic-classification-badge')).toContainText(/วงรี|Ellipse/);
     await expect(page.getByTestId('conic-canonical-eq')).toBeVisible();
@@ -83,9 +84,9 @@ test.describe('Phase A1: General Conic Analysis, Rotated Conics & Dynamic Analyt
     await expect(tikzPreview).toContainText('\\begin{tikzpicture}');
     await page.keyboard.press('Escape');
 
-    // 4. Collapse both sidebars and confirm SVG board expands full-width (hotfix ee9c8ba preservation)
+    // 4. Collapse explorer (inspector is already collapsed by default) and confirm SVG board expands full-width (hotfix ee9c8ba preservation)
     await page.getByTestId('btn-toggle-explorer').click();
-    await page.getByTestId('btn-toggle-inspector').click();
+    await expect(page.getByTestId('properties-inspector')).toHaveCount(0);
     await page.waitForTimeout(250);
 
     const metrics = await page.evaluate(() => {

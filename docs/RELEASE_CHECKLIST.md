@@ -26,3 +26,16 @@
 - [x] Portable `.thaigeodeck` v1 format with prototype-pollution, future-version, graph, AST, and resource-limit validation.
 - [x] 5-slide interactive deck editor, slide independence, Classroom Presentation Mode (Reset Slide + explicit Save State), and 5-page Multipage Hybrid Publication PDF visually verified.
 - [x] Owner manual acceptance of `1.2.0-rc.1` (`0e3f86916b9246ef557befb0ab7528aef49092a2`) completed (17/17 UAT items passed) and approved for stable `v1.2.0` release.
+
+
+## Phase A6 (`1.3.0-rc.1`) — GeoGebra Import, Dual Workspaces & Native Construction Checklist
+- [x] `npm.cmd run lint`, `npm.cmd run typecheck`, `npm.cmd run build` pass cleanly (`0` errors)
+- [x] `npm.cmd audit` and `npm.cmd audit --omit=dev` report `0` vulnerabilities across 289 total / 24 prod dependencies
+- [x] Full Vitest suite passes (`51/51` files, `210/210` tests, including `phaseA6ReleaseAuditV13.test.ts` and `phase7Benchmarks.test.ts`)
+- [x] Core GeoGebra corpus verified: `6/6` files, `338/338` objects, `0` omissions
+- [x] Extended private GeoGebra corpus verified: `27/27` files, `1,059/1,059` source objects, `0` omissions, `0` notes (zero private fixtures committed)
+- [x] Cross-Browser Playwright E2E verified on Chromium, Firefox, and WebKit via GitHub Actions CI + local Chromium full regression (`57/57`)
+- [x] Security & Privacy Audit passed: `.ggb` bounded ZIP extraction & script isolation, `.thaigeodeck` thumbnail SVG regeneration against XSS, zero `eval`/`new Function` in app code, zero secrets/fixtures in Git
+- [x] Single authoritative version `1.3.0` synchronized (`package.json`, `package-lock.json` → `src/version.ts`)
+- [x] **Owner Policy Preserved**: No open-source license added; repository visibility unchanged; `THIRD_PARTY_NOTICES.md` preserved; 3D project untouched
+- [x] **Owner Final Manual UAT (`1.3.0-rc.1` `f1ff2e3`)**: **10/10 PASS, 0 FAIL** (Geometry & GeoGebra, Save & Recovery, Lesson Deck, Hybrid Publication PDF & Multipage Deck PDF) — **GO Approved by Product Owner** for official `v1.3.0` release

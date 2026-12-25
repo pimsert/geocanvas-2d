@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import type { Locale } from '../i18n/messages';
-import type { ObjectId, RegularPolygonOrientation } from '../geometry/model/document';
+import type { GeoObjectDefinition, ObjectId, RegularPolygonOrientation } from '../geometry/model/document';
 
 export type ActiveTool =
   | 'select'
@@ -11,6 +11,7 @@ export type ActiveTool =
   | 'projection'
   | 'line'
   | 'segment'
+  | 'segment_given_length'
   | 'ray'
   | 'vector'
   | 'perpendicular'
@@ -21,6 +22,12 @@ export type ActiveTool =
   | 'circle_center_point'
   | 'circle_center_radius'
   | 'circle_three_points'
+  | 'compass'
+  | 'semicircle'
+  | 'circular_arc'
+  | 'circumcircular_arc'
+  | 'circular_sector'
+  | 'circumcircular_sector'
   | 'tangent'
   | 'triangle'
   | 'polygon'
@@ -33,7 +40,9 @@ export type ActiveTool =
   | 'incircle'
   | 'distance'
   | 'angle'
+  | 'angle_given_size'
   | 'area'
+  | 'perimeter'
   | 'slope'
   | 'translate'
   | 'reflect_line'
@@ -57,6 +66,111 @@ export type ActiveTool =
   | 'text';
 
 export type ThemeMode = 'light' | 'dark';
+export type WorkspaceMode = 'geometry' | 'deck';
+
+export interface ObjectContextMenuState {
+  objectId: ObjectId;
+  x: number;
+  y: number;
+  source: 'canvas' | 'explorer';
+}
+
+export type PendingToolParamRequest =
+  | {
+      kind: 'circle_center_radius';
+      centerId: ObjectId;
+      centerName: string;
+      stagedPoints: GeoObjectDefinition[];
+      initialExpr: string;
+    }
+  | {
+      kind: 'regular_polygon';
+      p1Id: ObjectId;
+      p2Id: ObjectId;
+      p1Name: string;
+      p2Name: string;
+      stagedPoints: GeoObjectDefinition[];
+      initialSides: number;
+      initialOrientation: RegularPolygonOrientation;
+    }
+  | {
+      kind: 'rotate';
+      targetId: ObjectId;
+      targetName: string;
+      centerId: ObjectId;
+      centerName: string;
+      initialExpr: string;
+    }
+  | {
+      kind: 'dilate';
+      targetId: ObjectId;
+      targetName: string;
+      centerId: ObjectId;
+      centerName: string;
+      initialExpr: string;
+    }
+  | {
+      kind: 'angle_given_size';
+      armId: ObjectId;
+      armName: string;
+      vertexId: ObjectId;
+      vertexName: string;
+      stagedPoints: GeoObjectDefinition[];
+      initialExpr: string;
+    }
+  | {
+      kind: 'segment_given_length';
+      startId: ObjectId;
+      startName: string;
+      stagedPoints: GeoObjectDefinition[];
+      initialExpr: string;
+    };
+
+export interface WorkspaceLayoutPref {
+  explorerOpen: boolean;
+  inspectorOpen: boolean;
+}
+
+const LAYOUT_STORAGE_KEY = 'thaigeo-workspace-layout-v1';
+
+function defaultWorkspaceLayouts(): Record<WorkspaceMode, WorkspaceLayoutPref> {
+  const narrow = typeof window !== 'undefined' && window.innerWidth < 1024;
+  return {
+    geometry: {
+      explorerOpen: !narrow,
+      inspectorOpen: false,
+    },
+    deck: {
+      explorerOpen: !narrow,
+      inspectorOpen: false,
+    },
+  };
+}
+
+function loadWorkspaceLayouts(): Record<WorkspaceMode, WorkspaceLayoutPref> {
+  const fallback = defaultWorkspaceLayouts();
+  if (typeof window === 'undefined' || !window.localStorage) return fallback;
+  try {
+    const raw = window.localStorage.getItem(LAYOUT_STORAGE_KEY);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw) as Partial<Record<WorkspaceMode, Partial<WorkspaceLayoutPref>>>;
+    return {
+      geometry: { ...fallback.geometry, ...(parsed.geometry ?? {}) },
+      deck: { ...fallback.deck, ...(parsed.deck ?? {}) },
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+function persistWorkspaceLayouts(layouts: Record<WorkspaceMode, WorkspaceLayoutPref>): void {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    window.localStorage.setItem(LAYOUT_STORAGE_KEY, JSON.stringify(layouts));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
 
 export interface UIStoreState {
   activeTool: ActiveTool;
@@ -66,6 +180,8 @@ export interface UIStoreState {
   locale: Locale;
   explorerOpen: boolean;
   inspectorOpen: boolean;
+  workspaceLayouts: Record<WorkspaceMode, WorkspaceLayoutPref>;
+  contextMenu: ObjectContextMenuState | null;
 
   circleRadiusInput: number;
   regularSidesInput: number;
@@ -76,6 +192,11 @@ export interface UIStoreState {
   rotateAngleInput: string;
   dilateFactorInput: string;
 
+  activeWorkspace: WorkspaceMode;
+  unifiedSaveOpen: boolean;
+  unifiedSaveMode: 'save' | 'save_as';
+  pendingGuardAction: { label: string; onDiscard: () => void } | null;
+  batchImportOpen: boolean;
   protocolOpen: boolean;
   exportDialogOpen: boolean;
   helpOpen: boolean;
@@ -88,6 +209,7 @@ export interface UIStoreState {
   hasInProgressStep: boolean;
   invalidFeedback: string | null;
   pendingDeleteId: ObjectId | null;
+  pendingDeleteIds: ObjectId[] | null;
 
   setActiveTool: (tool: ActiveTool) => void;
   setSelectedId: (id: ObjectId | null) => void;
@@ -102,6 +224,8 @@ export interface UIStoreState {
   toggleExplorer: () => void;
   setInspectorOpen: (open: boolean) => void;
   toggleInspector: () => void;
+  openContextMenu: (menu: ObjectContextMenuState) => void;
+  closeContextMenu: () => void;
 
   setCircleRadiusInput: (r: number) => void;
   setRegularSidesInput: (n: number) => void;
@@ -111,6 +235,11 @@ export interface UIStoreState {
   setMarkerCountInput: (count: 1 | 2 | 3) => void;
   setRotateAngleInput: (expr: string) => void;
   setDilateFactorInput: (expr: string) => void;
+  setActiveWorkspace: (ws: WorkspaceMode) => void;
+  setUnifiedSaveOpen: (open: boolean) => void;
+  openUnifiedSave: (mode?: 'save' | 'save_as') => void;
+  setPendingGuardAction: (action: { label: string; onDiscard: () => void } | null) => void;
+  setBatchImportOpen: (open: boolean) => void;
   setProtocolOpen: (open: boolean) => void;
   setExportDialogOpen: (open: boolean) => void;
   setHelpOpen: (open: boolean) => void;
@@ -125,10 +254,24 @@ export interface UIStoreState {
   }) => void;
   setInvalidFeedback: (msg: string | null) => void;
   setPendingDeleteId: (id: ObjectId | null) => void;
+  setPendingDeleteIds: (ids: ObjectId[] | null) => void;
+  pendingToolParam: PendingToolParamRequest | null;
+  setPendingToolParam: (req: PendingToolParamRequest | null) => void;
+  pickingCircleRadiusForCenter: {
+    centerId: ObjectId;
+    centerName: string;
+    stagedPoints: GeoObjectDefinition[];
+  } | null;
+  setPickingCircleRadiusForCenter: (
+    val: {
+      centerId: ObjectId;
+      centerName: string;
+      stagedPoints: GeoObjectDefinition[];
+    } | null
+  ) => void;
 }
 
-const isNarrowInitial = () =>
-  typeof window !== 'undefined' && window.innerWidth < 1024;
+const initialLayouts = loadWorkspaceLayouts();
 
 export const useUIStore = create<UIStoreState>((set) => ({
   activeTool: 'select',
@@ -136,8 +279,12 @@ export const useUIStore = create<UIStoreState>((set) => ({
   selectedIds: [],
   theme: 'light',
   locale: 'th',
-  explorerOpen: !isNarrowInitial(),
-  inspectorOpen: !isNarrowInitial(),
+  explorerOpen: initialLayouts.geometry.explorerOpen,
+  inspectorOpen: initialLayouts.geometry.inspectorOpen,
+  workspaceLayouts: initialLayouts,
+  contextMenu: null,
+  pendingToolParam: null,
+  pickingCircleRadiusForCenter: null,
 
   circleRadiusInput: 3,
   regularSidesInput: 5,
@@ -147,6 +294,11 @@ export const useUIStore = create<UIStoreState>((set) => ({
   markerCountInput: 1,
   rotateAngleInput: '45°',
   dilateFactorInput: '2',
+  activeWorkspace: 'geometry',
+  unifiedSaveOpen: false,
+  unifiedSaveMode: 'save',
+  pendingGuardAction: null,
+  batchImportOpen: false,
   protocolOpen: false,
   exportDialogOpen: false,
   helpOpen: false,
@@ -159,6 +311,7 @@ export const useUIStore = create<UIStoreState>((set) => ({
   hasInProgressStep: false,
   invalidFeedback: null,
   pendingDeleteId: null,
+  pendingDeleteIds: null,
 
   setActiveTool: (activeTool) =>
     set({
@@ -191,10 +344,66 @@ export const useUIStore = create<UIStoreState>((set) => ({
   toggleTheme: () => set((s) => ({ theme: s.theme === 'light' ? 'dark' : 'light' })),
   setLocale: (locale) => set({ locale }),
   toggleLocale: () => set((s) => ({ locale: s.locale === 'th' ? 'en' : 'th' })),
-  setExplorerOpen: (explorerOpen) => set({ explorerOpen }),
-  toggleExplorer: () => set((s) => ({ explorerOpen: !s.explorerOpen })),
-  setInspectorOpen: (inspectorOpen) => set({ inspectorOpen }),
-  toggleInspector: () => set((s) => ({ inspectorOpen: !s.inspectorOpen })),
+  setExplorerOpen: (explorerOpen) =>
+    set((s) => {
+      const ws = s.activeWorkspace;
+      const nextLayouts: Record<WorkspaceMode, WorkspaceLayoutPref> = {
+        ...s.workspaceLayouts,
+        [ws]: { ...s.workspaceLayouts[ws], explorerOpen },
+      };
+      persistWorkspaceLayouts(nextLayouts);
+      return { explorerOpen, workspaceLayouts: nextLayouts };
+    }),
+  toggleExplorer: () =>
+    set((s) => {
+      const ws = s.activeWorkspace;
+      const nextOpen = !s.explorerOpen;
+      const nextLayouts: Record<WorkspaceMode, WorkspaceLayoutPref> = {
+        ...s.workspaceLayouts,
+        [ws]: { ...s.workspaceLayouts[ws], explorerOpen: nextOpen },
+      };
+      persistWorkspaceLayouts(nextLayouts);
+      return { explorerOpen: nextOpen, workspaceLayouts: nextLayouts };
+    }),
+  setInspectorOpen: (inspectorOpen) =>
+    set((s) => {
+      if (inspectorOpen && s.presentationMode) {
+        return {};
+      }
+      const ws = s.activeWorkspace;
+      const nextLayouts: Record<WorkspaceMode, WorkspaceLayoutPref> = {
+        ...s.workspaceLayouts,
+        [ws]: {
+          ...s.workspaceLayouts[ws],
+          inspectorOpen,
+        },
+      };
+      persistWorkspaceLayouts(nextLayouts);
+      return { inspectorOpen, workspaceLayouts: nextLayouts };
+    }),
+  toggleInspector: () =>
+    set((s) => {
+      const nextOpen = !s.inspectorOpen;
+      if (nextOpen && s.presentationMode) {
+        return {};
+      }
+      const ws = s.activeWorkspace;
+      const nextLayouts: Record<WorkspaceMode, WorkspaceLayoutPref> = {
+        ...s.workspaceLayouts,
+        [ws]: {
+          ...s.workspaceLayouts[ws],
+          inspectorOpen: nextOpen,
+        },
+      };
+      persistWorkspaceLayouts(nextLayouts);
+      return { inspectorOpen: nextOpen, workspaceLayouts: nextLayouts };
+    }),
+  openContextMenu: (contextMenu) =>
+    set((s) => {
+      if (s.presentationMode) return {};
+      return { contextMenu };
+    }),
+  closeContextMenu: () => set({ contextMenu: null }),
 
   setCircleRadiusInput: (circleRadiusInput) => set({ circleRadiusInput }),
   setRegularSidesInput: (regularSidesInput) => set({ regularSidesInput }),
@@ -204,10 +413,30 @@ export const useUIStore = create<UIStoreState>((set) => ({
   setMarkerCountInput: (markerCountInput) => set({ markerCountInput }),
   setRotateAngleInput: (rotateAngleInput) => set({ rotateAngleInput }),
   setDilateFactorInput: (dilateFactorInput) => set({ dilateFactorInput }),
+  setActiveWorkspace: (activeWorkspace) =>
+    set((s) => {
+      const targetLayout = s.workspaceLayouts[activeWorkspace];
+      return {
+        activeWorkspace,
+        explorerOpen: targetLayout.explorerOpen,
+        inspectorOpen: targetLayout.inspectorOpen,
+        contextMenu: null,
+  pendingToolParam: null,
+  pickingCircleRadiusForCenter: null,
+      };
+    }),
+  setUnifiedSaveOpen: (unifiedSaveOpen) => set({ unifiedSaveOpen }),
+  openUnifiedSave: (mode = 'save') => set({ unifiedSaveOpen: true, unifiedSaveMode: mode }),
+  setPendingGuardAction: (pendingGuardAction) => set({ pendingGuardAction }),
+  setBatchImportOpen: (batchImportOpen) => set({ batchImportOpen }),
   setProtocolOpen: (protocolOpen) => set({ protocolOpen }),
   setExportDialogOpen: (exportDialogOpen) => set({ exportDialogOpen }),
   setHelpOpen: (helpOpen) => set({ helpOpen }),
-  setPresentationMode: (presentationMode) => set({ presentationMode }),
+  setPresentationMode: (presentationMode) =>
+    set((s) => ({
+      presentationMode,
+      contextMenu: presentationMode ? null : s.contextMenu,
+    })),
   setHideAuxiliaryInPresentation: (hideAuxiliaryInPresentation) => set({ hideAuxiliaryInPresentation }),
   setPlaybackVisibleIds: (playbackVisibleIds) => set({ playbackVisibleIds }),
 
@@ -215,4 +444,7 @@ export const useUIStore = create<UIStoreState>((set) => ({
     set({ toolStepHintOverride: hint, canFinishPolygon, hasInProgressStep }),
   setInvalidFeedback: (invalidFeedback) => set({ invalidFeedback }),
   setPendingDeleteId: (pendingDeleteId) => set({ pendingDeleteId }),
+  setPendingDeleteIds: (pendingDeleteIds) => set({ pendingDeleteIds }),
+  setPendingToolParam: (pendingToolParam) => set({ pendingToolParam }),
+  setPickingCircleRadiusForCenter: (pickingCircleRadiusForCenter) => set({ pickingCircleRadiusForCenter }),
 }));

@@ -1,23 +1,17 @@
 import { useState } from 'react';
 import {
-  Axis3D,
   BookOpen,
   Download,
   FilePlus2,
   FolderOpen,
-  Grid3X3,
   HelpCircle,
   History,
   Languages,
   Layers,
   ListOrdered,
-  Magnet,
   Moon,
-  PanelLeft,
-  PanelRight,
   Presentation,
   Redo2,
-  RotateCcw,
   Save,
   Share2,
   Sun,
@@ -30,6 +24,13 @@ import { useDocumentStore } from '../stores/documentStore';
 import { useDeckStore } from '../stores/deckStore';
 import { useProjectStore } from '../stores/projectStore';
 import { useUIStore } from '../stores/uiStore';
+import {
+  deckSaveKey,
+  projectSaveKey,
+  useSaveDestinationStore,
+} from '../stores/saveDestinationStore';
+import { triggerSmartSave } from '../stores/saveWorkflow';
+import { addCurrentGeometryToDeck, switchWorkspace } from '../stores/workspaceManager';
 import { APP_VERSION } from '../version';
 
 interface HeaderProps {
@@ -41,32 +42,25 @@ export function Header({ onResetViewport }: HeaderProps) {
 
   const locale = useUIStore((s) => s.locale);
   const theme = useUIStore((s) => s.theme);
-  const explorerOpen = useUIStore((s) => s.explorerOpen);
-  const inspectorOpen = useUIStore((s) => s.inspectorOpen);
   const toggleTheme = useUIStore((s) => s.toggleTheme);
   const toggleLocale = useUIStore((s) => s.toggleLocale);
-  const toggleExplorer = useUIStore((s) => s.toggleExplorer);
-  const toggleInspector = useUIStore((s) => s.toggleInspector);
   const setSelectedId = useUIStore((s) => s.setSelectedId);
   const setActiveTool = useUIStore((s) => s.setActiveTool);
 
-  const showAxes = useDocumentStore((s) => s.document.viewport.showAxes);
-  const showGrid = useDocumentStore((s) => s.document.viewport.showGrid);
-  const snapToGrid = useDocumentStore((s) => s.document.viewport.snapToGrid);
   const canUndo = useDocumentStore((s) => s.undoStack.length > 0);
   const canRedo = useDocumentStore((s) => s.redoStack.length > 0);
   const undo = useDocumentStore((s) => s.undo);
   const redo = useDocumentStore((s) => s.redo);
-  const setAxesVisible = useDocumentStore((s) => s.setAxesVisible);
-  const setGridVisible = useDocumentStore((s) => s.setGridVisible);
-  const setSnapToGrid = useDocumentStore((s) => s.setSnapToGrid);
   const resetDocument = useDocumentStore((s) => s.resetDocument);
   const loadDocument = useDocumentStore((s) => s.loadDocument);
 
   const [fileMenuOpen, setFileMenuOpen] = useState(false);
 
+  const projectId = useProjectStore((s) => s.projectId);
   const projectTitle = useProjectStore((s) => s.title);
   const saveStatus = useProjectStore((s) => s.saveStatus);
+  const currentRevision = useProjectStore((s) => s.currentRevision);
+  const lastSavedRevision = useProjectStore((s) => s.lastSavedRevision);
   const historyOpen = useProjectStore((s) => s.historyOpen);
   const setLibraryOpen = useProjectStore((s) => s.setLibraryOpen);
   const setHistoryOpen = useProjectStore((s) => s.setHistoryOpen);
@@ -77,13 +71,19 @@ export function Header({ onResetViewport }: HeaderProps) {
   const setHelpOpen = useUIStore((s) => s.setHelpOpen);
   const presentationMode = useUIStore((s) => s.presentationMode);
   const setPresentationMode = useUIStore((s) => s.setPresentationMode);
-  const saveCurrentProject = useProjectStore((s) => s.saveCurrentProject);
-  const saveAsNewProject = useProjectStore((s) => s.saveAsNewProject);
+  const activeWorkspace = useUIStore((s) => s.activeWorkspace);
+  const setBatchImportOpen = useUIStore((s) => s.setBatchImportOpen);
+  const setPendingGuardAction = useUIStore((s) => s.setPendingGuardAction);
   const downloadCurrentProject = useProjectStore((s) => s.downloadCurrentProject);
   const setActiveProjectState = useProjectStore((s) => s.setActiveProjectState);
   const currentDoc = useDocumentStore((s) => s.document);
   const activeDeck = useDeckStore((s) => s.activeDeck);
+  const deckSaveStatus = useDeckStore((s) => s.saveStatus);
   const setDeckModalOpen = useDeckStore((s) => s.setDeckModalOpen);
+  const saveTargetKey =
+    activeWorkspace === 'deck' && activeDeck ? deckSaveKey(activeDeck.deckId) : projectSaveKey(projectId);
+  const rememberedSave = useSaveDestinationStore((s) => s.targets[saveTargetKey]);
+  const saveNotice = useSaveDestinationStore((s) => s.notice);
 
   const t = MESSAGES[locale];
   const isTh = locale === 'th';
@@ -104,6 +104,38 @@ export function Header({ onResetViewport }: HeaderProps) {
     setActiveTool('select');
     onResetViewport();
     setFileMenuOpen(false);
+  };
+
+  const handleNewDeck = () => {
+    const createNew = () => {
+      void useDeckStore.getState().createDeck(
+        isTh ? 'ชุดสื่อการสอนใหม่' : 'New Lesson Deck',
+        false
+      );
+    };
+    const ds = useDeckStore.getState();
+    if (ds.activeDeck && ds.saveStatus === 'unsaved') {
+      setPendingGuardAction({
+        label: isTh ? 'สร้างชุดสื่อการสอนใหม่' : 'Create New Lesson Deck',
+        onDiscard: createNew,
+      });
+    } else {
+      createNew();
+    }
+    setFileMenuOpen(false);
+  };
+
+  const handleCloseDeck = () => {
+    setFileMenuOpen(false);
+    const ds = useDeckStore.getState();
+    if (ds.saveStatus === 'unsaved') {
+      setPendingGuardAction({
+        label: isTh ? 'ปิดชุดสื่อการสอน' : 'Close Lesson Deck',
+        onDiscard: () => ds.closeDeck(),
+      });
+    } else {
+      ds.closeDeck();
+    }
   };
 
   const handleDownload = () => {
@@ -148,19 +180,8 @@ export function Header({ onResetViewport }: HeaderProps) {
 
   return (
     <header className="h-12 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-3 flex items-center justify-between gap-2 shrink-0 z-40">
-      {/* Left: Brand, File, Demo & History */}
+      {/* Left: Brand, Workspace Switcher, File, Demo & History */}
       <div className="flex items-center gap-1.5 min-w-0">
-        <button
-          type="button"
-          onClick={toggleExplorer}
-          className={iconBtnClass(explorerOpen)}
-          title={t.menus.toggleExplorer}
-          aria-label={t.menus.toggleExplorer}
-          data-testid="btn-toggle-explorer"
-        >
-          <PanelLeft className="w-4 h-4" />
-        </button>
-
         <div className="flex items-center gap-2 min-w-0">
           <div className="w-7 h-7 rounded-lg bg-indigo-600 text-white flex items-center justify-center shrink-0 font-bold text-xs tracking-tight shadow-xs">
             TG
@@ -181,6 +202,49 @@ export function Header({ onResetViewport }: HeaderProps) {
         </div>
 
         <div className="hidden sm:block w-px h-5 bg-slate-200 dark:bg-slate-700 mx-1" />
+
+        {/* Phase A3: Separate Workspaces Switcher */}
+        <div
+          data-testid="workspace-switcher"
+          role="tablist"
+          aria-label={isTh ? 'เลือกพื้นที่ทำงาน' : 'Workspace Switcher'}
+          className="inline-flex items-center p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-medium shrink-0"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeWorkspace === 'geometry'}
+            data-testid="workspace-tab-geometry"
+            onClick={() => switchWorkspace('geometry')}
+            className={`px-2 py-1 rounded-md transition cursor-pointer ${
+              activeWorkspace === 'geometry'
+                ? 'bg-white dark:bg-slate-900 text-indigo-700 dark:text-indigo-300 shadow-xs font-semibold'
+                : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+            }`}
+          >
+            {isTh ? 'Geometry Studio' : 'Geometry Studio'}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeWorkspace === 'deck'}
+            data-testid="workspace-tab-deck"
+            onClick={() => switchWorkspace('deck')}
+            className={`px-2 py-1 rounded-md transition cursor-pointer inline-flex items-center gap-1 ${
+              activeWorkspace === 'deck'
+                ? 'bg-white dark:bg-slate-900 text-indigo-700 dark:text-indigo-300 shadow-xs font-semibold'
+                : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+            }`}
+          >
+            <Layers className="w-3 h-3" />
+            <span>{isTh ? 'Lesson Deck Studio' : 'Lesson Deck Studio'}</span>
+            {activeDeck && (
+              <span className="px-1 rounded-full bg-indigo-100 dark:bg-indigo-900/60 text-indigo-700 dark:text-indigo-200 text-[10px]">
+                {activeDeck.slides.length}
+              </span>
+            )}
+          </button>
+        </div>
 
         <div className="flex items-center gap-0.5">
           {/* File Menu */}
@@ -203,114 +267,240 @@ export function Header({ onResetViewport }: HeaderProps) {
                 data-testid="file-menu-dropdown"
                 className="absolute left-0 mt-1 w-68 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-lg py-1.5 z-50 text-xs"
               >
-                <button
-                  type="button"
-                  data-testid="menu-new-project"
-                  onClick={handleNewCanvas}
-                  className="w-full text-left px-3 py-1.5 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 flex items-center justify-between cursor-pointer"
-                >
-                  <span>{isTh ? 'โครงงานใหม่' : 'New Project'}</span>
-                  <span className="text-[10px] text-slate-400">Ctrl+N</span>
-                </button>
-                <button
-                  type="button"
-                  data-testid="menu-open-library"
-                  title={
-                    isTh
-                      ? 'คลังโครงงานเก็บในเบราว์เซอร์ (IndexedDB) แยกตามโดเมน เช่น localhost, Preview และเว็บจริง'
-                      : 'Project Library is browser-local (IndexedDB) and separate per origin (localhost, preview, production).'
-                  }
-                  onClick={() => {
-                    setFileMenuOpen(false);
-                    setLibraryOpen(true);
-                  }}
-                  className="w-full text-left px-3 py-1.5 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 flex items-center justify-between cursor-pointer"
-                >
-                  <span>{isTh ? 'คลังโครงงาน / เปิด...' : 'Project Library / Open...'}</span>
-                  <span className="text-[10px] text-slate-400">Ctrl+O</span>
-                </button>
-                <div className="my-1 border-t border-slate-200 dark:border-slate-800" />
-                <div className="px-3 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
-                  {isTh ? 'คลังโครงงานในเบราว์เซอร์ (Local)' : 'Browser Project Library'}
-                </div>
-                <button
-                  type="button"
-                  data-testid="menu-save"
-                  title={
-                    isTh
-                      ? 'บันทึกลงคลังโครงงานของเบราว์เซอร์นี้ (IndexedDB) แยกตามโดเมน (localhost / Preview / เว็บจริง) โดยไม่ดาวน์โหลดไฟล์'
-                      : 'Saves to browser-local IndexedDB for this origin only (localhost, preview, and production are separate). Does not download a file.'
-                  }
-                  onClick={() => {
-                    setFileMenuOpen(false);
-                    void saveCurrentProject(currentDoc);
-                  }}
-                  className="w-full text-left px-3 py-1.5 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 flex items-center justify-between cursor-pointer"
-                >
-                  <span>{isTh ? 'บันทึกลงคลังโครงงาน' : 'Save to Project Library'}</span>
-                  <span className="text-[10px] text-slate-400">Ctrl+S</span>
-                </button>
-                <button
-                  type="button"
-                  data-testid="menu-save-as"
-                  title={
-                    isTh
-                      ? 'สร้างโครงงานสำเนาใหม่ในคลังโครงงานของเบราว์เซอร์นี้'
-                      : 'Creates a new project copy in this browser’s Project Library.'
-                  }
-                  onClick={() => {
-                    setFileMenuOpen(false);
-                    void saveAsNewProject(currentDoc, `${projectTitle} (Copy)`);
-                  }}
-                  className="w-full text-left px-3 py-1.5 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 flex items-center justify-between cursor-pointer"
-                >
-                  <span>{isTh ? 'บันทึกเป็นโครงงานใหม่' : 'Save as New Project'}</span>
-                  <span className="text-[10px] text-slate-400">Ctrl+Shift+S</span>
-                </button>
-                <div className="my-1 border-t border-slate-200 dark:border-slate-800" />
-                <div className="px-3 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
-                  {isTh ? 'ไฟล์สำรองแบบพกพา (.thaigeo)' : 'Portable Project File'}
-                </div>
-                <button
-                  type="button"
-                  data-testid="menu-download-file"
-                  title={
-                    isTh
-                      ? 'ดาวน์โหลดไฟล์ .thaigeo ลงเครื่องเพื่อสำรองข้อมูลหรือนำไปเปิดบนเครื่องอื่น/เบราว์เซอร์อื่น'
-                      : 'Downloads a portable .thaigeo backup file that can be transferred to another computer or browser.'
-                  }
-                  onClick={handleDownload}
-                  className="w-full text-left px-3 py-1.5 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Download className="w-3.5 h-3.5 shrink-0" />
-                  <span>{isTh ? 'บันทึกเป็นไฟล์ (.thaigeo)' : 'Save Project File (.thaigeo)'}</span>
-                </button>
-                <button
-                  type="button"
-                  data-testid="menu-import-file"
-                  title={
-                    isTh
-                      ? 'เปิดหรือนำเข้าไฟล์ .thaigeo จากเครื่องคอมพิวเตอร์ของคุณ'
-                      : 'Open or import a portable .thaigeo project file from your computer.'
-                  }
-                  onClick={() => {
-                    setFileMenuOpen(false);
-                    setLibraryOpen(true);
-                  }}
-                  className="w-full text-left px-3 py-1.5 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 cursor-pointer"
-                >
-                  {isTh ? 'เปิดไฟล์ (.thaigeo)' : 'Open Project File (.thaigeo)'}
-                </button>
+                {activeWorkspace === 'deck' ? (
+                  <>
+                    <div className="px-3 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-indigo-600 dark:text-indigo-400">
+                      Lesson Deck Studio
+                    </div>
+                    <button
+                      type="button"
+                      data-testid="menu-new-deck"
+                      onClick={handleNewDeck}
+                      className="w-full text-left px-3 py-1.5 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 flex items-center justify-between cursor-pointer"
+                    >
+                      <span>{isTh ? 'ชุดสื่อการสอนใหม่' : 'New Lesson Deck'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="menu-open-deck-library"
+                      onClick={() => {
+                        setFileMenuOpen(false);
+                        setDeckModalOpen(true);
+                      }}
+                      className="w-full text-left px-3 py-1.5 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 flex items-center justify-between cursor-pointer"
+                    >
+                      <span>{isTh ? 'คลังชุดสื่อ / เปิด .thaigeodeck...' : 'Deck Library / Open .thaigeodeck...'}</span>
+                    </button>
+                    <div className="my-1 border-t border-slate-200 dark:border-slate-800" />
+                    <button
+                      type="button"
+                      data-testid="menu-save"
+                      disabled={!activeDeck}
+                      onClick={() => {
+                        setFileMenuOpen(false);
+                        void triggerSmartSave('save');
+                      }}
+                      className="w-full text-left px-3 py-1.5 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 flex items-center justify-between cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                    >
+                      <span>{isTh ? 'บันทึกชุดสื่อการสอน' : 'Save Lesson Deck'}</span>
+                      <span className="text-[10px] text-slate-400">Ctrl+S</span>
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="menu-save-as"
+                      disabled={!activeDeck}
+                      onClick={() => {
+                        setFileMenuOpen(false);
+                        void triggerSmartSave('save_as');
+                      }}
+                      className="w-full text-left px-3 py-1.5 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 flex items-center justify-between cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                    >
+                      <span>{isTh ? 'บันทึกชุดสื่อเป็น...' : 'Save Lesson Deck As...'}</span>
+                      <span className="text-[10px] text-slate-400">Ctrl+Shift+S</span>
+                    </button>
+                    <div className="my-1 border-t border-slate-200 dark:border-slate-800" />
+                    <button
+                      type="button"
+                      data-testid="menu-batch-import"
+                      onClick={() => {
+                        setFileMenuOpen(false);
+                        setBatchImportOpen(true);
+                      }}
+                      className="w-full text-left px-3 py-1.5 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 cursor-pointer"
+                    >
+                      {isTh ? 'นำเข้าหลายไฟล์เข้าสไลด์ (.ggb / .thaigeo)...' : 'Batch Import Slides (.ggb / .thaigeo)...'}
+                    </button>
+                    {activeDeck && (
+                      <>
+                        <div className="my-1 border-t border-slate-200 dark:border-slate-800" />
+                        <button
+                          type="button"
+                          data-testid="menu-close-deck"
+                          onClick={handleCloseDeck}
+                          className="w-full text-left px-3 py-1.5 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-rose-600 dark:text-rose-400 cursor-pointer"
+                        >
+                          {isTh ? 'ปิดชุดสื่อการสอน (Close Deck)' : 'Close Lesson Deck'}
+                        </button>
+                      </>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      data-testid="menu-new-project"
+                      onClick={() => {
+                        setFileMenuOpen(false);
+                        if (
+                          currentRevision > lastSavedRevision &&
+                          Object.keys(currentDoc.objects).length > 0
+                        ) {
+                          setPendingGuardAction({
+                            label: isTh ? 'สร้างโครงงานใหม่' : 'Create New Project',
+                            onDiscard: handleNewCanvas,
+                          });
+                        } else {
+                          handleNewCanvas();
+                        }
+                      }}
+                      className="w-full text-left px-3 py-1.5 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 flex items-center justify-between cursor-pointer"
+                    >
+                      <span>{isTh ? 'โครงงานใหม่' : 'New Project'}</span>
+                      <span className="text-[10px] text-slate-400">Ctrl+N</span>
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="menu-open-library"
+                      title={
+                        isTh
+                          ? 'คลังโครงงานเก็บในเบราว์เซอร์ (IndexedDB) แยกตามโดเมน เช่น localhost, Preview และเว็บจริง'
+                          : 'Project Library is browser-local (IndexedDB) and separate per origin (localhost, preview, production).'
+                      }
+                      onClick={() => {
+                        setFileMenuOpen(false);
+                        setLibraryOpen(true);
+                      }}
+                      className="w-full text-left px-3 py-1.5 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 flex items-center justify-between cursor-pointer"
+                    >
+                      <span>{isTh ? 'คลังโครงงาน / เปิด...' : 'Project Library / Open...'}</span>
+                      <span className="text-[10px] text-slate-400">Ctrl+O</span>
+                    </button>
+                    <div className="my-1 border-t border-slate-200 dark:border-slate-800" />
+                    <div className="px-3 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                      {isTh ? 'คลังโครงงานในเบราว์เซอร์ (Local)' : 'Browser Project Library'}
+                    </div>
+                    <button
+                      type="button"
+                      data-testid="menu-save"
+                      title={
+                        isTh
+                          ? 'บันทึกโครงงานไปยังปลายทางเดิม หรือเปิดหน้าต่างบันทึกหากยังไม่เคยบันทึก'
+                          : 'Save project to remembered destination, or open Save dialog on first save.'
+                      }
+                      onClick={() => {
+                        setFileMenuOpen(false);
+                        void triggerSmartSave('save');
+                      }}
+                      className="w-full text-left px-3 py-1.5 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 flex items-center justify-between cursor-pointer"
+                    >
+                      <span>{isTh ? 'บันทึกลงคลังโครงงาน' : 'Save to Project Library'}</span>
+                      <span className="text-[10px] text-slate-400">Ctrl+S</span>
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="menu-save-as"
+                      title={
+                        isTh
+                          ? 'สร้างโครงงานสำเนาใหม่หรือบันทึกไฟล์ใหม่'
+                          : 'Save as a new project copy or file.'
+                      }
+                      onClick={() => {
+                        setFileMenuOpen(false);
+                        void triggerSmartSave('save_as');
+                      }}
+                      className="w-full text-left px-3 py-1.5 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 flex items-center justify-between cursor-pointer"
+                    >
+                      <span>{isTh ? 'บันทึกเป็นโครงงานใหม่' : 'Save as New Project'}</span>
+                      <span className="text-[10px] text-slate-400">Ctrl+Shift+S</span>
+                    </button>
+                    <div className="my-1 border-t border-slate-200 dark:border-slate-800" />
+                    <div className="px-3 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                      {isTh ? 'ไฟล์สำรองแบบพกพา (.thaigeo)' : 'Portable Project File'}
+                    </div>
+                    <button
+                      type="button"
+                      data-testid="menu-download-file"
+                      title={
+                        isTh
+                          ? 'ดาวน์โหลดไฟล์ .thaigeo ลงเครื่องเพื่อสำรองข้อมูลหรือนำไปเปิดบนเครื่องอื่น/เบราว์เซอร์อื่น'
+                          : 'Downloads a portable .thaigeo backup file that can be transferred to another computer or browser.'
+                      }
+                      onClick={handleDownload}
+                      className="w-full text-left px-3 py-1.5 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Download className="w-3.5 h-3.5 shrink-0" />
+                      <span>{isTh ? 'บันทึกเป็นไฟล์ (.thaigeo)' : 'Save Project File (.thaigeo)'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="menu-import-file"
+                      title={
+                        isTh
+                          ? 'เปิดหรือนำเข้าไฟล์ .thaigeo หรือ .ggb จากเครื่องคอมพิวเตอร์ของคุณ'
+                          : 'Open a .thaigeo project or import a GeoGebra .ggb file from your computer.'
+                      }
+                      onClick={() => {
+                        setFileMenuOpen(false);
+                        setLibraryOpen(true);
+                      }}
+                      className="w-full text-left px-3 py-1.5 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 cursor-pointer"
+                    >
+                      {isTh ? 'เปิดไฟล์ (.thaigeo / .ggb)' : 'Open Project File (.thaigeo / .ggb)'}
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="menu-batch-import"
+                      onClick={() => {
+                        setFileMenuOpen(false);
+                        setBatchImportOpen(true);
+                      }}
+                      className="w-full text-left px-3 py-1.5 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 cursor-pointer"
+                    >
+                      {isTh ? 'นำเข้าหลายไฟล์ (.ggb / .thaigeo)...' : 'Batch Import (.ggb / .thaigeo)...'}
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="menu-add-to-deck"
+                      onClick={() => {
+                        setFileMenuOpen(false);
+                        void addCurrentGeometryToDeck();
+                      }}
+                      className="w-full text-left px-3 py-1.5 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 flex items-center gap-1.5 cursor-pointer text-indigo-700 dark:text-indigo-300"
+                    >
+                      <Layers className="w-3.5 h-3.5 shrink-0" />
+                      <span>{isTh ? 'เพิ่มรูปนี้เข้า Lesson Deck' : 'Add Current Figure to Lesson Deck'}</span>
+                    </button>
+                  </>
+                )}
               </div>
             )}
           </div>
 
           <button
             type="button"
-            onClick={() => void saveCurrentProject(currentDoc)}
+            disabled={activeWorkspace === 'deck' && !activeDeck}
+            onClick={() => void triggerSmartSave('save')}
             className={iconBtnClass()}
-            title={isTh ? 'บันทึกโครงงาน (Ctrl+S)' : 'Save Project (Ctrl+S)'}
-            aria-label={isTh ? 'บันทึกโครงงาน' : 'Save Project'}
+            title={
+              activeWorkspace === 'deck'
+                ? isTh
+                  ? 'บันทึกชุดสื่อการสอน (Ctrl+S)'
+                  : 'Save Lesson Deck (Ctrl+S)'
+                : isTh
+                  ? 'บันทึกโครงงาน (Ctrl+S)'
+                  : 'Save Project (Ctrl+S)'
+            }
+            aria-label={isTh ? 'บันทึกงาน' : 'Save'}
             data-testid="btn-quick-save"
           >
             <Save className="w-4 h-4" />
@@ -318,54 +508,101 @@ export function Header({ onResetViewport }: HeaderProps) {
 
           <button
             type="button"
-            onClick={handleNewCanvas}
+            onClick={() => {
+              if (activeWorkspace === 'deck') {
+                handleNewDeck();
+              } else if (
+                currentRevision > lastSavedRevision &&
+                Object.keys(currentDoc.objects).length > 0
+              ) {
+                setPendingGuardAction({
+                  label: isTh ? 'สร้างโครงงานใหม่' : 'Create New Project',
+                  onDiscard: handleNewCanvas,
+                });
+              } else {
+                handleNewCanvas();
+              }
+            }}
             className={iconBtnClass()}
-            title={t.menus.newCanvas}
-            aria-label={t.menus.newCanvas}
+            title={
+              activeWorkspace === 'deck'
+                ? isTh
+                  ? 'สร้างชุดสื่อการสอนใหม่'
+                  : 'New Lesson Deck'
+                : t.menus.newCanvas
+            }
+            aria-label={activeWorkspace === 'deck' ? (isTh ? 'สร้างชุดสื่อการสอนใหม่' : 'New Lesson Deck') : t.menus.newCanvas}
             data-testid="btn-new-canvas"
           >
             <FilePlus2 className="w-4 h-4" />
           </button>
 
-          {/* Active Project Title & Save Status Badge */}
+          {/* Active Project / Deck Title & Save Status Badge (Local vs File separated) */}
           <button
             type="button"
             data-testid="save-status-badge"
-            onClick={() => setLibraryOpen(true)}
-            title={projectTitle}
-            className={`hidden lg:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium border cursor-pointer max-w-[180px] ${
-              saveStatus === 'saved'
+            onClick={() => {
+              if (activeWorkspace === 'deck') {
+                setDeckModalOpen(true);
+              } else {
+                setLibraryOpen(true);
+              }
+            }}
+            title={
+              saveNotice?.text ??
+              (activeWorkspace === 'deck' && activeDeck ? activeDeck.title : projectTitle)
+            }
+            className={`hidden lg:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium border cursor-pointer max-w-[240px] ${
+              (activeWorkspace === 'deck' && activeDeck ? deckSaveStatus : saveStatus) === 'saved'
                 ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800'
-                : saveStatus === 'failed' || saveStatus === 'unavailable'
+                : (activeWorkspace === 'deck' && activeDeck ? deckSaveStatus : saveStatus) === 'failed' ||
+                    saveStatus === 'unavailable'
                   ? 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-800'
                   : 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800'
             }`}
           >
-            <span className="truncate">{projectTitle}</span>
-            <span className="opacity-70">•</span>
-            <span className="shrink-0">{saveStatusLabel}</span>
-          </button>
-
-          {/* Lesson Decks Button (Phase A6.3) */}
-          <button
-            type="button"
-            onClick={() => setDeckModalOpen(true)}
-            data-testid="btn-lesson-decks"
-            title={isTh ? 'ชุดสื่อการสอนแบบโต้ตอบ (Lesson Decks)' : 'Interactive Lesson Decks'}
-            className={`inline-flex items-center gap-1 h-8 px-2 rounded-lg border text-xs font-medium transition cursor-pointer ${
-              activeDeck
-                ? 'bg-indigo-50 border-indigo-200 text-indigo-700 dark:bg-indigo-950/60 dark:border-indigo-700 dark:text-indigo-300'
-                : 'border-transparent text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-            }`}
-          >
-            <Layers className="w-3.5 h-3.5" />
-            <span className="hidden md:inline">
-              {activeDeck
-                ? `${isTh ? 'ชุดสื่อ' : 'Deck'} (${activeDeck.slides.length})`
-                : isTh
-                  ? 'ชุดสื่อการสอน'
-                  : 'Lesson Decks'}
+            <span className="truncate">
+              {activeWorkspace === 'deck' && activeDeck ? activeDeck.title : projectTitle}
             </span>
+            <span className="opacity-70">•</span>
+            <span className="shrink-0">
+              {activeWorkspace === 'deck' && activeDeck
+                ? deckSaveStatus === 'saved'
+                  ? isTh
+                    ? 'บันทึกแล้ว'
+                    : 'Saved'
+                  : deckSaveStatus === 'saving'
+                    ? isTh
+                      ? 'กำลังบันทึก...'
+                      : 'Saving...'
+                    : deckSaveStatus === 'failed'
+                      ? isTh
+                        ? 'ล้มเหลว'
+                        : 'Failed'
+                      : isTh
+                        ? 'ยังไม่บันทึก'
+                        : 'Unsaved'
+                : saveStatusLabel}
+            </span>
+            {rememberedSave && rememberedSave.saveToFile && rememberedSave.fileStatus !== 'none' && (
+              <span
+                data-testid="file-save-status-pill"
+                data-file-status={rememberedSave.fileStatus}
+                className="shrink-0 px-1.5 py-0.2 rounded bg-white/70 dark:bg-slate-900/70 text-[10px] border border-current/20"
+              >
+                {rememberedSave.fileStatus === 'saved'
+                  ? isTh
+                    ? 'ไฟล์ ✓'
+                    : 'File ✓'
+                  : rememberedSave.fileStatus === 'unsaved'
+                    ? isTh
+                      ? 'ไฟล์*'
+                      : 'File*'
+                    : isTh
+                      ? 'ไฟล์ !'
+                      : 'File !'}
+              </span>
+            )}
           </button>
 
           {/* Demo Projects Dropdown */}
@@ -433,57 +670,8 @@ export function Header({ onResetViewport }: HeaderProps) {
         </div>
       </div>
 
-      {/* Right: View, Snap, Theme, Locale & Inspector */}
+      {/* Right: Theme, Locale, Export & Inspector */}
       <div className="flex items-center gap-1 shrink-0">
-        <button
-          type="button"
-          onClick={() => setSnapToGrid(!snapToGrid)}
-          className={iconBtnClass(snapToGrid)}
-          title={t.menus.toggleSnap}
-          aria-label={t.menus.toggleSnap}
-          aria-pressed={snapToGrid}
-          data-testid="btn-toggle-snap"
-        >
-          <Magnet className="w-4 h-4" />
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setAxesVisible(!showAxes)}
-          className={iconBtnClass(showAxes)}
-          title={t.menus.toggleAxes}
-          aria-label={t.menus.toggleAxes}
-          aria-pressed={showAxes}
-          data-testid="btn-toggle-axes"
-        >
-          <Axis3D className="w-4 h-4" />
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setGridVisible(!showGrid)}
-          className={iconBtnClass(showGrid)}
-          title={t.menus.toggleGrid}
-          aria-label={t.menus.toggleGrid}
-          aria-pressed={showGrid}
-          data-testid="btn-toggle-grid"
-        >
-          <Grid3X3 className="w-4 h-4" />
-        </button>
-
-        <button
-          type="button"
-          onClick={onResetViewport}
-          className={iconBtnClass()}
-          title={t.menus.resetViewport}
-          aria-label={t.menus.resetViewport}
-          data-testid="btn-header-reset-view"
-        >
-          <RotateCcw className="w-4 h-4" />
-        </button>
-
-        <div className="w-px h-5 bg-slate-200 dark:bg-slate-700 mx-0.5" />
-
         <button
           type="button"
           onClick={toggleTheme}
@@ -507,17 +695,19 @@ export function Header({ onResetViewport }: HeaderProps) {
           <span>{locale.toUpperCase()}</span>
         </button>
 
-        <button
-          type="button"
-          onClick={() => setExportDialogOpen(true)}
-          className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shadow-xs transition cursor-pointer"
-          title={isTh ? 'ส่งออกภาพวิชาการ (SVG / PNG / PDF / TikZ)' : 'Export Figure (SVG / PNG / PDF / TikZ)'}
-          aria-label={isTh ? 'ส่งออกภาพ' : 'Export Figure'}
-          data-testid="btn-open-export"
-        >
-          <Share2 className="w-3.5 h-3.5" />
-          <span className="hidden md:inline">{isTh ? 'ส่งออก' : 'Export'}</span>
-        </button>
+        {activeWorkspace === 'geometry' && (
+          <button
+            type="button"
+            onClick={() => setExportDialogOpen(true)}
+            className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shadow-xs transition cursor-pointer"
+            title={isTh ? 'ส่งออกภาพวิชาการ (SVG / PNG / PDF / TikZ)' : 'Export Figure (SVG / PNG / PDF / TikZ)'}
+            aria-label={isTh ? 'ส่งออกภาพ' : 'Export Figure'}
+            data-testid="btn-open-export"
+          >
+            <Share2 className="w-3.5 h-3.5" />
+            <span className="hidden md:inline">{isTh ? 'ส่งออก' : 'Export'}</span>
+          </button>
+        )}
 
         <button
           type="button"
@@ -561,17 +751,6 @@ export function Header({ onResetViewport }: HeaderProps) {
           data-testid="btn-help"
         >
           <HelpCircle className="w-4 h-4" />
-        </button>
-
-        <button
-          type="button"
-          onClick={toggleInspector}
-          className={iconBtnClass(inspectorOpen)}
-          title={t.menus.toggleInspector}
-          aria-label={t.menus.toggleInspector}
-          data-testid="btn-toggle-inspector"
-        >
-          <PanelRight className="w-4 h-4" />
         </button>
       </div>
     </header>

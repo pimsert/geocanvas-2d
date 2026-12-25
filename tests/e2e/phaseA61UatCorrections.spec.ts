@@ -35,9 +35,10 @@ test.describe('Phase A6.1F — Owner UAT Reproduction (Transformed B\' Fraction 
     await run('P4 = Point(-1.4, 1.9)');
     await run('par4 = ParabolaThrough4(P1, P2, P3, P4, 1)');
 
-    // Select transformed point B_tr in Object Explorer
+    // Select transformed point B_tr in Object Explorer and open Inspector on demand
     const bTrItem = page.locator('[data-testid^="explorer-item-"]').filter({ hasText: 'B_tr' }).first();
     await bTrItem.click();
+    await page.getByTestId('btn-toggle-inspector').click();
 
     // Rename reference name to B' inside Advanced Properties
     await page.getByTestId('inspector-advanced-toggle').click();

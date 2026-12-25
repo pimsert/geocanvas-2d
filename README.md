@@ -1,9 +1,10 @@
-# ThaiGeo Studio (`v1.2.0`)
+# ThaiGeo Studio (`v1.3.0`)
 
 **ThaiGeo Studio** is an independently developed, 100% browser-based interactive 2D dynamic geometry, analytic conic, polar/implicit graphing, inequality region, numerical calculus, and academic vector export application designed for mathematics educators, students, and researchers (Thai & English).
 
 ## Highlights
 - **52 Active Tools (12 Categorized Groups) · 52 Object Kinds · 55 Commands · 79 Interactive Demos**
+- **Dual Workspaces & GeoGebra Import (`v1.3.0`)**: Dedicated **Geometry Studio** (`.thaigeo`) and **Lesson Deck Studio** (`.thaigeodeck`) workspaces, reviewed dynamic `.ggb` importer & multi-file batch import, standard Save (`Ctrl+S`) / Save As (`Ctrl+Shift+S`), polygon edge references, `ToolParameterDialog`, native Arc/Sector/Compass/Reflex & Directed Angle tools, automatic right-angle markers, right-click to Select/Move, and Presentation View Consistency (`Auto Fit`, `Saved View`, `Uniform Scale`).
 - **Mathematical Core**: Unified DAG dependency graph, pure topological evaluator, general rotated conics (`Conic`, `ConicThrough5`, `ParabolaThrough4`), polar & implicit curves, Boolean inequality regions, numerical calculus, transformed-object interoperability, and safe recursive-descent AST expression engine (zero `eval`/`Function`).
 - **Coordinate System**: Strictly square Cartesian grid (`gridStepX === gridStepY`, `1:1` isotropic scaling) across zoom, pan, resize, sidebar collapse/expand, mobile viewports, and academic exports.
 - **Persistence**: `GeometryDocument` schema `v10` (with deterministic `v1–v9 → v10` migrations), Dexie IndexedDB project library, debounced autosave, crash recovery drafts, multi-tab conflict detection, and validated `.thaigeo` v1 backup files.

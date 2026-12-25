@@ -18,8 +18,9 @@ test.describe('Phase A5: Numerical Calculus, Area, Arc Length, Tangents & Advanc
     await page.getByTestId('btn-demos').click();
     await page.getByTestId('demo-item-demo-a5-definite-integral').click();
 
-    // Select integral object in explorer -> verify NumericalMethodInspector
+    // Select integral object in explorer & open Inspector on demand -> verify NumericalMethodInspector
     await page.getByTestId('explorer-item-int_x2').click();
+    await page.getByTestId('btn-toggle-inspector').click();
     await expect(page.getByTestId('numerical-method-inspector')).toBeVisible();
     await expect(page.getByTestId('num-method-select')).toHaveValue('trapezoid');
 
@@ -60,8 +61,9 @@ test.describe('Phase A5: Numerical Calculus, Area, Arc Length, Tangents & Advanc
     await expect(page.getByTestId('object-label-ix_0')).toBeVisible();
     await expect(page.getByTestId('object-label-ix_3')).toBeVisible();
 
-    // Select intersection P1 -> verify residual diagnostic in NumericalMethodInspector
+    // Select intersection P1 & open Inspector on demand -> verify residual diagnostic in NumericalMethodInspector
     await page.getByTestId('explorer-item-ix_0').click();
+    await page.getByTestId('btn-toggle-inspector').click();
     await expect(page.getByTestId('numerical-method-inspector')).toBeVisible();
     await expect(page.getByTestId('numerical-status-badge')).toContainText('converged');
 

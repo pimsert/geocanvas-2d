@@ -2,8 +2,13 @@ import { create } from 'zustand';
 import {
   createEmptyDocument,
   generateObjectId,
+  type BoundingBox,
   type GeometryDocument,
 } from '../geometry/model/document';
+import {
+  createSlidePresentationViewFromBBox,
+  type PresentationViewMode,
+} from '../geometry/evaluation/presentationViewport';
 import {
   defaultDeckRepository,
   type DeckRepository,
@@ -23,6 +28,7 @@ import { defaultProjectRepository } from '../persistence/projectRepository';
 import { useDocumentStore } from './documentStore';
 import { useRuntimeStore } from './runtimeStore';
 import { useUIStore } from './uiStore';
+import { deckSaveKey, useSaveDestinationStore } from './saveDestinationStore';
 
 const DECK_SYNC_CHANNEL = 'thaigeo-deck-sync-v1';
 
@@ -80,12 +86,16 @@ export interface DeckStoreState {
   conflict: { deckId: string; localRevision: number; remoteRevision: number } | null;
   /** Temporary interactive board states per slideId during Presentation Mode (never mutates saved slides!) */
   presentationDrafts: Record<string, GeometryDocument>;
+  presentationViewMode: PresentationViewMode;
   statusMessage: string | null;
 
   setDeckModalOpen: (open: boolean) => void;
   setRailOpen: (open: boolean) => void;
   toggleRail: () => void;
   clearStatusMessage: () => void;
+  markDeckDirty: () => void;
+  setPresentationViewMode: (mode: PresentationViewMode) => void;
+  saveCurrentSlidePresentationView: (bbox: BoundingBox) => Promise<boolean>;
   notifyRemoteRevision: (deckId: string, remoteRev: number) => void;
 
   refreshDecks: () => Promise<void>;
@@ -99,12 +109,16 @@ export interface DeckStoreState {
   deleteDeck: (deckId: string) => Promise<boolean>;
 
   syncCurrentSlideFromBoard: () => void;
+  refreshActiveSlideThumbnail: (liveDoc?: GeometryDocument) => void;
   goToSlide: (index: number) => void;
   nextSlide: () => void;
   prevSlide: () => void;
 
   addBlankSlide: (title?: string) => boolean;
   addCurrentBoardAsSlide: (title?: string) => boolean;
+  addDocumentAsSlide: (doc: GeometryDocument, title?: string) => boolean;
+  addDocumentsAsSlides: (items: Array<{ title: string; document: GeometryDocument }>) => number;
+  createDeckWithSlides: (title: string, items: Array<{ title: string; document: GeometryDocument }>) => Promise<LessonDeck | null>;
   addProjectsFromLibrary: (projectIds: string[]) => Promise<number>;
   importThaigeoFilesAsSlides: (files: Array<{ name: string; content: string }>) => {
     added: number;
@@ -136,12 +150,64 @@ export const useDeckStore = create<DeckStoreState>((set, get) => ({
   saveStatus: 'saved',
   conflict: null,
   presentationDrafts: {},
+  presentationViewMode: 'auto_fit',
   statusMessage: null,
 
   setDeckModalOpen: (open) => set({ deckModalOpen: open }),
   setRailOpen: (open) => set({ railOpen: open }),
   toggleRail: () => set((s) => ({ railOpen: !s.railOpen })),
   clearStatusMessage: () => set({ statusMessage: null }),
+
+  markDeckDirty: () => {
+    const { activeDeck } = get();
+    if (!activeDeck) return;
+    if (useUIStore.getState().presentationMode) return;
+    set({ saveStatus: 'unsaved' });
+  },
+
+  setPresentationViewMode: (mode) => {
+    const { activeDeck } = get();
+    if (activeDeck) {
+      set({
+        presentationViewMode: mode,
+        activeDeck: {
+          ...activeDeck,
+          presentationViewMode: mode,
+          updatedAt: new Date().toISOString(),
+        },
+        saveStatus: 'unsaved',
+      });
+    } else {
+      set({ presentationViewMode: mode });
+    }
+  },
+
+  saveCurrentSlidePresentationView: async (bbox) => {
+    const { activeDeck, activeSlideIndex } = get();
+    if (!activeDeck) return false;
+    const slide = activeDeck.slides[activeSlideIndex];
+    if (!slide) return false;
+    // IMPORTANT: Saves ONLY presentationView metadata on the slide — NEVER saves temporary dragged object coordinates!
+    const nextView = createSlidePresentationViewFromBBox(bbox);
+    const now = new Date().toISOString();
+    const nextSlides = activeDeck.slides.map((s, idx) =>
+      idx === activeSlideIndex ? { ...s, presentationView: nextView, updatedAt: now } : s
+    );
+    const updatedDeck: LessonDeck = {
+      ...activeDeck,
+      slides: nextSlides,
+      updatedAt: now,
+    };
+    const saved = await get().repository.saveDeck(updatedDeck);
+    if (!saved.ok) {
+      set({ activeDeck: updatedDeck, saveStatus: 'unsaved', statusMessage: saved.message });
+      return false;
+    }
+    broadcastDeckRevision(saved.data.deckId, saved.data.revision);
+    set({ activeDeck: saved.data, saveStatus: 'saved' });
+    await get().refreshDecks();
+    return true;
+  },
 
   notifyRemoteRevision: (deckId, remoteRev) => {
     const active = get().activeDeck;
@@ -198,6 +264,7 @@ export const useDeckStore = create<DeckStoreState>((set, get) => ({
       deckModalOpen: false,
     });
     loadSlideOntoBoard(saved.data.slides[0]!.document);
+    useUIStore.getState().setActiveWorkspace('deck');
     await get().refreshDecks();
     return saved.data;
   },
@@ -216,11 +283,24 @@ export const useDeckStore = create<DeckStoreState>((set, get) => ({
       saveStatus: 'saved',
       conflict: null,
       presentationDrafts: {},
+      presentationViewMode: deck.presentationViewMode ?? 'auto_fit',
       deckModalOpen: false,
     });
     if (deck.slides[0]) {
       loadSlideOntoBoard(deck.slides[0].document);
     }
+    const saveKey = deckSaveKey(deck.deckId);
+    if (!useSaveDestinationStore.getState().getTarget(saveKey)) {
+      useSaveDestinationStore.getState().recordSave(saveKey, {
+        filename: deck.title,
+        saveToFile: false,
+        saveToLibrary: true,
+        fileHandle: null,
+        fileStatus: 'skipped',
+        libraryStatus: 'saved',
+      });
+    }
+    useUIStore.getState().setActiveWorkspace('deck');
     return true;
   },
 
@@ -257,6 +337,30 @@ export const useDeckStore = create<DeckStoreState>((set, get) => ({
       updatedAt: updatedSlide.updatedAt,
     };
     set({ activeDeck: nextDeck, saveStatus: 'unsaved' });
+  },
+
+  refreshActiveSlideThumbnail: (liveDocOverride) => {
+    // Phase A4.7 Task 1: Non-destructive live thumbnail update for active slide ONLY.
+    // Never mutates saveStatus, revision, undo history, or Presentation Mode saved slides.
+    if (useUIStore.getState().presentationMode) return;
+    const { activeDeck, activeSlideIndex } = get();
+    if (!activeDeck) return;
+    const currentSlide = activeDeck.slides[activeSlideIndex];
+    if (!currentSlide) return;
+    const doc = liveDocOverride ?? useDocumentStore.getState().document;
+    const nextThumb = generateSlideThumbnailSvg(doc);
+    if (nextThumb === currentSlide.thumbnailSvg) return;
+    const nextSlides = [...activeDeck.slides];
+    nextSlides[activeSlideIndex] = {
+      ...currentSlide,
+      thumbnailSvg: nextThumb,
+    };
+    set({
+      activeDeck: {
+        ...activeDeck,
+        slides: nextSlides,
+      },
+    });
   },
 
   saveActiveDeck: async (forceOverwrite = false) => {
@@ -436,6 +540,109 @@ export const useDeckStore = create<DeckStoreState>((set, get) => ({
     });
     loadSlideOntoBoard(newSlide.document);
     return true;
+  },
+
+  addDocumentAsSlide: (doc, title) => {
+    const deck = get().activeDeck;
+    if (!deck || deck.slides.length >= MAX_SLIDES_PER_DECK) return false;
+    if (useUIStore.getState().activeWorkspace === 'deck') {
+      get().syncCurrentSlideFromBoard();
+    }
+    const updatedDeck = get().activeDeck!;
+    const locale = useUIStore.getState().locale;
+    const slideNum = updatedDeck.slides.length + 1;
+    const newSlide = createLessonSlide({
+      title: title?.trim() || (locale === 'th' ? `สไลด์ ${slideNum}` : `Slide ${slideNum}`),
+      document: structuredClone(doc),
+    });
+    const nextSlides = [...updatedDeck.slides, newSlide];
+    set({
+      activeDeck: { ...updatedDeck, slides: nextSlides, updatedAt: newSlide.updatedAt },
+      activeSlideIndex: nextSlides.length - 1,
+      saveStatus: 'unsaved',
+    });
+    if (useUIStore.getState().activeWorkspace === 'deck') {
+      loadSlideOntoBoard(newSlide.document);
+    }
+    return true;
+  },
+
+  addDocumentsAsSlides: (items) => {
+    const deck = get().activeDeck;
+    if (!deck || items.length === 0) return 0;
+    if (useUIStore.getState().activeWorkspace === 'deck') {
+      get().syncCurrentSlideFromBoard();
+    }
+    const updatedDeck = get().activeDeck!;
+    const remaining = MAX_SLIDES_PER_DECK - updatedDeck.slides.length;
+    if (remaining <= 0) return 0;
+    const toAdd = items.slice(0, remaining);
+    const newSlides = toAdd.map((item, idx) =>
+      createLessonSlide({
+        title: item.title.trim() || `Slide ${updatedDeck.slides.length + idx + 1}`,
+        document: structuredClone(item.document),
+      })
+    );
+    const nextSlides = [...updatedDeck.slides, ...newSlides];
+    const lastIdx = nextSlides.length - 1;
+    set({
+      activeDeck: { ...updatedDeck, slides: nextSlides, updatedAt: new Date().toISOString() },
+      activeSlideIndex: lastIdx,
+      saveStatus: 'unsaved',
+    });
+    if (useUIStore.getState().activeWorkspace === 'deck' && newSlides[newSlides.length - 1]) {
+      loadSlideOntoBoard(newSlides[newSlides.length - 1]!.document);
+    }
+    return newSlides.length;
+  },
+
+  createDeckWithSlides: async (title, items) => {
+    const locale = useUIStore.getState().locale;
+    const now = new Date().toISOString();
+    const capped = items.slice(0, MAX_SLIDES_PER_DECK);
+    const slides =
+      capped.length > 0
+        ? capped.map((item, idx) =>
+            createLessonSlide({
+              title: item.title.trim() || (locale === 'th' ? `สไลด์ ${idx + 1}` : `Slide ${idx + 1}`),
+              document: structuredClone(item.document),
+            })
+          )
+        : [
+            createLessonSlide({
+              title: locale === 'th' ? 'สไลด์ 1' : 'Slide 1',
+              document: createEmptyDocument(locale),
+            }),
+          ];
+    const newDeck: LessonDeck = {
+      deckId: generateObjectId('deck'),
+      title: title.trim() || (locale === 'th' ? 'ชุดสื่อการสอนใหม่' : 'New Lesson Deck'),
+      description: '',
+      createdAt: now,
+      updatedAt: now,
+      revision: 0,
+      slides,
+    };
+    const saved = await get().repository.saveDeck(newDeck);
+    if (!saved.ok) {
+      set({ saveStatus: 'failed', statusMessage: saved.message });
+      return null;
+    }
+    broadcastDeckRevision(saved.data.deckId, saved.data.revision);
+    set({
+      activeDeck: saved.data,
+      activeSlideIndex: 0,
+      railOpen: true,
+      saveStatus: 'saved',
+      conflict: null,
+      presentationDrafts: {},
+      deckModalOpen: false,
+    });
+    useUIStore.getState().setActiveWorkspace('deck');
+    loadSlideOntoBoard(saved.data.slides[0]!.document);
+    useUIStore.getState().setActiveWorkspace('deck');
+    await get().refreshDecks();
+    return saved.data;
   },
 
   addCurrentBoardAsSlide: (title) => {

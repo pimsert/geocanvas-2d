@@ -33,10 +33,6 @@ import {
   Type,
   X,
 } from 'lucide-react';
-import {
-  MAX_REGULAR_SIDES,
-  MIN_REGULAR_SIDES,
-} from '../geometry/model/document';
 import { MESSAGES } from '../i18n/messages';
 import { parseAndCompileCommand } from '../mathematics/commandRegistry';
 import { useDocumentStore } from '../stores/documentStore';
@@ -49,6 +45,7 @@ interface ToolDescriptor {
   labelKey: keyof (typeof MESSAGES)['en']['tools'];
   futureNoteKey?: 'comingPhase5';
   icon: typeof MousePointer2;
+  keywords?: string[];
 }
 
 interface ToolGroup {
@@ -77,7 +74,14 @@ const TOOL_GROUPS: ToolGroup[] = [
       { id: 'point', activeTool: 'point', available: true, labelKey: 'point', icon: Dot },
       { id: 'point_on_object', activeTool: 'point_on_object', available: true, labelKey: 'point_on_object', icon: Target },
       { id: 'intersect', activeTool: 'intersect', available: true, labelKey: 'intersect', icon: X },
-      { id: 'midpoint', activeTool: 'midpoint', available: true, labelKey: 'midpoint', icon: GitCommitHorizontal },
+      {
+        id: 'midpoint',
+        activeTool: 'midpoint',
+        available: true,
+        labelKey: 'midpoint',
+        icon: GitCommitHorizontal,
+        keywords: ['center', 'centre', 'circle center', 'conic center', 'จุดศูนย์กลาง', 'ศูนย์กลางวงกลม', 'จุดกึ่งกลาง'],
+      },
       { id: 'projection', activeTool: 'projection', available: true, labelKey: 'projection', icon: Crosshair },
     ],
   },
@@ -88,6 +92,7 @@ const TOOL_GROUPS: ToolGroup[] = [
     tools: [
       { id: 'line', activeTool: 'line', available: true, labelKey: 'line', icon: Slash },
       { id: 'segment', activeTool: 'segment', available: true, labelKey: 'segment', icon: Minus },
+      { id: 'segment_given_length', activeTool: 'segment_given_length', available: true, labelKey: 'segment_given_length', icon: Ruler },
       { id: 'ray', activeTool: 'ray', available: true, labelKey: 'ray', icon: MoveUpRight },
       { id: 'vector', activeTool: 'vector', available: true, labelKey: 'vector', icon: ArrowUpRight },
     ],
@@ -112,6 +117,12 @@ const TOOL_GROUPS: ToolGroup[] = [
       { id: 'circle_center_point', activeTool: 'circle_center_point', available: true, labelKey: 'circle_center_point', icon: Circle },
       { id: 'circle_center_radius', activeTool: 'circle_center_radius', available: true, labelKey: 'circle_center_radius', icon: CircleDot },
       { id: 'circle_three_points', activeTool: 'circle_three_points', available: true, labelKey: 'circle_three_points', icon: Disc },
+      { id: 'compass', activeTool: 'compass', available: true, labelKey: 'compass', icon: Compass },
+      { id: 'semicircle', activeTool: 'semicircle', available: true, labelKey: 'semicircle', icon: Circle },
+      { id: 'circular_arc', activeTool: 'circular_arc', available: true, labelKey: 'circular_arc', icon: Spline },
+      { id: 'circumcircular_arc', activeTool: 'circumcircular_arc', available: true, labelKey: 'circumcircular_arc', icon: Spline },
+      { id: 'circular_sector', activeTool: 'circular_sector', available: true, labelKey: 'circular_sector', icon: Disc },
+      { id: 'circumcircular_sector', activeTool: 'circumcircular_sector', available: true, labelKey: 'circumcircular_sector', icon: Disc },
       { id: 'tangent', activeTool: 'tangent', available: true, labelKey: 'tangent', icon: Slash },
     ],
   },
@@ -180,8 +191,24 @@ const TOOL_GROUPS: ToolGroup[] = [
     labelEn: 'Measure',
     tools: [
       { id: 'angle', activeTool: 'angle', available: true, labelKey: 'angle', icon: Compass },
+      { id: 'angle_given_size', activeTool: 'angle_given_size', available: true, labelKey: 'angle_given_size', icon: RotateCw },
       { id: 'distance', activeTool: 'distance', available: true, labelKey: 'distance', icon: Ruler },
-      { id: 'area', activeTool: 'area', available: true, labelKey: 'area', icon: Square },
+      {
+        id: 'area',
+        activeTool: 'area',
+        available: true,
+        labelKey: 'area',
+        icon: Square,
+        keywords: ['area', 'sector area', 'polygon area', 'circle area', 'พื้นที่', 'พื้นที่ภาควงกลม', 'พื้นที่เซกเตอร์'],
+      },
+      {
+        id: 'perimeter',
+        activeTool: 'perimeter',
+        available: true,
+        labelKey: 'perimeter',
+        icon: Circle,
+        keywords: ['perimeter', 'circumference', 'arc length', 'sector perimeter', 'ความยาวส่วนโค้ง', 'เส้นรอบรูป', 'เส้นรอบวง', 'ภาควงกลม'],
+      },
       { id: 'slope', activeTool: 'slope', available: true, labelKey: 'slope', icon: TrendingUp },
     ],
   },
@@ -204,24 +231,13 @@ export function Toolbar() {
   const setActiveTool = useUIStore((s) => s.setActiveTool);
   const locale = useUIStore((s) => s.locale);
 
-  const circleRadiusInput = useUIStore((s) => s.circleRadiusInput);
-  const setCircleRadiusInput = useUIStore((s) => s.setCircleRadiusInput);
-  const regularSidesInput = useUIStore((s) => s.regularSidesInput);
-  const setRegularSidesInput = useUIStore((s) => s.setRegularSidesInput);
-  const regularOrientationInput = useUIStore((s) => s.regularOrientationInput);
-  const setRegularOrientationInput = useUIStore((s) => s.setRegularOrientationInput);
   const textInput = useUIStore((s) => s.textInput);
   const setTextInput = useUIStore((s) => s.setTextInput);
   const textContentTypeInput = useUIStore((s) => s.textContentTypeInput);
   const setTextContentTypeInput = useUIStore((s) => s.setTextContentTypeInput);
   const markerCountInput = useUIStore((s) => s.markerCountInput);
   const setMarkerCountInput = useUIStore((s) => s.setMarkerCountInput);
-  const rotateAngleInput = useUIStore((s) => s.rotateAngleInput);
-  const setRotateAngleInput = useUIStore((s) => s.setRotateAngleInput);
-  const dilateFactorInput = useUIStore((s) => s.dilateFactorInput);
-  const setDilateFactorInput = useUIStore((s) => s.setDilateFactorInput);
   const setSelectedId = useUIStore((s) => s.setSelectedId);
-  const setInspectorOpen = useUIStore((s) => s.setInspectorOpen);
 
   const [conicEqInput, setConicEqInput] = useState('5*x^2 + 6*x*y + 5*y^2 = 8');
   const [conicError, setConicError] = useState<string | null>(null);
@@ -233,6 +249,10 @@ export function Toolbar() {
   const [ineqInput, setIneqInput] = useState('x^2 + y^2 <= 4');
   const [ineqError, setIneqError] = useState<string | null>(null);
   const [openGroupId, setOpenGroupId] = useState<string | null>(null);
+  const openGroupIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    openGroupIdRef.current = openGroupId;
+  }, [openGroupId]);
   const [toolSearch, setToolSearch] = useState('');
   const [lastUsedByGroup, setLastUsedByGroup] = useState<Record<string, ActiveTool>>(() => {
     const initial: Record<string, ActiveTool> = {};
@@ -254,16 +274,17 @@ export function Toolbar() {
     };
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        setOpenGroupId((currentOpen) => {
-          if (currentOpen) {
-            const trigger = groupTriggerRefs.current[currentOpen];
-            if (trigger) {
-              requestAnimationFrame(() => trigger.focus());
-            }
+        const currentOpen = openGroupIdRef.current;
+        if (currentOpen) {
+          e.preventDefault();
+          e.stopPropagation();
+          setOpenGroupId(null);
+          setToolSearch('');
+          const trigger = groupTriggerRefs.current[currentOpen];
+          if (trigger) {
+            requestAnimationFrame(() => trigger.focus());
           }
-          return null;
-        });
-        setToolSearch('');
+        }
       }
     };
     document.addEventListener('mousedown', handleOutsideClick);
@@ -294,6 +315,7 @@ export function Toolbar() {
           thLabel.includes(q) ||
           enLabel.includes(q) ||
           tool.id.toLowerCase().includes(q) ||
+          (tool.keywords?.some((kw) => kw.toLowerCase().includes(q)) ?? false) ||
           g.labelTh.toLowerCase().includes(q) ||
           g.labelEn.toLowerCase().includes(q)
         ) {
@@ -316,7 +338,6 @@ export function Toolbar() {
       useDocumentStore.getState().commitBatchCreate(res.created, 'Create inequality region');
       if (res.selectId) {
         setSelectedId(res.selectId);
-        setInspectorOpen(true);
       }
       setActiveTool('select');
     }
@@ -334,7 +355,6 @@ export function Toolbar() {
       useDocumentStore.getState().commitBatchCreate(res.created, 'Create implicit curve');
       if (res.selectId) {
         setSelectedId(res.selectId);
-        setInspectorOpen(true);
       }
       setActiveTool('select');
     }
@@ -353,7 +373,6 @@ export function Toolbar() {
       useDocumentStore.getState().commitBatchCreate(res.created, 'Create polar curve');
       if (res.selectId) {
         setSelectedId(res.selectId);
-        setInspectorOpen(true);
       }
       setActiveTool('select');
     }
@@ -371,7 +390,6 @@ export function Toolbar() {
       useDocumentStore.getState().commitBatchCreate(res.created, 'Create general conic');
       if (res.selectId) {
         setSelectedId(res.selectId);
-        setInspectorOpen(true);
       }
       setActiveTool('select');
     }
@@ -575,84 +593,6 @@ export function Toolbar() {
         </div>
       </nav>
 
-      {activeTool === 'circle_center_radius' && (
-        <div
-          data-testid="tool-params-radius"
-          className="px-3 py-1.5 border-t border-slate-200/70 dark:border-slate-800 flex items-center gap-2 text-xs bg-white/80 dark:bg-slate-900"
-        >
-          <label htmlFor="param-radius-input" className="font-medium text-slate-600 dark:text-slate-300">
-            {t.tools.radiusLabel}:
-          </label>
-          <input
-            id="param-radius-input"
-            data-testid="param-radius-input"
-            type="number"
-            min={0.1}
-            max={10000}
-            step={0.5}
-            value={circleRadiusInput}
-            onChange={(e) => setCircleRadiusInput(Number(e.target.value))}
-            className="w-24 px-2 py-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 font-mono-math text-xs"
-          />
-        </div>
-      )}
-
-      {activeTool === 'regular_polygon' && (
-        <div
-          data-testid="tool-params-regular"
-          className="px-3 py-1.5 border-t border-slate-200/70 dark:border-slate-800 flex items-center gap-3 text-xs bg-white/80 dark:bg-slate-900 flex-wrap"
-        >
-          <div className="flex items-center gap-1.5">
-            <label htmlFor="param-sides-input" className="font-medium text-slate-600 dark:text-slate-300">
-              {t.tools.sidesLabel} ({MIN_REGULAR_SIDES}–{MAX_REGULAR_SIDES}):
-            </label>
-            <input
-              id="param-sides-input"
-              data-testid="param-sides-input"
-              type="number"
-              min={MIN_REGULAR_SIDES}
-              max={MAX_REGULAR_SIDES}
-              step={1}
-              value={regularSidesInput}
-              onChange={(e) => {
-                const n = Math.max(
-                  MIN_REGULAR_SIDES,
-                  Math.min(MAX_REGULAR_SIDES, Math.round(Number(e.target.value) || 3))
-                );
-                setRegularSidesInput(n);
-              }}
-              className="w-16 px-2 py-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 font-mono-math text-xs"
-            />
-          </div>
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              data-testid="param-orient-ccw"
-              onClick={() => setRegularOrientationInput('ccw')}
-              className={`px-2 py-1 rounded border text-xs cursor-pointer ${
-                regularOrientationInput === 'ccw'
-                  ? 'bg-indigo-600 text-white border-indigo-600'
-                  : 'bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-700'
-              }`}
-            >
-              {t.tools.ccw}
-            </button>
-            <button
-              type="button"
-              data-testid="param-orient-cw"
-              onClick={() => setRegularOrientationInput('cw')}
-              className={`px-2 py-1 rounded border text-xs cursor-pointer ${
-                regularOrientationInput === 'cw'
-                  ? 'bg-indigo-600 text-white border-indigo-600'
-                  : 'bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-700'
-              }`}
-            >
-              {t.tools.cw}
-            </button>
-          </div>
-        </div>
-      )}
-
       {activeTool === 'text' && (
         <div
           data-testid="tool-params-text"
@@ -708,46 +648,6 @@ export function Toolbar() {
               {n}
             </button>
           ))}
-        </div>
-      )}
-
-      {activeTool === 'rotate' && (
-        <div
-          data-testid="tool-params-rotate"
-          className="px-3 py-1.5 border-t border-slate-200/70 dark:border-slate-800 flex items-center gap-2 text-xs bg-white/80 dark:bg-slate-900"
-        >
-          <label htmlFor="param-rotate-input" className="font-medium text-slate-600 dark:text-slate-300">
-            {t.tools.rotateAngleLabel}:
-          </label>
-          <input
-            id="param-rotate-input"
-            data-testid="param-rotate-input"
-            type="text"
-            maxLength={100}
-            value={rotateAngleInput}
-            onChange={(e) => setRotateAngleInput(e.target.value)}
-            className="w-36 px-2 py-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 font-mono-math text-xs"
-          />
-        </div>
-      )}
-
-      {activeTool === 'dilate' && (
-        <div
-          data-testid="tool-params-dilate"
-          className="px-3 py-1.5 border-t border-slate-200/70 dark:border-slate-800 flex items-center gap-2 text-xs bg-white/80 dark:bg-slate-900"
-        >
-          <label htmlFor="param-dilate-input" className="font-medium text-slate-600 dark:text-slate-300">
-            {t.tools.dilateFactorLabel}:
-          </label>
-          <input
-            id="param-dilate-input"
-            data-testid="param-dilate-input"
-            type="text"
-            maxLength={100}
-            value={dilateFactorInput}
-            onChange={(e) => setDilateFactorInput(e.target.value)}
-            className="w-36 px-2 py-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 font-mono-math text-xs"
-          />
         </div>
       )}
 

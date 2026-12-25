@@ -15,7 +15,6 @@ import {
   DEFAULT_SLIDER_STYLE,
   DEFAULT_TEXT_STYLE,
   DEFAULT_VECTOR_STYLE,
-  MAX_NUMERIC_RADIUS,
   MAX_REGULAR_SIDES,
   MAX_TEXT_LENGTH,
   MIN_REGULAR_SIDES,
@@ -36,8 +35,13 @@ import {
   type ObjectId,
   type TriangleCenterType,
 } from '../geometry/model/document';
-import { extractReferencedSymbols, parseExpression } from '../mathematics/expressionEngine';
 import { validateLatexInput } from '../mathematics/latexSafety';
+import {
+  intersectCirclePolygonBoundary,
+  intersectLinearPolygonBoundary,
+  intersectPolygonPolygonBoundary,
+  type LinearGeometry,
+} from '../geometry/constructions/intersections';
 import {
   computeRegularPolygonVertices,
   evaluateDocument,
@@ -46,8 +50,12 @@ import {
   type Vec2,
 } from '../geometry/evaluation/evaluator';
 import { computeCircumcenter, distance2D, epsLen } from '../geometry/validation/tolerances';
+import {
+  buildDynamicCircleFromLinearOrEdge,
+  buildPolygonInteriorAngles,
+} from '../geometry/constructions/parameterConstructions';
 import type { ToolPreview } from '../stores/runtimeStore';
-import type { ActiveTool } from '../stores/uiStore';
+import type { ActiveTool, PendingToolParamRequest } from '../stores/uiStore';
 import type { Locale } from '../i18n/messages';
 
 export interface ToolClickContext {
@@ -63,6 +71,7 @@ export interface ToolClickContext {
   markerCount?: 1 | 2 | 3;
   rotateAngleExpr?: string;
   dilateFactorExpr?: string;
+  useParameterDialog?: boolean;
 }
 
 export interface ToolActionResult {
@@ -74,6 +83,7 @@ export interface ToolActionResult {
   canFinishPolygon: boolean;
   hasInProgressStep: boolean;
   invalidMessage?: string;
+  requestParam?: PendingToolParamRequest;
 }
 
 /**
@@ -83,6 +93,7 @@ export class ToolController {
   private tool: ActiveTool = 'select';
   private pickedPointIds: ObjectId[] = [];
   private pickedRefIds: ObjectId[] = [];
+  private pickedRefEdgeIndex: number | undefined = undefined;
   private stagedPoints: FreePointObject[] = [];
 
   getActiveTool(): ActiveTool {
@@ -105,7 +116,112 @@ export class ToolController {
   cancel(): void {
     this.pickedPointIds = [];
     this.pickedRefIds = [];
+    this.pickedRefEdgeIndex = undefined;
     this.stagedPoints = [];
+  }
+
+  public findClosestPolygonEdge(
+    doc: GeometryDocument,
+    polygonId: ObjectId,
+    world: Vec2
+  ): { edgeIndex: number; p1: Vec2; p2: Vec2; dist: number } | null {
+    const evals = evaluateDocument(doc);
+    const ev = evals.get(polygonId);
+    if (!ev || ev.status !== 'defined') return null;
+    const verts =
+      (isPolygonKind(ev.kind) || (ev.kind === 'transformed_object' && ev.shapeKind === 'polygon')) &&
+      'vertices' in ev &&
+      ev.vertices &&
+      ev.vertices.length >= 3
+        ? ev.vertices
+        : null;
+    if (!verts) return null;
+
+    let best: { edgeIndex: number; p1: Vec2; p2: Vec2; dist: number } | null = null;
+    const n = verts.length;
+    for (let i = 0; i < n; i++) {
+      const a = verts[i]!;
+      const b = verts[(i + 1) % n]!;
+      const dx = b[0] - a[0];
+      const dy = b[1] - a[1];
+      const lenSq = dx * dx + dy * dy;
+      const t = lenSq > 1e-18 ? Math.max(0, Math.min(1, ((world[0] - a[0]) * dx + (world[1] - a[1]) * dy) / lenSq)) : 0;
+      const px = a[0] + t * dx;
+      const py = a[1] + t * dy;
+      const d = distance2D(world[0], world[1], px, py);
+      if (!best || d < best.dist) {
+        best = { edgeIndex: i, p1: a, p2: b, dist: d };
+      }
+    }
+    return best;
+  }
+
+  private countPolygonIntersections(doc: GeometryDocument, id1: ObjectId, id2: ObjectId): number {
+    const evals = evaluateDocument(doc);
+    const ev1 = evals.get(id1);
+    const ev2 = evals.get(id2);
+    if (!ev1 || !ev2 || ev1.status !== 'defined' || ev2.status !== 'defined') return 2;
+
+    const getPoly = (ev: EvaluatedObject): readonly Vec2[] | null =>
+      (isPolygonKind(ev.kind) || (ev.kind === 'transformed_object' && ev.shapeKind === 'polygon')) &&
+      'vertices' in ev &&
+      ev.vertices &&
+      ev.vertices.length >= 3
+        ? ev.vertices
+        : null;
+
+    const getLin = (ev: EvaluatedObject): LinearGeometry | null => {
+      if (isLinearKind(ev.kind) && 'p1' in ev && ev.p1 && ev.p2) {
+        const domain =
+          ev.kind === 'segment_two_points'
+            ? 'segment'
+            : ev.kind === 'ray_two_points'
+              ? 'ray'
+              : ev.kind === 'vector_two_points'
+                ? 'vector'
+                : 'line';
+        return { p1: ev.p1, p2: ev.p2, domain };
+      }
+      if (
+        ev.kind === 'transformed_object' &&
+        (ev.shapeKind === 'line' || ev.shapeKind === 'segment' || ev.shapeKind === 'ray' || ev.shapeKind === 'vector') &&
+        ev.p1 &&
+        ev.p2
+      ) {
+        return { p1: ev.p1, p2: ev.p2, domain: ev.shapeKind };
+      }
+      return null;
+    };
+
+    const getCir = (ev: EvaluatedObject) => {
+      if (
+        (isCircleKind(ev.kind) || (ev.kind === 'transformed_object' && ev.shapeKind === 'circle')) &&
+        'center' in ev &&
+        ev.center &&
+        ev.radius !== undefined
+      ) {
+        return { center: ev.center, radius: ev.radius };
+      }
+      if (ev.kind === 'circular_arc' && ev.arc) {
+        return { center: ev.arc.center, radius: ev.arc.radius };
+      }
+      return null;
+    };
+
+    const p1 = getPoly(ev1);
+    const p2 = getPoly(ev2);
+    const l1 = getLin(ev1);
+    const l2 = getLin(ev2);
+    const c1 = getCir(ev1);
+    const c2 = getCir(ev2);
+
+    let pts: Vec2[] = [];
+    if (l1 && p2) pts = intersectLinearPolygonBoundary(l1, p2);
+    else if (p1 && l2) pts = intersectLinearPolygonBoundary(l2, p1);
+    else if (c1 && p2) pts = intersectCirclePolygonBoundary(c1, p2);
+    else if (p1 && c2) pts = intersectCirclePolygonBoundary(c2, p1);
+    else if (p1 && p2) pts = intersectPolygonPolygonBoundary(p1, p2);
+    return Math.min(64, Math.max(2, pts.length));
   }
 
   private snapCoord(world: Vec2, doc: GeometryDocument): Vec2 {
@@ -233,6 +349,7 @@ export class ToolController {
         !targetDef ||
         (!isEffectiveLinear(doc, targetDef) &&
           !isEffectiveCircle(doc, targetDef) &&
+          targetDef.kind !== 'circular_arc' &&
           !isEffectivePolygon(doc, targetDef))
       ) {
         return {
@@ -292,18 +409,24 @@ export class ToolController {
       };
     }
 
-    // --- Phase 3 / A5.1C: Intersect (supports transformed lines & circles) ---
+    // --- Phase 3 / A5.1C / A4.7: Intersect (supports lines, circles, arcs, polygons & transformed equivalents) ---
     if (this.tool === 'intersect') {
       const hitDef = ctx.hitObjectId ? doc.objects[ctx.hitObjectId] : undefined;
-      if (!hitDef || (!isEffectiveLinear(doc, hitDef) && !isEffectiveCircle(doc, hitDef))) {
+      if (
+        !hitDef ||
+        (!isEffectiveLinear(doc, hitDef) &&
+          !isEffectiveCircle(doc, hitDef) &&
+          !isEffectivePolygon(doc, hitDef) &&
+          hitDef.kind !== 'circular_arc')
+      ) {
         return {
           preview: null,
           hint: this.stepHint(doc, locale),
           canFinishPolygon: false,
           hasInProgressStep: this.hasInProgressStep(),
           invalidMessage: isTh
-            ? 'กรุณาเลือกเส้นหรือวงกลม 2 วัตถุเพื่อหาจุดตัด'
-            : 'Please select two lines or circles to intersect',
+            ? 'กรุณาเลือกเส้น วงกลม หรือรูปหลายเหลี่ยม 2 วัตถุเพื่อหาจุดตัด'
+            : 'Please select two lines, circles, or polygons to intersect',
         };
       }
       if (this.pickedRefIds.length === 0) {
@@ -329,10 +452,15 @@ export class ToolController {
       }
       const firstDef = doc.objects[firstId]!;
       const bothLinear = isEffectiveLinear(doc, firstDef) && isEffectiveLinear(doc, hitDef);
+      const involvesPolygon = isEffectivePolygon(doc, firstDef) || isEffectivePolygon(doc, hitDef);
       const created: GeoObjectDefinition[] = [];
       const takenNames: string[] = [];
 
-      const count = bothLinear ? 1 : 2;
+      const count = bothLinear
+        ? 1
+        : involvesPolygon
+          ? this.countPolygonIntersections(doc, firstId, hitDef.id)
+          : 2;
       for (let b = 0; b < count; b++) {
         const name = generateNextPointName(this.allExistingNames(doc, takenNames));
         takenNames.push(name);
@@ -343,7 +471,7 @@ export class ToolController {
           parents: [firstId, hitDef.id],
           obj1: firstId,
           obj2: hitDef.id,
-          branchIndex: b as 0 | 1,
+          branchIndex: b,
           visible: true,
           auxiliary: false,
           locked: true,
@@ -362,10 +490,75 @@ export class ToolController {
       };
     }
 
-    // --- Phase 3: Midpoint (1 segment OR 2 points) & Perpendicular Bisector (1 segment OR 2 points) ---
+    // --- Phase 3 / A4.7 / A5.2: Midpoint & Center (circle/conic center, 1 segment, 1 polygon edge, OR 2 points) ---
     if (this.tool === 'midpoint' || this.tool === 'perpendicular_bisector') {
       const hitDef = ctx.hitObjectId ? doc.objects[ctx.hitObjectId] : undefined;
-      if (this.pickedPointIds.length === 0 && hitDef && hitDef.kind === 'segment_two_points') {
+      if (
+        this.tool === 'midpoint' &&
+        this.pickedPointIds.length === 0 &&
+        hitDef &&
+        (hitDef.kind === 'conic_parabola' ||
+          hitDef.kind === 'parabola_four_points' ||
+          (hitDef.kind === 'general_conic' &&
+            evaluateDocument(doc).get(hitDef.id)?.kind === 'general_conic' &&
+            (evaluateDocument(doc).get(hitDef.id) as { analysis?: { conicType?: string } })?.analysis?.conicType ===
+              'parabola'))
+      ) {
+        return {
+          preview: null,
+          hint: null,
+          canFinishPolygon: false,
+          hasInProgressStep: false,
+          invalidMessage: isTh
+            ? 'พาราโบลาไม่มีจุดศูนย์กลางจำกัด (ใช้คำสั่ง ConicFeature เพื่อหาจุดยอดหรือโฟกัส)'
+            : 'A parabola has no finite center (use ConicFeature for vertex or focus)',
+        };
+      }
+      if (
+        this.tool === 'midpoint' &&
+        this.pickedPointIds.length === 0 &&
+        hitDef &&
+        (isEffectiveCircle(doc, hitDef) ||
+          hitDef.kind === 'conic_ellipse' ||
+          hitDef.kind === 'conic_hyperbola' ||
+          hitDef.kind === 'general_conic' ||
+          hitDef.kind === 'conic_five_points')
+      ) {
+        const obj: GeoObjectDefinition = {
+          id: generateObjectId('ctr'),
+          name: generateNextPointName(this.allExistingNames(doc)),
+          kind: 'conic_feature',
+          parents: [hitDef.id],
+          conicId: hitDef.id,
+          role: 'center',
+          visible: true,
+          auxiliary: false,
+          locked: true,
+          style: { ...DEFAULT_CENTER_POINT_STYLE },
+        };
+        this.cancel();
+        return {
+          commitItems: [obj],
+          commitDescription: `Center of ${hitDef.name}`,
+          selectId: obj.id,
+          preview: null,
+          hint: null,
+          canFinishPolygon: false,
+          hasInProgressStep: false,
+        };
+      }
+      const polyEdge =
+        this.pickedPointIds.length === 0 && hitDef && isEffectivePolygon(doc, hitDef)
+          ? this.findClosestPolygonEdge(doc, hitDef.id, ctx.world)
+          : null;
+      if (
+        this.pickedPointIds.length === 0 &&
+        hitDef &&
+        (hitDef.kind === 'segment_two_points' ||
+          (hitDef.kind === 'transformed_object' && isEffectiveLinear(doc, hitDef)) ||
+          polyEdge !== null)
+      ) {
+        const edgeIndex = polyEdge?.edgeIndex;
         const obj: GeoObjectDefinition =
           this.tool === 'midpoint'
             ? {
@@ -374,6 +567,7 @@ export class ToolController {
                 kind: 'midpoint_segment',
                 parents: [hitDef.id],
                 segmentId: hitDef.id,
+                ...(edgeIndex !== undefined ? { edgeIndex } : {}),
                 visible: true,
                 auxiliary: false,
                 locked: true,
@@ -385,6 +579,7 @@ export class ToolController {
                 kind: 'perpendicular_bisector',
                 parents: [hitDef.id],
                 segmentId: hitDef.id,
+                ...(edgeIndex !== undefined ? { edgeIndex } : {}),
                 visible: true,
                 auxiliary: false,
                 locked: true,
@@ -462,30 +657,41 @@ export class ToolController {
       };
     }
 
-    // --- Phase 3: Point + Linear tools (perpendicular, parallel, projection) in EITHER order ---
+    // --- Phase 3 / A4.7: Point + Linear or Polygon Edge tools (perpendicular, parallel, projection) in EITHER order ---
     if (this.tool === 'perpendicular' || this.tool === 'parallel' || this.tool === 'projection') {
       const hitDef = ctx.hitObjectId ? doc.objects[ctx.hitObjectId] : undefined;
+      const isDirectLinear = Boolean(hitDef && isEffectiveLinear(doc, hitDef));
+      const polyEdge =
+        hitDef && isEffectivePolygon(doc, hitDef)
+          ? this.findClosestPolygonEdge(doc, hitDef.id, ctx.world)
+          : null;
+      const isLinearOrEdge = isDirectLinear || polyEdge !== null;
 
-      if (hitDef && isEffectiveLinear(doc, hitDef) && this.pickedRefIds.length === 0) {
+      if (hitDef && isLinearOrEdge && this.pickedRefIds.length === 0) {
         this.pickedRefIds.push(hitDef.id);
+        this.pickedRefEdgeIndex = polyEdge?.edgeIndex;
       } else if (this.pickedPointIds.length === 0) {
         const pick = this.resolveOrStagePoint(ctx);
         this.pickedPointIds.push(pick.id);
-      } else if (hitDef && isEffectiveLinear(doc, hitDef)) {
+      } else if (hitDef && isLinearOrEdge) {
         this.pickedRefIds = [hitDef.id];
+        this.pickedRefEdgeIndex = polyEdge?.edgeIndex;
       } else {
         return {
           preview: null,
           hint: this.stepHint(doc, locale),
           canFinishPolygon: false,
           hasInProgressStep: true,
-          invalidMessage: isTh ? 'กรุณาคลิกเลือกเส้นตรงหรือส่วนของเส้นตรงอ้างอิง' : 'Please select a reference line or segment',
+          invalidMessage: isTh
+            ? 'กรุณาคลิกเลือกเส้นตรง ส่วนของเส้นตรง หรือด้านของรูปหลายเหลี่ยมอ้างอิง'
+            : 'Please select a reference line, segment, or polygon edge',
         };
       }
 
       if (this.pickedPointIds.length === 1 && this.pickedRefIds.length === 1) {
         const pointId = this.pickedPointIds[0]!;
         const lineId = this.pickedRefIds[0]!;
+        const edgeIndex = this.pickedRefEdgeIndex;
         const obj: GeoObjectDefinition =
           this.tool === 'projection'
             ? {
@@ -495,6 +701,7 @@ export class ToolController {
                 parents: [pointId, lineId],
                 pointId,
                 lineId,
+                ...(edgeIndex !== undefined ? { edgeIndex } : {}),
                 visible: true,
                 auxiliary: false,
                 locked: true,
@@ -508,6 +715,7 @@ export class ToolController {
                   parents: [pointId, lineId],
                   pointId,
                   lineId,
+                  ...(edgeIndex !== undefined ? { edgeIndex } : {}),
                   visible: true,
                   auxiliary: false,
                   locked: true,
@@ -520,6 +728,7 @@ export class ToolController {
                   parents: [pointId, lineId],
                   pointId,
                   lineId,
+                  ...(edgeIndex !== undefined ? { edgeIndex } : {}),
                   visible: true,
                   auxiliary: false,
                   locked: true,
@@ -797,42 +1006,518 @@ export class ToolController {
       };
     }
 
-    // --- Phase 2: Circle Center + Radius ---
+    // --- Phase 2 / A5.1: Circle Center + Radius (opens unified contextual parameter dialog) ---
     if (this.tool === 'circle_center_radius') {
-      const r = ctx.circleRadius;
-      if (!Number.isFinite(r) || r <= 0 || r > MAX_NUMERIC_RADIUS) {
+      const centerPick = this.resolveOrStagePoint(ctx);
+      const centerObj =
+        doc.objects[centerPick.id] ?? this.stagedPoints.find((p) => p.id === centerPick.id);
+      const staged = [...this.stagedPoints];
+      const initialExpr =
+        Number.isFinite(ctx.circleRadius) && ctx.circleRadius > 0
+          ? String(ctx.circleRadius)
+          : '3';
+      this.cancel();
+      return {
+        preview: null,
+        hint: null,
+        canFinishPolygon: false,
+        hasInProgressStep: false,
+        requestParam: {
+          kind: 'circle_center_radius',
+          centerId: centerPick.id,
+          centerName: centerObj?.name ?? 'O',
+          stagedPoints: staged,
+          initialExpr,
+        },
+      };
+    }
+
+    // --- Phase A5.2: Segment with Given Length (Start point -> contextual parameter dialog) ---
+    if (this.tool === 'segment_given_length') {
+      const startPick = this.resolveOrStagePoint(ctx);
+      const startObj =
+        doc.objects[startPick.id] ?? this.stagedPoints.find((p) => p.id === startPick.id);
+      const staged = [...this.stagedPoints];
+      this.cancel();
+      return {
+        preview: null,
+        hint: null,
+        canFinishPolygon: false,
+        hasInProgressStep: false,
+        requestParam: {
+          kind: 'segment_given_length',
+          startId: startPick.id,
+          startName: startObj?.name ?? 'A',
+          stagedPoints: staged,
+          initialExpr: '4',
+        },
+      };
+    }
+
+    // --- Phase A5.2: Semicircle (2 endpoints) ---
+    if (this.tool === 'semicircle') {
+      const pick = this.resolveOrStagePoint(ctx);
+      if (this.pickedPointIds.length === 0) {
+        this.pickedPointIds.push(pick.id);
         return {
-          preview: null,
-          hint: null,
+          preview: this.buildPreview(ctx.world, ctx),
+          hint: isTh ? 'เลือกจุดปลายที่ 2 ของครึ่งวงกลม' : 'Select 2nd endpoint of semicircle',
           canFinishPolygon: false,
-          hasInProgressStep: false,
-          invalidMessage: isTh ? 'รัศมีต้องเป็นจำนวนจริงบวกที่มีค่าจำกัด' : 'Radius must be a finite positive number',
+          hasInProgressStep: true,
         };
       }
-      const centerPick = this.resolveOrStagePoint(ctx);
-      const name = generateNextNamedSeries('c', this.allExistingNames(doc));
-      const circleObj: GeoObjectDefinition = {
-        id: generateObjectId('cir'),
+      const p1 = this.pickedPointIds[0]!;
+      if (p1 === pick.id) {
+        return {
+          preview: this.buildPreview(ctx.world, ctx),
+          hint: null,
+          canFinishPolygon: false,
+          hasInProgressStep: true,
+          invalidMessage: isTh ? 'จุดปลายทั้งสองต้องต่างกัน' : 'Endpoints must be distinct',
+        };
+      }
+      const name = generateNextNamedSeries('arc', this.allExistingNames(doc));
+      const arcObj: GeoObjectDefinition = {
+        id: generateObjectId('arc'),
         name,
-        kind: 'circle_center_radius',
-        parents: [centerPick.id],
-        center: centerPick.id,
-        radius: r,
+        kind: 'circular_arc',
+        parents: [p1, pick.id],
+        arcMode: 'semicircle',
         visible: true,
         auxiliary: false,
         locked: false,
         style: { ...DEFAULT_CIRCLE_STYLE },
       };
-      const items: GeoObjectDefinition[] = [...this.stagedPoints, circleObj];
+      const items: GeoObjectDefinition[] = [...this.stagedPoints, arcObj];
       this.cancel();
       return {
         commitItems: items,
-        commitDescription: `Create circle ${name}`,
-        selectId: circleObj.id,
+        commitDescription: `Semicircle ${name}`,
+        selectId: arcObj.id,
         preview: null,
         hint: null,
         canFinishPolygon: false,
         hasInProgressStep: false,
+      };
+    }
+
+    // --- Phase A5.2 / A5.3: 3-point Circular Arc & Sector tools ---
+    if (
+      this.tool === 'circular_arc' ||
+      this.tool === 'circumcircular_arc' ||
+      this.tool === 'circular_sector' ||
+      this.tool === 'circumcircular_sector'
+    ) {
+      const isCenterStartEnd = this.tool === 'circular_arc' || this.tool === 'circular_sector';
+      const isSector = this.tool === 'circular_sector' || this.tool === 'circumcircular_sector';
+
+      // For center_start_end 3rd click, constrain new endpoint C onto the dynamic circle(A, B)
+      if (isCenterStartEnd && this.pickedPointIds.length === 2) {
+        const [aId, bId] = this.pickedPointIds as [ObjectId, ObjectId];
+        const hitDef = ctx.hitObjectId ? doc.objects[ctx.hitObjectId] : undefined;
+        const hitExistingPt = hitDef && isEffectivePoint(doc, hitDef) ? hitDef : undefined;
+        if (hitExistingPt && (hitExistingPt.id === aId || hitExistingPt.id === bId)) {
+          return {
+            preview: this.buildPreview(ctx.world, ctx),
+            hint: null,
+            canFinishPolygon: false,
+            hasInProgressStep: true,
+            invalidMessage: isTh ? 'กรุณาเลือกจุดที่ 3 ที่ต่างจากจุดเดิม' : 'Select a distinct 3rd point',
+          };
+        }
+
+        // Resolve coordinates of A and B (either from doc or stagedPoints)
+        const evals = evaluateDocument(doc);
+        const getPtXY = (id: ObjectId): Vec2 | null => {
+          const st = this.stagedPoints.find((p) => p.id === id);
+          if (st) return [st.x, st.y];
+          const ev = evals.get(id);
+          return ev && ev.status === 'defined' && 'x' in ev && ev.x !== undefined && ev.y !== undefined
+            ? [ev.x, ev.y]
+            : null;
+        };
+        const ptA = getPtXY(aId);
+        const ptB = getPtXY(bId);
+        if (!ptA || !ptB) {
+          this.cancel();
+          return {
+            preview: null,
+            hint: null,
+            canFinishPolygon: false,
+            hasInProgressStep: false,
+            invalidMessage: isTh ? 'ไม่สามารถคำนวณพิกัดจุดศูนย์กลางหรือจุดเริ่มต้นได้' : 'Could not evaluate center or start point',
+          };
+        }
+        const radiusAB = distance2D(ptA[0], ptA[1], ptB[0], ptB[1]);
+        const existingNames = this.allExistingNames(doc);
+        const extraHelpers: GeoObjectDefinition[] = [];
+        let endPointId: ObjectId;
+
+        if (hitExistingPt) {
+          const ptC = getPtXY(hitExistingPt.id);
+          const distAC = ptC ? distance2D(ptA[0], ptA[1], ptC[0], ptC[1]) : Infinity;
+          if (Math.abs(distAC - radiusAB) <= epsLen(Math.max(radiusAB, 1)) * 10) {
+            // Already lies on circle(A, B)
+            endPointId = hitExistingPt.id;
+          } else {
+            // Preserve existing off-circle point C and create a dynamic projected endpoint on circle(A, B)
+            const helperCirId = generateObjectId('cir');
+            const helperCirName = generateNextNamedSeries('arcCir_', existingNames);
+            existingNames.push(helperCirName);
+            extraHelpers.push({
+              id: helperCirId,
+              name: helperCirName,
+              kind: 'circle_center_point',
+              parents: [aId, bId],
+              center: aId,
+              through: bId,
+              visible: false,
+              auxiliary: true,
+              locked: true,
+              style: { ...DEFAULT_CIRCLE_STYLE, labelVisible: false },
+            });
+            const helperRayId = generateObjectId('ray');
+            const helperRayName = generateNextNamedSeries('arcRay_', existingNames);
+            existingNames.push(helperRayName);
+            extraHelpers.push({
+              id: helperRayId,
+              name: helperRayName,
+              kind: 'ray_two_points',
+              parents: [aId, hitExistingPt.id],
+              origin: aId,
+              through: hitExistingPt.id,
+              visible: false,
+              auxiliary: true,
+              locked: true,
+              style: { ...DEFAULT_RAY_STYLE, labelVisible: false },
+            });
+            const projId = generateObjectId('int');
+            const projName = generateNextPointName(existingNames);
+            existingNames.push(projName);
+            extraHelpers.push({
+              id: projId,
+              name: projName,
+              kind: 'intersection_point',
+              parents: [helperRayId, helperCirId],
+              obj1: helperRayId,
+              obj2: helperCirId,
+              branchIndex: 0,
+              visible: true,
+              auxiliary: false,
+              locked: true,
+              style: { ...DEFAULT_DERIVED_POINT_STYLE },
+            });
+            endPointId = projId;
+          }
+        } else {
+          // New endpoint C -> constrained point_on_object on hidden dynamic helper circle(A, B)
+          const helperCirId = generateObjectId('cir');
+          const helperCirName = generateNextNamedSeries('arcCir_', existingNames);
+          existingNames.push(helperCirName);
+          extraHelpers.push({
+            id: helperCirId,
+            name: helperCirName,
+            kind: 'circle_center_point',
+            parents: [aId, bId],
+            center: aId,
+            through: bId,
+            visible: false,
+            auxiliary: true,
+            locked: true,
+            style: { ...DEFAULT_CIRCLE_STYLE, labelVisible: false },
+          });
+          const rawTheta = Math.atan2(ctx.world[1] - ptA[1], ctx.world[0] - ptA[0]);
+          const theta = ((rawTheta % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+          const cId = generateObjectId('pt');
+          const cName = generateNextPointName(existingNames);
+          existingNames.push(cName);
+          extraHelpers.push({
+            id: cId,
+            name: cName,
+            kind: 'point_on_object',
+            parents: [helperCirId],
+            targetId: helperCirId,
+            paramType: 'circle',
+            parameter: theta,
+            visible: true,
+            auxiliary: false,
+            locked: false,
+            style: { ...DEFAULT_CONSTRAINED_POINT_STYLE },
+          });
+          endPointId = cId;
+        }
+
+        const name = generateNextNamedSeries(isSector ? 'sec' : 'arc', existingNames);
+        const obj: GeoObjectDefinition = isSector
+          ? {
+              id: generateObjectId('sec'),
+              name,
+              kind: 'circular_sector',
+              parents: [aId, bId, endPointId],
+              sectorMode: 'center_start_end',
+              visible: true,
+              auxiliary: false,
+              locked: false,
+              style: { ...DEFAULT_CIRCLE_STYLE, fillOpacity: 0.2 },
+            }
+          : {
+              id: generateObjectId('arc'),
+              name,
+              kind: 'circular_arc',
+              parents: [aId, bId, endPointId],
+              arcMode: 'center_start_end',
+              visible: true,
+              auxiliary: false,
+              locked: false,
+              style: { ...DEFAULT_CIRCLE_STYLE },
+            };
+        const items: GeoObjectDefinition[] = [...this.stagedPoints, ...extraHelpers, obj];
+        this.cancel();
+        return {
+          commitItems: items,
+          commitDescription: `Create ${name}`,
+          selectId: obj.id,
+          preview: null,
+          hint: null,
+          canFinishPolygon: false,
+          hasInProgressStep: false,
+        };
+      }
+
+      const pick = this.resolveOrStagePoint(ctx);
+      if (this.pickedPointIds.includes(pick.id)) {
+        return {
+          preview: this.buildPreview(ctx.world, ctx),
+          hint: null,
+          canFinishPolygon: false,
+          hasInProgressStep: true,
+          invalidMessage: isTh ? 'กรุณาเลือกจุด 3 จุดที่แตกต่างกัน' : 'Select 3 distinct points',
+        };
+      }
+      this.pickedPointIds.push(pick.id);
+      if (this.pickedPointIds.length < 3) {
+        return {
+          preview: this.buildPreview(ctx.world, ctx),
+          hint: isTh
+            ? isCenterStartEnd
+              ? this.pickedPointIds.length === 1
+                ? 'เลือกจุดเริ่มต้นบนส่วนโค้ง (2/3)'
+                : 'คลิกกำหนดจุดสิ้นสุดบนวงกลม (3/3)'
+              : `เลือกจุดที่ ${this.pickedPointIds.length + 1}/3`
+            : isCenterStartEnd
+              ? this.pickedPointIds.length === 1
+                ? 'Select arc start point (2/3)'
+                : 'Click to place constrained endpoint on the circle (3/3)'
+              : `Select point ${this.pickedPointIds.length + 1}/3`,
+          canFinishPolygon: false,
+          hasInProgressStep: true,
+        };
+      }
+      const [a, b, c] = this.pickedPointIds as [ObjectId, ObjectId, ObjectId];
+      const name = generateNextNamedSeries(isSector ? 'sec' : 'arc', this.allExistingNames(doc));
+      const obj: GeoObjectDefinition = isSector
+        ? {
+            id: generateObjectId('sec'),
+            name,
+            kind: 'circular_sector',
+            parents: [a, b, c],
+            sectorMode: 'three_points',
+            visible: true,
+            auxiliary: false,
+            locked: false,
+            style: { ...DEFAULT_CIRCLE_STYLE, fillOpacity: 0.2 },
+          }
+        : {
+            id: generateObjectId('arc'),
+            name,
+            kind: 'circular_arc',
+            parents: [a, b, c],
+            arcMode: 'three_points',
+            visible: true,
+            auxiliary: false,
+            locked: false,
+            style: { ...DEFAULT_CIRCLE_STYLE },
+          };
+      const items: GeoObjectDefinition[] = [...this.stagedPoints, obj];
+      this.cancel();
+      return {
+        commitItems: items,
+        commitDescription: `Create ${name}`,
+        selectId: obj.id,
+        preview: null,
+        hint: null,
+        canFinishPolygon: false,
+        hasInProgressStep: false,
+      };
+    }
+
+    // --- Phase A5.2: Compass tool (Segment / Polygon Edge / 2 Points -> Center) ---
+    if (this.tool === 'compass') {
+      const hitDef = ctx.hitObjectId ? doc.objects[ctx.hitObjectId] : undefined;
+      if (this.pickedRefIds.length === 0 && this.pickedPointIds.length === 0) {
+        const polyEdge =
+          hitDef && !isEffectiveLinear(doc, hitDef) && isEffectivePolygon(doc, hitDef)
+            ? this.findClosestPolygonEdge(doc, hitDef.id, ctx.world)
+            : null;
+        if (hitDef && (isEffectiveLinear(doc, hitDef) || polyEdge !== null)) {
+          this.pickedRefIds.push(hitDef.id);
+          if (polyEdge !== null) {
+            this.pickedRefEdgeIndex = polyEdge.edgeIndex;
+          }
+          return {
+            preview: null,
+            hint: isTh
+              ? `เลือกจุดศูนย์กลางวงกลม (รัศมีจาก ${hitDef.name})`
+              : `Select circle center (radius from ${hitDef.name})`,
+            canFinishPolygon: false,
+            hasInProgressStep: true,
+          };
+        }
+        const p1 = this.resolveOrStagePoint(ctx);
+        this.pickedPointIds.push(p1.id);
+        return {
+          preview: this.buildPreview(ctx.world, ctx),
+          hint: isTh ? 'เลือกจุดที่ 2 เพื่อกำหนดรัศมี' : 'Select 2nd point for compass radius',
+          canFinishPolygon: false,
+          hasInProgressStep: true,
+        };
+      }
+      if (this.pickedRefIds.length === 1) {
+        const centerPick = this.resolveOrStagePoint(ctx);
+        const built = buildDynamicCircleFromLinearOrEdge({
+          centerId: centerPick.id,
+          sourceId: this.pickedRefIds[0]!,
+          edgeIndex: this.pickedRefEdgeIndex ?? undefined,
+          doc,
+          locale,
+          stagedPoints: [...this.stagedPoints],
+        });
+        this.cancel();
+        if (!built.ok) {
+          return {
+            preview: null,
+            hint: null,
+            canFinishPolygon: false,
+            hasInProgressStep: false,
+            invalidMessage: built.error,
+          };
+        }
+        return {
+          commitItems: built.items,
+          commitDescription: built.description,
+          selectId: built.selectId,
+          preview: null,
+          hint: null,
+          canFinishPolygon: false,
+          hasInProgressStep: false,
+        };
+      }
+      // 2-point radius path: pick 2nd point, then 3rd point as center
+      const pick = this.resolveOrStagePoint(ctx);
+      if (this.pickedPointIds.length === 1) {
+        if (this.pickedPointIds[0] === pick.id) {
+          return {
+            preview: this.buildPreview(ctx.world, ctx),
+            hint: null,
+            canFinishPolygon: false,
+            hasInProgressStep: true,
+            invalidMessage: isTh ? 'จุดทั้งสองต้องต่างกัน' : 'Radius endpoints must be distinct',
+          };
+        }
+        this.pickedPointIds.push(pick.id);
+        return {
+          preview: this.buildPreview(ctx.world, ctx),
+          hint: isTh ? 'เลือกจุดศูนย์กลางวงกลม' : 'Select circle center point',
+          canFinishPolygon: false,
+          hasInProgressStep: true,
+        };
+      }
+      const [r1, r2] = this.pickedPointIds as [ObjectId, ObjectId];
+      const existingNames = this.allExistingNames(doc);
+      const distName = generateNextNamedSeries('dist_', existingNames);
+      const distId = generateObjectId('msr');
+      const distHelper: GeoObjectDefinition = {
+        id: distId,
+        name: distName,
+        kind: 'measurement',
+        parents: [r1, r2],
+        metric: 'distance_points',
+        visible: false,
+        auxiliary: true,
+        locked: true,
+        style: { ...DEFAULT_POINT_STYLE, labelVisible: false },
+      };
+      const cName = generateNextNamedSeries('c', [...existingNames, distName]);
+      const cirObj: GeoObjectDefinition = {
+        id: generateObjectId('cir'),
+        name: cName,
+        kind: 'circle_center_radius',
+        parents: Array.from(new Set([pick.id, distId])),
+        center: pick.id,
+        radius: 1,
+        radiusExpr: distName,
+        visible: true,
+        auxiliary: false,
+        locked: false,
+        style: { ...DEFAULT_CIRCLE_STYLE },
+      };
+      const items: GeoObjectDefinition[] = [...this.stagedPoints, distHelper, cirObj];
+      this.cancel();
+      return {
+        commitItems: items,
+        commitDescription: `Compass circle ${cName}`,
+        selectId: cirObj.id,
+        preview: null,
+        hint: null,
+        canFinishPolygon: false,
+        hasInProgressStep: false,
+      };
+    }
+
+    // --- Phase A5.1: Angle with Given Size (Arm point → Vertex → contextual parameter dialog) ---
+    if (this.tool === 'angle_given_size') {
+      const pick = this.resolveOrStagePoint(ctx);
+      if (this.pickedPointIds.length === 0) {
+        this.pickedPointIds.push(pick.id);
+        return {
+          preview: this.buildPreview(ctx.world, ctx),
+          hint: isTh
+            ? `เลือกจุดยอดมุม (จุดแขน: ${doc.objects[pick.id]?.name ?? this.stagedPoints.find((p) => p.id === pick.id)?.name ?? ''})`
+            : `Select vertex point (arm: ${doc.objects[pick.id]?.name ?? this.stagedPoints.find((p) => p.id === pick.id)?.name ?? ''})`,
+          canFinishPolygon: false,
+          hasInProgressStep: true,
+        };
+      }
+      const armId = this.pickedPointIds[0]!;
+      if (armId === pick.id) {
+        return {
+          preview: this.buildPreview(ctx.world, ctx),
+          hint: this.stepHint(doc, locale),
+          canFinishPolygon: false,
+          hasInProgressStep: true,
+          invalidMessage: isTh
+            ? 'จุดยอดมุมต้องต่างจากจุดแขนเริ่มต้น'
+            : 'Vertex must be distinct from the arm point',
+        };
+      }
+      const armObj = doc.objects[armId] ?? this.stagedPoints.find((p) => p.id === armId);
+      const vertexObj = doc.objects[pick.id] ?? this.stagedPoints.find((p) => p.id === pick.id);
+      const staged = [...this.stagedPoints];
+      this.cancel();
+      return {
+        preview: null,
+        hint: null,
+        canFinishPolygon: false,
+        hasInProgressStep: false,
+        requestParam: {
+          kind: 'angle_given_size',
+          armId,
+          armName: armObj?.name ?? 'A',
+          vertexId: pick.id,
+          vertexName: vertexObj?.name ?? 'B',
+          stagedPoints: staged,
+          initialExpr: '45°',
+        },
       };
     }
 
@@ -864,6 +1549,29 @@ export class ToolController {
           canFinishPolygon: false,
           hasInProgressStep: true,
           invalidMessage: isTh ? 'ไม่สามารถเลือกจุดเดิมซ้ำเป็นจุดที่ 2 ได้' : 'Second point must be distinct from the first point',
+        };
+      }
+
+      if (this.tool === 'regular_polygon' && ctx.useParameterDialog) {
+        const p1Obj = doc.objects[firstId] ?? this.stagedPoints.find((p) => p.id === firstId);
+        const p2Obj = doc.objects[pick.id] ?? this.stagedPoints.find((p) => p.id === pick.id);
+        const staged = [...this.stagedPoints];
+        this.cancel();
+        return {
+          preview: null,
+          hint: null,
+          canFinishPolygon: false,
+          hasInProgressStep: false,
+          requestParam: {
+            kind: 'regular_polygon',
+            p1Id: firstId,
+            p2Id: pick.id,
+            p1Name: p1Obj?.name ?? 'A',
+            p2Name: p2Obj?.name ?? 'B',
+            stagedPoints: staged,
+            initialSides: ctx.regularSides,
+            initialOrientation: ctx.regularOrientation,
+          },
         };
       }
 
@@ -1026,23 +1734,76 @@ export class ToolController {
       };
     }
 
-    // --- Phase 4 / A5.1C: Area measurement ---
+    // --- Phase 4 / A5.1C / A5.2: Area measurement (Polygon, Circle, Circular Sector) ---
     if (this.tool === 'area') {
       const hitObj = ctx.hitObjectId ? doc.objects[ctx.hitObjectId] : undefined;
-      if (!hitObj || (!isEffectivePolygon(doc, hitObj) && !isEffectiveCircle(doc, hitObj))) {
+      if (
+        !hitObj ||
+        (!isEffectivePolygon(doc, hitObj) &&
+          !isEffectiveCircle(doc, hitObj) &&
+          hitObj.kind !== 'circular_sector')
+      ) {
         return {
           preview: null,
           hint: null,
           canFinishPolygon: false,
           hasInProgressStep: false,
           invalidMessage: isTh
-            ? 'กรุณาคลิกรูปหลายเหลี่ยมหรือวงกลมเพื่อวัดพื้นที่'
-            : 'Click a polygon or circle to measure area',
+            ? 'กรุณาคลิกรูปหลายเหลี่ยม วงกลม หรือภาควงกลมเพื่อวัดพื้นที่'
+            : 'Click a polygon, circle, or sector to measure area',
         };
       }
       const existingNames = this.allExistingNames(doc);
       const name = generateNextNamedSeries('area', existingNames);
-      const metric = isEffectiveCircle(doc, hitObj) ? 'circle_area' : 'polygon_area';
+      const metric =
+        isEffectiveCircle(doc, hitObj) || hitObj.kind === 'circular_sector'
+          ? 'circle_area'
+          : 'polygon_area';
+      const meas: GeoObjectDefinition = {
+        id: generateObjectId('meas'),
+        name,
+        kind: 'measurement',
+        parents: [hitObj.id],
+        metric,
+        visible: true,
+        auxiliary: false,
+        locked: true,
+        style: { ...DEFAULT_MEASUREMENT_STYLE },
+      };
+      return {
+        commitItems: [meas],
+        commitDescription: `Measure ${name}`,
+        selectId: meas.id,
+        preview: null,
+        hint: null,
+        canFinishPolygon: false,
+        hasInProgressStep: false,
+      };
+    }
+
+    // --- Phase A5.2: Perimeter / Circumference / Arc Length measurement ---
+    if (this.tool === 'perimeter') {
+      const hitObj = ctx.hitObjectId ? doc.objects[ctx.hitObjectId] : undefined;
+      if (
+        !hitObj ||
+        (!isEffectivePolygon(doc, hitObj) &&
+          !isEffectiveCircle(doc, hitObj) &&
+          hitObj.kind !== 'circular_arc' &&
+          hitObj.kind !== 'circular_sector')
+      ) {
+        return {
+          preview: null,
+          hint: null,
+          canFinishPolygon: false,
+          hasInProgressStep: false,
+          invalidMessage: isTh
+            ? 'กรุณาคลิกรูปหลายเหลี่ยม วงกลม ส่วนโค้ง หรือภาควงกลม'
+            : 'Click a polygon, circle, arc, or sector to measure perimeter/length',
+        };
+      }
+      const existingNames = this.allExistingNames(doc);
+      const name = generateNextNamedSeries('perim', existingNames);
+      const metric = isEffectivePolygon(doc, hitObj) ? 'polygon_perimeter' : 'circle_circumference';
       const meas: GeoObjectDefinition = {
         id: generateObjectId('meas'),
         name,
@@ -1206,8 +1967,77 @@ export class ToolController {
       };
     }
 
-    // --- Phase 4: Angle measurement (3 points: arm1 -> vertex -> arm2) ---
+    // --- Phase 4 / A5.2: Angle measurement (Polygon interior angles, 2 lines/segments, OR 3 points) ---
     if (this.tool === 'angle') {
+      const hitDef = ctx.hitObjectId ? doc.objects[ctx.hitObjectId] : undefined;
+      if (this.pickedPointIds.length === 0 && this.pickedRefIds.length === 0 && hitDef && isEffectivePolygon(doc, hitDef)) {
+        const built = buildPolygonInteriorAngles({ polygonId: hitDef.id, doc, locale });
+        this.cancel();
+        if (!built.ok) {
+          return {
+            preview: null,
+            hint: null,
+            canFinishPolygon: false,
+            hasInProgressStep: false,
+            invalidMessage: built.error,
+          };
+        }
+        return {
+          commitItems: built.items,
+          commitDescription: built.description,
+          selectId: built.selectId,
+          preview: null,
+          hint: null,
+          canFinishPolygon: false,
+          hasInProgressStep: false,
+        };
+      }
+      if (this.pickedPointIds.length === 0 && hitDef && isEffectiveLinear(doc, hitDef)) {
+        if (this.pickedRefIds.length === 0) {
+          this.pickedRefIds.push(hitDef.id);
+          return {
+            preview: null,
+            hint: isTh ? `เลือกเส้นที่ 2 เพื่อวัดมุมกับ ${hitDef.name}` : `Select 2nd line/segment for angle with ${hitDef.name}`,
+            canFinishPolygon: false,
+            hasInProgressStep: true,
+          };
+        }
+        const firstLineId = this.pickedRefIds[0]!;
+        if (firstLineId === hitDef.id) {
+          return {
+            preview: null,
+            hint: null,
+            canFinishPolygon: false,
+            hasInProgressStep: true,
+            invalidMessage: isTh ? 'กรุณาเลือกเส้น 2 เส้นที่แตกต่างกัน' : 'Select 2 distinct lines',
+          };
+        }
+        const name = generateNextNamedSeries('ang', this.allExistingNames(doc));
+        const meas: GeoObjectDefinition = {
+          id: generateObjectId('ang'),
+          name,
+          kind: 'measurement',
+          parents: [firstLineId, hitDef.id],
+          metric: 'angle_lines',
+          displayUnit: 'deg',
+          emphasizeRightAngle: true,
+          angleMarkerMode: 'auto',
+          visible: true,
+          auxiliary: false,
+          locked: true,
+          style: { ...DEFAULT_MEASUREMENT_STYLE },
+        };
+        this.cancel();
+        return {
+          commitItems: [meas],
+          commitDescription: `Measure angle ${name}`,
+          selectId: meas.id,
+          preview: null,
+          hint: null,
+          canFinishPolygon: false,
+          hasInProgressStep: false,
+        };
+      }
       const pick = this.resolveOrStagePoint(ctx);
       if (this.pickedPointIds.includes(pick.id)) {
         return {
@@ -1238,6 +2068,8 @@ export class ToolController {
         parents: [a, b, c],
         metric: 'angle_three_points',
         displayUnit: 'deg',
+        emphasizeRightAngle: true,
+        angleMarkerMode: 'auto',
         visible: true,
         auxiliary: false,
         locked: true,
@@ -1321,18 +2153,6 @@ export class ToolController {
       const name = existingNames.includes(baseName)
         ? generateNextNamedSeries(`${targetObj.name}'`, existingNames)
         : baseName;
-
-      const resolveExprParents = (expr: string): ObjectId[] => {
-        const parsed = parseExpression(expr);
-        if (!parsed.ok) return [];
-        const syms = extractReferencedSymbols(parsed.ast);
-        const ids: ObjectId[] = [];
-        for (const sym of syms) {
-          const found = Object.values(doc.objects).find((o) => o.name === sym);
-          if (found) ids.push(found.id);
-        }
-        return ids;
-      };
 
       if (this.tool === 'translate') {
         if (hitObj.kind !== 'vector_two_points') {
@@ -1441,78 +2261,40 @@ export class ToolController {
       }
 
       if (this.tool === 'rotate') {
-        const angleExpr = (ctx.rotateAngleExpr ?? '45°').trim() || '45°';
-        if (!parseExpression(angleExpr).ok) {
-          return {
-            preview: null,
-            hint: null,
-            canFinishPolygon: false,
-            hasInProgressStep: true,
-            invalidMessage: isTh ? 'นิพจน์มุมหมุนไม่ถูกต้อง' : 'Invalid rotation angle expression',
-          };
-        }
-        const parents = Array.from(new Set([targetId, hitObj.id, ...resolveExprParents(angleExpr)]));
-        const obj: GeoObjectDefinition = {
-          id: generateObjectId('tr'),
-          name,
-          kind: 'transformed_object',
-          parents,
-          op: 'rotate',
-          sourceId: targetId,
-          centerId: hitObj.id,
-          angleExpr,
-          visible: true,
-          auxiliary: false,
-          locked: true,
-          style: { ...targetObj.style, strokeColor: '#8b5cf6', fillColor: '#8b5cf6' },
-        };
+        const initialExpr = (ctx.rotateAngleExpr ?? '45°').trim() || '45°';
         this.cancel();
         return {
-          commitItems: [obj],
-          commitDescription: `Rotate ${targetObj.name}`,
-          selectId: obj.id,
           preview: null,
           hint: null,
           canFinishPolygon: false,
           hasInProgressStep: false,
+          requestParam: {
+            kind: 'rotate',
+            targetId,
+            targetName: targetObj.name,
+            centerId: hitObj.id,
+            centerName: hitObj.name,
+            initialExpr,
+          },
         };
       }
 
       // dilate
-      const factorExpr = (ctx.dilateFactorExpr ?? '2').trim() || '2';
-      if (!parseExpression(factorExpr).ok) {
-        return {
-          preview: null,
-          hint: null,
-          canFinishPolygon: false,
-          hasInProgressStep: true,
-          invalidMessage: isTh ? 'นิพจน์อัตราส่วนไม่ถูกต้อง' : 'Invalid scale factor expression',
-        };
-      }
-      const parents = Array.from(new Set([targetId, hitObj.id, ...resolveExprParents(factorExpr)]));
-      const obj: GeoObjectDefinition = {
-        id: generateObjectId('tr'),
-        name,
-        kind: 'transformed_object',
-        parents,
-        op: 'dilate',
-        sourceId: targetId,
-        centerId: hitObj.id,
-        factorExpr,
-        visible: true,
-        auxiliary: false,
-        locked: true,
-        style: { ...targetObj.style, strokeColor: '#14b8a6', fillColor: '#14b8a6' },
-      };
+      const initialExpr = (ctx.dilateFactorExpr ?? '2').trim() || '2';
       this.cancel();
       return {
-        commitItems: [obj],
-        commitDescription: `Dilate ${targetObj.name}`,
-        selectId: obj.id,
         preview: null,
         hint: null,
         canFinishPolygon: false,
         hasInProgressStep: false,
+        requestParam: {
+          kind: 'dilate',
+          targetId,
+          targetName: targetObj.name,
+          centerId: hitObj.id,
+          centerName: hitObj.name,
+          initialExpr,
+        },
       };
     }
 
@@ -1889,10 +2671,16 @@ export class ToolController {
 
   handlePointerMove(
     world: Vec2,
-    ctx: Omit<ToolClickContext, 'world' | 'hitObjectId'>
+    ctx: Omit<ToolClickContext, 'world' | 'hitObjectId'> & { hitObjectId?: ObjectId | null }
   ): ToolPreview | null {
-    if (!this.hasInProgressStep()) return null;
-    return this.buildPreview(world, { ...ctx, world, hitObjectId: null });
+    const isEdgePreviewTool =
+      this.tool === 'projection' ||
+      this.tool === 'perpendicular' ||
+      this.tool === 'parallel' ||
+      this.tool === 'midpoint' ||
+      this.tool === 'perpendicular_bisector';
+    if (!this.hasInProgressStep() && !isEdgePreviewTool) return null;
+    return this.buildPreview(world, { ...ctx, world, hitObjectId: ctx.hitObjectId ?? null });
   }
 
   private buildTriangleDerived(
@@ -2104,6 +2892,25 @@ export class ToolController {
   }
 
   private buildPreview(cursorWorld: Vec2, ctx: ToolClickContext): ToolPreview | null {
+    // Phase A4.7 Task 4: Highlight the specific hovered polygon edge in edge-aware construction modes
+    if (
+      (this.tool === 'projection' ||
+        this.tool === 'perpendicular' ||
+        this.tool === 'parallel' ||
+        this.tool === 'midpoint' ||
+        this.tool === 'perpendicular_bisector') &&
+      this.pickedRefIds.length === 0 &&
+      ctx.hitObjectId
+    ) {
+      const hitDef = ctx.doc.objects[ctx.hitObjectId];
+      if (hitDef && isEffectivePolygon(ctx.doc, hitDef)) {
+        const edge = this.findClosestPolygonEdge(ctx.doc, hitDef.id, cursorWorld);
+        if (edge) {
+          return { kind: 'segment', from: edge.p1, to: edge.p2, stagedPoints: [] };
+        }
+      }
+    }
+
     const evals = evaluateDocument(ctx.doc);
     const snapped = this.snapCoord(cursorWorld, ctx.doc);
     const stagedCoords: Vec2[] = this.stagedPoints.map((p) => [p.x, p.y]);

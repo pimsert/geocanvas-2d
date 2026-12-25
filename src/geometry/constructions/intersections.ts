@@ -266,3 +266,121 @@ export function intersectCircleCircle(
   }
   return { classification: 'two', points: [p0, p1] };
 }
+
+/**
+ * Deduplicate intersection points within geometric tolerance (prevents duplicate
+ * points when a line/circle/polygon passes through a polygon vertex).
+ */
+export function deduplicateIntersectionPoints(
+  pts: readonly Vec2[],
+  tol = 1e-6
+): Vec2[] {
+  const out: Vec2[] = [];
+  for (const p of pts) {
+    if (!Number.isFinite(p[0]) || !Number.isFinite(p[1])) continue;
+    const exists = out.some((q) => Math.hypot(p[0] - q[0], p[1] - q[1]) <= tol);
+    if (!exists) out.push([p[0], p[1]]);
+  }
+  return out;
+}
+
+/**
+ * Intersect a linear primitive (line, ray, or segment) against a closed polygon's
+ * finite boundary edges. Coincident/overlapping edges yield no discrete points
+ * (never infinite points or NaN). Results are deduplicated and sorted along `lin`.
+ */
+export function intersectLinearPolygonBoundary(
+  lin: LinearGeometry,
+  vertices: readonly Vec2[]
+): Vec2[] {
+  const n = vertices.length;
+  if (n < 3) return [];
+  const raw: Vec2[] = [];
+  for (let i = 0; i < n; i++) {
+    const a = vertices[i]!;
+    const b = vertices[(i + 1) % n]!;
+    const edge: LinearGeometry = { p1: a, p2: b, domain: 'segment' };
+    const res = intersectLinearLinear(lin, edge);
+    if (res.classification === 'one' && res.points[0]) {
+      raw.push(res.points[0]);
+    }
+  }
+  const unique = deduplicateIntersectionPoints(raw);
+  const dx = lin.p2[0] - lin.p1[0];
+  const dy = lin.p2[1] - lin.p1[1];
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq > 1e-18) {
+    unique.sort((p, q) => {
+      const tp = ((p[0] - lin.p1[0]) * dx + (p[1] - lin.p1[1]) * dy) / lenSq;
+      const tq = ((q[0] - lin.p1[0]) * dx + (q[1] - lin.p1[1]) * dy) / lenSq;
+      return tp - tq;
+    });
+  }
+  return unique;
+}
+
+/**
+ * Intersect a circle (or circular arc via optional filter) against a polygon's
+ * finite boundary edges. Deduplicated and sorted deterministically by angle.
+ */
+export function intersectCirclePolygonBoundary(
+  cir: CircleGeometry,
+  vertices: readonly Vec2[],
+  pointFilter?: (p: Vec2) => boolean
+): Vec2[] {
+  const n = vertices.length;
+  if (n < 3) return [];
+  const raw: Vec2[] = [];
+  for (let i = 0; i < n; i++) {
+    const a = vertices[i]!;
+    const b = vertices[(i + 1) % n]!;
+    const edge: LinearGeometry = { p1: a, p2: b, domain: 'segment' };
+    const res = intersectLinearCircle(edge, cir);
+    for (const p of res.points) {
+      if (!pointFilter || pointFilter(p)) {
+        raw.push(p);
+      }
+    }
+  }
+  const unique = deduplicateIntersectionPoints(raw);
+  const [cx, cy] = cir.center;
+  unique.sort(
+    (p, q) => Math.atan2(p[1] - cy, p[0] - cx) - Math.atan2(q[1] - cy, q[0] - cx)
+  );
+  return unique;
+}
+
+/**
+ * Intersect the finite boundaries of two polygons. Coincident/overlapping edges
+ * are skipped safely without emitting infinite points or NaN.
+ */
+export function intersectPolygonPolygonBoundary(
+  verts1: readonly Vec2[],
+  verts2: readonly Vec2[]
+): Vec2[] {
+  const n1 = verts1.length;
+  const n2 = verts2.length;
+  if (n1 < 3 || n2 < 3) return [];
+  const raw: Vec2[] = [];
+  for (let i = 0; i < n1; i++) {
+    const e1: LinearGeometry = {
+      p1: verts1[i]!,
+      p2: verts1[(i + 1) % n1]!,
+      domain: 'segment',
+    };
+    for (let j = 0; j < n2; j++) {
+      const e2: LinearGeometry = {
+        p1: verts2[j]!,
+        p2: verts2[(j + 1) % n2]!,
+        domain: 'segment',
+      };
+      const res = intersectLinearLinear(e1, e2);
+      if (res.classification === 'one' && res.points[0]) {
+        raw.push(res.points[0]);
+      }
+    }
+  }
+  const unique = deduplicateIntersectionPoints(raw);
+  unique.sort((p, q) => (Math.abs(p[0] - q[0]) > 1e-6 ? p[0] - q[0] : p[1] - q[1]));
+  return unique;
+}

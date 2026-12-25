@@ -47,7 +47,9 @@ test.describe('Phase A5.1 — Grouped Toolbar, Square Grid, 5-Pt Conic, 4-Pt Par
     await search.fill('dilate');
     await expect(page.getByTestId('tool-search-result-dilate')).toBeVisible();
     await page.getByTestId('tool-search-result-dilate').click();
-    await expect(page.getByTestId('tool-params-dilate')).toBeVisible();
+    await expect(page.getByTestId('tool-dilate')).toHaveAttribute('aria-pressed', 'true');
+    // Legacy inline dilate param bar is removed in favor of unified ToolParameterDialog
+    await expect(page.getByTestId('tool-params-dilate')).toHaveCount(0);
 
     await search.fill('ภาคตัดกรวย');
     await expect(page.getByTestId('tool-search-result-conic_five_points')).toBeVisible();
@@ -109,7 +111,8 @@ test.describe('Phase A5.1 — Grouped Toolbar, Square Grid, 5-Pt Conic, 4-Pt Par
     await run('con5 = ConicThrough5(A, B, C, D, E)');
     await run('par4 = ParabolaThrough4(A, B, C, D, 0)');
 
-    // Verify 4-point parabola inspector shows 2 solutions and allows switching branches
+    // Open Inspector on demand and verify 4-point parabola inspector shows 2 solutions and allows switching branches
+    await page.getByTestId('btn-toggle-inspector').click();
     await expect(page.getByTestId('inspector-parabola-solutions')).toHaveText('2');
     await page.getByTestId('inspector-parabola-branch-1').click();
     await expect(page.getByTestId('inspector-conic-classification')).toHaveText('parabola');

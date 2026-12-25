@@ -13,6 +13,8 @@ test.describe('ThaiGeo Studio — Phase 2 Core Geometry E2E Suite', () => {
 
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/');
+    await page.getByTestId('btn-toggle-inspector').click();
+    await page.waitForTimeout(150);
     const board = page.getByTestId('geometry-board');
     const box = (await board.boundingBox())!;
 
@@ -81,6 +83,8 @@ test.describe('ThaiGeo Studio — Phase 2 Core Geometry E2E Suite', () => {
 
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/');
+    await page.getByTestId('btn-toggle-inspector').click();
+    await page.waitForTimeout(150);
     const board = page.getByTestId('geometry-board');
     const box = (await board.boundingBox())!;
 
@@ -125,8 +129,11 @@ test.describe('ThaiGeo Studio — Phase 2 Core Geometry E2E Suite', () => {
     await page.getByTestId('demo-item-demo-triangle-circumcircle').click();
     await expect(page.getByTestId('explorer-count')).toHaveText('6');
 
-    // Construct a fresh 3-point circle with real clicks
+    // Construct a fresh 3-point circle with real clicks (confirm unsaved guard if prompted)
     await page.getByTestId('btn-new-canvas').click();
+    if (await page.getByTestId('unsaved-guard-discard').isVisible()) {
+      await page.getByTestId('unsaved-guard-discard').click();
+    }
     await selectTool(page, 'circle_three_points');
     await page.mouse.click(box.x + box.width * 0.35, box.y + box.height * 0.55);
     await page.mouse.click(box.x + box.width * 0.62, box.y + box.height * 0.55);
@@ -144,6 +151,8 @@ test.describe('ThaiGeo Studio — Phase 2 Core Geometry E2E Suite', () => {
 
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/');
+    await page.getByTestId('btn-toggle-inspector').click();
+    await page.waitForTimeout(150);
     const board = page.getByTestId('geometry-board');
     const box = (await board.boundingBox())!;
 
@@ -172,9 +181,11 @@ test.describe('ThaiGeo Studio — Phase 2 Core Geometry E2E Suite', () => {
 
     // 9. Create Regular Pentagon (5 sides: 2 auto pts + regular_polygon + 3 polygon_vertex = +6 -> 15 objects)
     await selectTool(page, 'regular_polygon');
-    await page.getByTestId('param-sides-input').fill('5');
     await page.mouse.click(box.x + box.width * 0.7, box.y + box.height * 0.6);
     await page.mouse.click(box.x + box.width * 0.8, box.y + box.height * 0.6);
+    await expect(page.getByTestId('tool-parameter-dialog')).toBeVisible();
+    await page.getByTestId('tool-param-input').fill('5');
+    await page.getByTestId('tool-param-apply').click();
     await expect(page.getByTestId('explorer-count')).toHaveText('15');
 
     // 14. Change style (dash + color) on selected regular pentagon without breaking geometry

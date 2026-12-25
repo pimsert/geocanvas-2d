@@ -11,11 +11,13 @@ import {
   FunctionSquare,
   Hexagon,
   Minus,
+  MoreVertical,
   MoveUpRight,
   Pause,
   Pentagon,
   Play,
   Ruler,
+  PanelLeftClose,
   Search,
   Slash,
   SlidersHorizontal,
@@ -129,7 +131,7 @@ export function formatEvaluatedSummary(
   }
   if (def.kind === 'measurement') {
     if (ev && ev.kind === 'measurement' && ev.value !== undefined) {
-      if (def.metric === 'angle_three_points' || def.metric === 'angle_lines') {
+      if (def.metric === 'angle_three_points' || def.metric === 'angle_three_points_ccw' || def.metric === 'angle_three_points_reflex' || def.metric === 'angle_lines') {
         return `${fmt(ev.angleDeg ?? ev.value, 2)}°`;
       }
       return fmt(ev.value, 3);
@@ -153,6 +155,12 @@ export function formatEvaluatedSummary(
   }
   if (def.kind === 'function_plot') {
     return `${def.name}(${def.paramName}) = ${def.expression}`;
+  }
+  if (def.kind === 'circular_arc') {
+    return ev?.kind === 'circular_arc' && ev.arc ? `r = ${fmt(ev.arc.radius)} • ${fmt(Math.abs(ev.arc.sweep)*180/Math.PI)}°` : '—';
+  }
+  if (def.kind === 'circular_sector') {
+    return ev?.kind === 'circular_sector' && ev.arc ? `A = ${fmt(ev.area ?? 0)} • ${fmt(Math.abs(ev.arc.sweep)*180/Math.PI)}°` : '—';
   }
   if (def.kind === 'parametric_curve') {
     return `(${def.xExpr}, ${def.yExpr})`;
@@ -236,6 +244,7 @@ export function formatEvaluatedSummary(
 
 export function ObjectExplorer() {
   const locale = useUIStore((s) => s.locale);
+  const toggleExplorer = useUIStore((s) => s.toggleExplorer);
   const selectedId = useUIStore((s) => s.selectedId);
   const selectedIds = useUIStore((s) => s.selectedIds);
   const setSelectedId = useUIStore((s) => s.setSelectedId);
@@ -243,6 +252,7 @@ export function ObjectExplorer() {
   const setSelectedIds = useUIStore((s) => s.setSelectedIds);
   const clearSelection = useUIStore((s) => s.clearSelection);
   const setPendingDeleteId = useUIStore((s) => s.setPendingDeleteId);
+  const openContextMenu = useUIStore((s) => s.openContextMenu);
 
   const objects = useDocumentStore((s) => s.document.objects);
   const order = useDocumentStore((s) => s.document.constructionOrder);
@@ -345,12 +355,24 @@ export function ObjectExplorer() {
         <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
           {t.explorer.title}
         </h2>
-        <span
-          data-testid="explorer-count"
-          className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300"
-        >
-          {order.length}
-        </span>
+        <div className="flex items-center gap-1.5">
+          <span
+            data-testid="explorer-count"
+            className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300"
+          >
+            {order.length}
+          </span>
+          <button
+            type="button"
+            onClick={toggleExplorer}
+            data-testid="btn-toggle-explorer"
+            title={t.menus.toggleExplorer}
+            aria-label={t.menus.toggleExplorer}
+            className="p-1 rounded-md text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-800 dark:hover:text-slate-200 cursor-pointer"
+          >
+            <PanelLeftClose className="w-3.5 h-3.5" />
+          </button>
+        </div>
       </div>
 
       {/* Phase 5: Search & Filter bar */}
@@ -555,6 +577,22 @@ export function ObjectExplorer() {
                     setSelectedId(id);
                   }
                 }}
+                onContextMenu={(e) => {
+                  const ui = useUIStore.getState();
+                  if (ui.presentationMode) return;
+                  e.preventDefault();
+                  e.stopPropagation();
+                  const preserveMulti = ui.selectedIds.length > 1 && ui.selectedIds.includes(id);
+                  if (!preserveMulti) {
+                    setSelectedId(id);
+                  }
+                  openContextMenu({
+                    objectId: id,
+                    x: e.clientX,
+                    y: e.clientY,
+                    source: 'explorer',
+                  });
+                }}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' || e.key === ' ') {
                     e.preventDefault();
@@ -695,6 +733,30 @@ export function ObjectExplorer() {
                     className="p-1 rounded text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
                   >
                     {obj.visible ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      const rect = e.currentTarget.getBoundingClientRect();
+                      const ui = useUIStore.getState();
+                      const preserveMulti = ui.selectedIds.length > 1 && ui.selectedIds.includes(id);
+                      if (!preserveMulti) {
+                        setSelectedId(id);
+                      }
+                      openContextMenu({
+                        objectId: id,
+                        x: rect.right,
+                        y: rect.bottom + 4,
+                        source: 'explorer',
+                      });
+                    }}
+                    title={isTh ? 'เมนูเพิ่มเติม' : 'More Actions'}
+                    aria-label={isTh ? 'เมนูเพิ่มเติม' : 'More Actions'}
+                    data-testid={`explorer-menu-${id}`}
+                    className="p-1 rounded text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                  >
+                    <MoreVertical className="w-3.5 h-3.5" />
                   </button>
                   <button
                     type="button"

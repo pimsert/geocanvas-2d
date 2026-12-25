@@ -28,3 +28,18 @@
 
 
 | Phase A6.2 | MathJax SVG export (10 formulas), Dynamic values, Color inheritance, Leader lines, Geometry stroke styles, TikZ Thai fallback, Save UX clarity | `tests/mathematics/phaseA62DynamicLabelsAndExport.test.ts`, `tests/e2e/phaseA62ExportFidelityAndDynamicLabels.spec.ts` | Implemented & Verified (`1.1.0-rc.3`) |
+
+
+## v1.3.0 Feature-to-Test Traceability Addendum (Phases A2.1–A7)
+| Capability | Implementation | Unit / Math Tests | Browser E2E Tests | Status |
+| --- | --- | --- | --- | --- |
+| GeoGebra `.ggb` Import, Fidelity & Axis/Transform/Arc/Sector Support | `src/persistence/geogebra/{archive,xml,importer}.ts`, `circularArc.ts` | `geogebraImport.test.ts` (338/338 core), private 27-file suite (1,059/1,059) | `geogebraImport.spec.ts`, `phaseA5GeoGebraImport.spec.ts` | Verified |
+| Separate Workspaces, Unified Save / Save As & Batch Import | `uiStore.ts`, `unifiedSave.ts`, `batchImporter.ts`, `UnifiedSaveModal.tsx`, `BatchImportModal.tsx` | `phaseA3WorkspaceAndSave.test.ts`, `phaseA42PresentationAndSave.test.ts` | `phaseA3WorkspaceAndSave.spec.ts`, `phaseA4BatchImport.spec.ts`, `phaseA42PresentationAndSave.spec.ts` | Verified |
+| Minimal Workspace, Horizontal Filmstrip, Presentation Views & Live Thumbnails | `DeckSlideRail.tsx`, `DeckPresentationBar.tsx`, `deckStore.ts`, `GeometryBoard.tsx` | `phaseA43FilmstripAndLayout.test.ts`, `phaseA46WorkspaceAndPresentationFixes.test.ts`, `phaseA47PolishAndPolygonEdges.test.ts` | `phaseA43MinimalWorkspace.spec.ts`, `phaseA46WorkspaceAndPresentationFixes.spec.ts`, `phaseA47PolishAndPolygonEdges.spec.ts` | Verified |
+| Context Menu, On-Demand Inspector, LaTeX Labels & Bulk Selection | `ObjectContextMenu.tsx`, `PropertiesInspector.tsx`, `JSXGraphAdapter.ts` | `phaseA44ContextMenuAndInspector.test.ts`, `phaseA45LabelsAndBulkSelection.test.ts` | `phaseA44ContextMenuAndInspector.spec.ts`, `phaseA45LabelsAndBulkSelection.spec.ts` | Verified |
+| Polygon Edge References & Boundary Intersections | `evaluator.ts`, `intersections.ts`, `toolController.ts`, `commandRegistry.ts` | `phaseA47PolishAndPolygonEdges.test.ts` | `phaseA47PolishAndPolygonEdges.spec.ts` | Verified |
+| Right-Angle Markers, ToolParameterDialog, Dynamic Radius & Angle Given Size | `ToolParameterDialog.tsx`, `parameterConstructions.ts`, `JSXGraphAdapter.ts`, `exportScene.ts` | `phaseA51NativeParameters.test.ts` | `phaseA51NativeConstruction.spec.ts` | Verified |
+| Reflex/Directed Angles, Segment Given Length, Native Arc/Sector/Compass, Center | `document.ts`, `evaluator.ts`, `toolController.ts`, `commandRegistry.ts` | `phaseA52EssentialTools.test.ts` | `phaseA52EssentialTools.spec.ts` | Verified |
+| Implicit Curve Accuracy, Constrained Arc/Sector Endpoint & Midpoint/Center | `implicitContour.ts`, `evaluator.ts`, `toolController.ts`, `Toolbar.tsx` | `phaseA53BugFixes.test.ts`, `phaseA3ImplicitCurves.test.ts` (160 seeded) | `phaseA53BugFixes.spec.ts` | Verified |
+| Right-Click to Select/Move, Escape Ordering & Arc/Sector Measurement Verification | `src/tools/toolSession.ts`, `GeometryBoard.tsx`, `App.tsx`, `commandRegistry.ts` | `phaseA54WorkflowAndMeasurements.test.ts` | `phaseA54WorkflowAndMeasurements.spec.ts` | Verified |
+| Release Candidate Audit (Degeneracies, Migrations, XSS Sanitization, Export, Perf) | Full pipeline | `phaseA6ReleaseAuditV13.test.ts`, `phase7Benchmarks.test.ts` | Full Cross-Browser CI (Chromium, Firefox, WebKit) | Verified |

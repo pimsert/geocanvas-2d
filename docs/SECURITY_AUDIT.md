@@ -29,3 +29,15 @@
 - **New npm dependencies added in v1.1.0**: **0**
 - **Parser & LaTeX Security**: Zero `eval`/`Function` in project source; bounded recursive-descent AST limits; KaTeX `trust: false` allowlist; untrusted `.thaigeo` import validation for schema `v1–v10` (future `v99` rejected).
 - **License & Privacy**: No open-source license added; repository visibility unchanged; `THIRD_PARTY_NOTICES.md` preserved; zero proprietary fonts redistributed; private `quadric-surfaces-3d` source code never copied.
+
+
+## Phase A6 Security & Privacy Audit (`v1.3.0-rc.1`)
+- **`npm audit` (all 289 deps) & `npm audit --omit=dev` (24 prod deps)**: **0 vulnerabilities** (`info: 0, low: 0, moderate: 0, high: 0, critical: 0`).
+- **GeoGebra `.ggb` Archive & XML Hardening (`src/persistence/geogebra/archive.ts`, `importer.ts`)**:
+  - Enforces 10 MB `.ggb` limit, 4 MB XML limit, 256 entry cap, CRC32 verification, and bounded 1,024-byte chunk streaming `Inflate` against ZIP bombs.
+  - Extracts ONLY root `geogebra.xml`; embedded JavaScript, GGBScript, macros, and thumbnails are never extracted or executed.
+- **Untrusted `.thaigeodeck` Thumbnail Sanitization (`src/persistence/lessonDeckFormat.ts`)**:
+  - `parseLessonDeckFile` discards any untrusted `thumbnailSvg` field from imported `.thaigeodeck` files and always regenerates safe XML-escaped SVG thumbnails locally (verified by automated XSS regression test in `phaseA6ReleaseAuditV13.test.ts`).
+- **Repository Privacy & Artifact Hygiene**:
+  - Verified `git ls-files` contains zero `.ggb`, `.thaigeo`, `.thaigeodeck`, `.env`, credential, or token files; `/local-fixtures/` remains Git-ignored.
+- **Severity Summary**: **0 Critical, 0 High, 0 Medium, 0 Low** release-blocking security findings.

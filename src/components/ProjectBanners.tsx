@@ -6,6 +6,7 @@ import { useUIStore } from '../stores/uiStore';
 
 export function ProjectBanners() {
   const locale = useUIStore((s) => s.locale);
+  const activeWorkspace = useUIStore((s) => s.activeWorkspace);
   const recoveryDraft = useProjectStore((s) => s.recoveryDraft);
   const conflict = useProjectStore((s) => s.conflict);
   const saveStatus = useProjectStore((s) => s.saveStatus);
@@ -23,6 +24,12 @@ export function ProjectBanners() {
   const loadDocument = useDocumentStore((s) => s.loadDocument);
 
   const isTh = locale === 'th';
+
+  // Phase A4.6: Keep Geometry Project recovery/conflict banners isolated to Geometry Studio
+  // while preserving recovery data intact until the user switches back.
+  if (activeWorkspace !== 'geometry') {
+    return null;
+  }
 
   const triggerDownload = () => {
     const { filename, content } = downloadCurrentProject(doc);

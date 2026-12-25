@@ -15,6 +15,8 @@ import {
   sanitizeProjectFilename,
   serializeProjectFile,
 } from '../persistence/projectFileFormat';
+import { deckSaveKey, projectSaveKey, useSaveDestinationStore } from './saveDestinationStore';
+import { useUIStore } from './uiStore';
 
 export type SaveStatus = 'saved' | 'unsaved' | 'saving' | 'failed' | 'unavailable';
 
@@ -159,12 +161,26 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
   setHistoryOpen: (historyOpen) => set({ historyOpen }),
   setPropertiesDialogOpen: (propertiesDialogOpen) => set({ propertiesDialogOpen }),
 
-  markDirty: () =>
+  markDirty: () => {
+    const ui = useUIStore.getState();
+    if (ui.presentationMode) return;
+    if (ui.activeWorkspace === 'deck') {
+      void import('./deckStore').then(({ useDeckStore }) => {
+        const ds = useDeckStore.getState();
+        ds.markDeckDirty();
+        if (ds.activeDeck) {
+          useSaveDestinationStore.getState().markTargetDirty(deckSaveKey(ds.activeDeck.deckId));
+        }
+      });
+      return;
+    }
+    useSaveDestinationStore.getState().markTargetDirty(projectSaveKey(get().projectId));
     set((s) => ({
       currentRevision: s.currentRevision + 1,
       updatedAt: new Date().toISOString(),
       saveStatus: s.saveStatus === 'unavailable' ? 'unavailable' : 'unsaved',
-    })),
+    }));
+  },
 
   setProjectMeta: (patch) =>
     set((s) => ({
@@ -175,7 +191,20 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
       saveStatus: s.saveStatus === 'unavailable' ? 'unavailable' : 'unsaved',
     })),
 
-  setActiveProjectState: (meta) =>
+  setActiveProjectState: (meta) => {
+    if (meta.saved) {
+      const saveKey = projectSaveKey(meta.projectId);
+      if (!useSaveDestinationStore.getState().getTarget(saveKey)) {
+        useSaveDestinationStore.getState().recordSave(saveKey, {
+          filename: meta.title,
+          saveToFile: false,
+          saveToLibrary: true,
+          fileHandle: null,
+          fileStatus: 'skipped',
+          libraryStatus: 'saved',
+        });
+      }
+    }
     set({
       projectId: meta.projectId,
       title: meta.title,
@@ -189,7 +218,8 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
       saveError: null,
       conflict: null,
       lastSavedAt: meta.saved ? meta.updatedAt : null,
-    }),
+    });
+  },
 
   notifyRemoteRevision: (projectId, remoteRevision) => {
     const state = get();

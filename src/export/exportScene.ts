@@ -12,6 +12,7 @@ import {
   isLinearKind,
   isPointKind,
   isPolygonKind,
+  shouldRenderRightAngleSquare,
   type BoundingBox,
   type GeometryDocument,
   type ObjectId,
@@ -122,6 +123,7 @@ export interface SceneCurve {
   kind:
     | 'function_plot'
     | 'parametric_curve'
+    | 'circular_arc'
     | 'conic_parabola'
     | 'conic_ellipse'
     | 'conic_hyperbola'
@@ -292,7 +294,15 @@ function computeContentBounds(
     const ev = evals.get(id);
     if (!def || !def.visible || !ev || ev.status !== 'defined') continue;
     if ('x' in ev && ev.x !== undefined && ev.y !== undefined) add(ev.x, ev.y);
-    if ('p1' in ev && ev.p1 && ev.p2 && (def.kind === 'segment_two_points' || def.kind === 'vector_two_points')) {
+    if (
+      'p1' in ev &&
+      ev.p1 &&
+      ev.p2 &&
+      (def.kind === 'segment_two_points' ||
+        def.kind === 'vector_two_points' ||
+        (ev.kind === 'transformed_object' &&
+          (ev.shapeKind === 'segment' || ev.shapeKind === 'vector')))
+    ) {
       add(ev.p1[0], ev.p1[1]);
       add(ev.p2[0], ev.p2[1]);
     }
@@ -302,6 +312,14 @@ function computeContentBounds(
     }
     if ('vertices' in ev && ev.vertices) {
       for (const v of ev.vertices) add(v[0], v[1]);
+    }
+    if ('segments' in ev && ev.segments) {
+      for (const poly of ev.segments) {
+        for (const p of poly) add(p[0], p[1]);
+      }
+    }
+    if (ev.kind === 'measurement' && ev.angleVertices) {
+      add(ev.angleVertices[1][0], ev.angleVertices[1][1]);
     }
   }
 
@@ -425,6 +443,7 @@ export function buildExportScene(
     const labelColor = resolveObjectLabelColor(def, {
       fallbackColor: preset.labelColor,
       grayscale: preset.monochrome,
+      evaluation: ev,
     });
     const labelFontSize = def.style.fontSize * preset.fontSizeScale;
     const labelVisible = options.includeLabels && def.style.labelVisible && !lbl.hidden;
@@ -479,6 +498,7 @@ export function buildExportScene(
     const labelColor = resolveObjectLabelColor(def, {
       fallbackColor: preset.labelColor,
       grayscale: preset.monochrome,
+      evaluation: ev,
     });
     const labelFontSize = def.style.fontSize * preset.fontSizeScale;
     emittedCustomLabelIds.add(def.id);
@@ -777,9 +797,25 @@ export function buildExportScene(
       continue;
     }
 
+    if (def.kind === 'circular_sector' && ev.kind === 'circular_sector' && ev.segments && ev.segments[0] && ev.segments[0].length >= 3) {
+      polygons.push({
+        id,
+        name: def.name,
+        vertices: ev.segments[0],
+        strokeColor: resolveStroke(def.style.strokeColor, def.auxiliary),
+        strokeWidth,
+        dash,
+        fillColor: resolveFill(def.style.fillColor),
+        fillOpacity: def.style.fillOpacity > 0 ? def.style.fillOpacity : 0.16,
+        auxiliary: def.auxiliary,
+      });
+      continue;
+    }
+
     if (
       (def.kind === 'function_plot' ||
         def.kind === 'parametric_curve' ||
+        def.kind === 'circular_arc' ||
         def.kind === 'conic_parabola' ||
         def.kind === 'conic_ellipse' ||
         def.kind === 'conic_hyperbola' ||
@@ -984,7 +1020,11 @@ export function buildExportScene(
 
     if (
       def.kind === 'measurement' &&
-      def.metric === 'angle_three_points' &&
+      (def.metric === 'angle_three_points' ||
+        def.metric === 'angle_three_points_ccw' ||
+        def.metric === 'angle_three_points_cw' ||
+        def.metric === 'angle_three_points_reflex' ||
+        def.metric === 'angle_lines') &&
       ev.kind === 'measurement' &&
       ev.angleVertices &&
       ev.angleDeg !== undefined
@@ -995,23 +1035,56 @@ export function buildExportScene(
       let delta = a2 - a1;
       while (delta > Math.PI) delta -= 2 * Math.PI;
       while (delta < -Math.PI) delta += 2 * Math.PI;
-      const r = 0.7;
-      const arc: Vec2[] = [];
-      for (let i = 0; i <= 24; i++) {
-        const ang = a1 + (delta * i) / 24;
-        arc.push([pB[0] + r * Math.cos(ang), pB[1] + r * Math.sin(ang)]);
-      }
+      delta = ev.angleSweep ?? delta;
+      const worldPerPx = Math.abs(bounds[2] - bounds[0]) / Math.max(exportWidthPx, 300);
+      const armLen = Math.min(Math.hypot(pA[0] - pB[0], pA[1] - pB[1]), Math.hypot(pC[0] - pB[0], pC[1] - pB[1]));
+      const rawR = def.arcSizePx !== undefined ? def.arcSizePx * worldPerPx : 0.7;
+      const r = Math.min(Math.max(rawR, 0.15), Math.max(0.25, armLen * 0.45));
+      const isRightAngle = shouldRenderRightAngleSquare(def, ev.value);
       const mid = a1 + delta / 2;
-      markers.push({
-        id,
-        name: def.name,
-        kind: 'angle_arc',
-        segments: [arc],
-        strokeColor: resolveStroke(def.style.strokeColor, def.auxiliary),
-        strokeWidth,
-        labelText: options.includeLabels ? `${ev.angleDeg.toFixed(1)}°` : undefined,
-        labelPos: [pB[0] + (r + 0.45) * Math.cos(mid), pB[1] + (r + 0.45) * Math.sin(mid)],
-      });
+      const showLabel = options.includeLabels && def.style.labelVisible;
+      const customCaption = def.style.labelCaption?.trim();
+      const labelText = showLabel
+        ? customCaption && def.style.labelMode && def.style.labelMode !== 'name'
+          ? customCaption.replace(/^\$+|\$+$/g, '')
+          : `${ev.angleDeg.toFixed(1)}°`
+        : undefined;
+
+      if (isRightAngle) {
+        const s = r * 0.72;
+        const u1x = Math.cos(a1), u1y = Math.sin(a1);
+        const u2x = Math.cos(a1 + delta), u2y = Math.sin(a1 + delta);
+        const cornerA: Vec2 = [pB[0] + s * u1x, pB[1] + s * u1y];
+        const cornerMid: Vec2 = [pB[0] + s * (u1x + u2x), pB[1] + s * (u1y + u2y)];
+        const cornerB: Vec2 = [pB[0] + s * u2x, pB[1] + s * u2y];
+        markers.push({
+          id,
+          name: def.name,
+          kind: 'right_angle_marker',
+          segments: [[cornerA, cornerMid, cornerB]],
+          strokeColor: resolveStroke(def.style.strokeColor, def.auxiliary),
+          strokeWidth,
+          labelText,
+          labelPos: [pB[0] + (r + 0.45) * Math.cos(mid), pB[1] + (r + 0.45) * Math.sin(mid)],
+        });
+      } else {
+        const steps = Math.max(24, Math.ceil((Math.abs(delta) * 24) / Math.PI));
+        const arc: Vec2[] = [];
+        for (let i = 0; i <= steps; i++) {
+          const ang = a1 + (delta * i) / steps;
+          arc.push([pB[0] + r * Math.cos(ang), pB[1] + r * Math.sin(ang)]);
+        }
+        markers.push({
+          id,
+          name: def.name,
+          kind: 'angle_arc',
+          segments: [arc],
+          strokeColor: resolveStroke(def.style.strokeColor, def.auxiliary),
+          strokeWidth,
+          labelText,
+          labelPos: [pB[0] + (r + 0.45) * Math.cos(mid), pB[1] + (r + 0.45) * Math.sin(mid)],
+        });
+      }
       continue;
     }
 

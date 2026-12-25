@@ -59,7 +59,7 @@ function runCmds(cmds: string[]): GeometryDocument {
 
 describe('Phase A5.1 — Commands, Migration v10, Persistence & Academic Export', () => {
   it('registers 55 commands including ConicThrough5 and ParabolaThrough4 and supports Intersect on dilated circles', () => {
-    expect(COMMAND_CATALOG.length).toBe(55);
+    expect(COMMAND_CATALOG.length).toBe(66);
     const names = new Set(COMMAND_CATALOG.map((c) => c.name));
     expect(names.has('ConicThrough5')).toBe(true);
     expect(names.has('ParabolaThrough4')).toBe(true);

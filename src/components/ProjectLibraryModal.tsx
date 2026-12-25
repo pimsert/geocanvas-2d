@@ -18,6 +18,9 @@ import {
   defaultProjectRepository,
   type ProjectSortBy,
 } from '../persistence/projectRepository';
+import type { GgbImportReport } from '../persistence/geogebra/importer';
+import { useDeckStore } from '../stores/deckStore';
+import { switchWorkspace } from '../stores/workspaceManager';
 import { useDocumentStore } from '../stores/documentStore';
 import { useProjectStore } from '../stores/projectStore';
 import { useUIStore } from '../stores/uiStore';
@@ -53,6 +56,11 @@ export function ProjectLibraryModal({ onResetViewport }: ProjectLibraryModalProp
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ kind: 'error' | 'info'; text: string } | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [ggbReport, setGgbReport] = useState<GgbImportReport | null>(null);
+  const [ggbBusy, setGgbBusy] = useState(false);
+  const importEpoch = useRef(0);
+  const deckOpen = useDeckStore((s) => !!s.activeDeck);
+  useEffect(() => () => { importEpoch.current++; }, []);
 
   const isTh = locale === 'th';
 
@@ -190,6 +198,25 @@ export function ProjectLibraryModal({ onResetViewport }: ProjectLibraryModalProp
   };
 
   const handleImportFile = async (file: File) => {
+    if (/\.ggb$/i.test(file.name)) {
+      const epoch = ++importEpoch.current;
+      setGgbBusy(true);
+      setGgbReport(null);
+      setFeedback(null);
+      try {
+        const { MAX_GGB_BYTES } = await import('../persistence/geogebra/archive');
+        if (file.size > MAX_GGB_BYTES) throw new Error('Maximum .ggb size is 10 MB');
+        const { importGgb } = await import('../persistence/geogebra/importer');
+        const report = importGgb(new Uint8Array(await file.arrayBuffer()), file.name.replace(/\.ggb$/i,''), locale);
+        if (epoch === importEpoch.current) setGgbReport(report);
+      } catch (err) {
+        if (epoch === importEpoch.current) setFeedback({kind:'error', text:(isTh?'นำเข้า GeoGebra ไม่สำเร็จ: ':'GeoGebra import failed: ')+(err instanceof Error?err.message:String(err))});
+      } finally {
+        if (epoch === importEpoch.current) setGgbBusy(false);
+      }
+      return;
+    }
+    setGgbReport(null);
     const text = await file.text();
     const res = importProjectJson(text);
     if (!res.ok) {
@@ -215,6 +242,65 @@ export function ProjectLibraryModal({ onResetViewport }: ProjectLibraryModalProp
     setActiveTool('select');
     setFeedback(null);
     setLibraryOpen(false);
+  };
+
+  const confirmGgb = async () => {
+    if (!ggbReport || ggbBusy) return;
+    setGgbBusy(true);
+    const epoch = importEpoch.current;
+    try {
+      // Switch safely to Geometry Studio first so any active Deck slide edits are preserved
+      if (useUIStore.getState().activeWorkspace === 'deck') {
+        switchWorkspace('geometry');
+      }
+      const current = useProjectStore.getState();
+      if (current.currentRevision !== current.lastSavedRevision) {
+        const saved = await saveCurrentProject(useDocumentStore.getState().document);
+        if (!saved) throw new Error(isTh?'บันทึกงานปัจจุบันไม่สำเร็จ กรุณาสำรองงานก่อน':'Could not save current work. Back it up first.');
+      }
+      if (epoch !== importEpoch.current) return;
+      const doc = ggbReport.document;
+      const res = await defaultProjectRepository.createProject({
+        title:doc.metadata.title,
+        description:`GeoGebra import: ${ggbReport.imported}/${ggbReport.total} objects`,
+        document:doc,
+      });
+      if (!res.ok) throw new Error(res.message);
+      if (epoch !== importEpoch.current) return;
+      loadDocument(res.data.document);
+      setActiveProjectState({
+        projectId:res.data.projectId,title:res.data.title,description:res.data.description,
+        createdAt:res.data.createdAt,updatedAt:res.data.updatedAt,dbRevision:res.data.revision,saved:true,
+      });
+      setSelectedId(null);
+      setActiveTool('select');
+      setGgbReport(null);
+      setFeedback(null);
+      setLibraryOpen(false);
+      void refreshProjects(sortBy);
+    } catch (err) {
+      if (epoch === importEpoch.current) setFeedback({kind:'error',text:err instanceof Error?err.message:String(err)});
+    } finally {
+      if (epoch === importEpoch.current) setGgbBusy(false);
+    }
+  };
+
+  const confirmGgbIntoDeck = () => {
+    if (!ggbReport || ggbBusy) return;
+    const deckStore = useDeckStore.getState();
+    if (!deckStore.activeDeck) return;
+    const added = deckStore.addDocumentAsSlide(ggbReport.document, ggbReport.document.metadata.title);
+    if (added) {
+      switchWorkspace('deck');
+      setGgbReport(null);
+      setFeedback(null);
+      setLibraryOpen(false);
+    } else {
+      setFeedback({
+        kind: 'error',
+        text: isTh ? 'ไม่สามารถเพิ่มสไลด์ได้ (ถึงขีดจำกัดสไลด์สูงสุด)' : 'Could not add slide (deck slide limit reached).',
+      });
+    }
   };
 
   const handleDownloadCurrent = () => {
@@ -294,7 +380,7 @@ export function ProjectLibraryModal({ onResetViewport }: ProjectLibraryModalProp
           <input
             ref={fileInputRef}
             type="file"
-            accept=".thaigeo,.json,application/json"
+            accept=".thaigeo,.json,.ggb,application/json,application/vnd.geogebra.file"
             data-testid="library-import-input"
             className="hidden"
             onChange={(e) => {
@@ -306,11 +392,12 @@ export function ProjectLibraryModal({ onResetViewport }: ProjectLibraryModalProp
           <button
             type="button"
             data-testid="btn-library-import"
+            disabled={ggbBusy}
             onClick={() => fileInputRef.current?.click()}
             className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 cursor-pointer"
           >
             <Upload className="w-3.5 h-3.5" />
-            <span>{isTh ? 'นำเข้า .thaigeo' : 'Import'}</span>
+            <span>{isTh ? 'นำเข้า .thaigeo / .ggb' : 'Import .thaigeo / .ggb'}</span>
           </button>
           <button
             type="button"
@@ -335,6 +422,29 @@ export function ProjectLibraryModal({ onResetViewport }: ProjectLibraryModalProp
           >
             {feedback.text}
           </div>
+        )}
+
+        {ggbReport && (
+          <section data-testid="ggb-import-preview" className="px-4 py-3 border-b border-amber-300 dark:border-amber-800 text-sm bg-amber-50 dark:bg-amber-950/30">
+            <h3 className="font-semibold">{isTh ? 'ตรวจสอบการนำเข้า GeoGebra' : 'Review GeoGebra import'}</h3>
+            <p data-testid="ggb-import-count">{isTh ? 'นำเข้าได้' : 'Imported'} {ggbReport.imported}/{ggbReport.total} {isTh ? 'วัตถุ' : 'objects'}</p>
+            <p className="text-xs">{isTh ? 'จะสร้างโครงงานใหม่ในคลัง ไม่รันสคริปต์จากไฟล์' : 'Creates a new project in your library. File scripts are never executed.'}</p>
+            {(ggbReport.omitted.length > 0 || ggbReport.notes.length > 0) && (
+              <div className="max-h-32 overflow-auto text-xs my-2">
+                <p className="font-semibold">{isTh ? 'รายการที่ข้ามและข้อจำกัด' : 'Omissions and limitations'}</p>
+                <ul className="list-disc pl-5">
+                  {[...ggbReport.omitted,...ggbReport.notes].map((message,i)=><li key={i}>{message}</li>)}
+                </ul>
+              </div>
+            )}
+            <div className="flex flex-wrap gap-2 mt-2">
+              <button type="button" disabled={ggbBusy} data-testid="ggb-confirm-import" onClick={()=>void confirmGgb()} className="px-3 py-1.5 rounded-lg bg-indigo-600 text-white font-semibold disabled:opacity-50 cursor-pointer">{isTh?'ยืนยันและเปิดใน Geometry Studio':'Confirm & Open in Geometry Studio'}</button>
+              {deckOpen && (
+                <button type="button" disabled={ggbBusy} data-testid="ggb-confirm-add-to-deck" onClick={confirmGgbIntoDeck} className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-semibold disabled:opacity-50 cursor-pointer">{isTh?'เพิ่มเป็นสไลด์ใหม่ใน Deck':'Add as Slide to Active Deck'}</button>
+              )}
+              <button type="button" disabled={ggbBusy} data-testid="ggb-cancel-import" onClick={()=>setGgbReport(null)} className="px-3 py-1.5 rounded-lg border border-slate-400 cursor-pointer">{isTh?'ยกเลิก':'Cancel'}</button>
+            </div>
+          </section>
         )}
 
         {/* Tabs, Search & Sort */}

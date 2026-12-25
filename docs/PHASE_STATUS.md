@@ -13,3 +13,5 @@
 | **Phase 8 (Stage A)** | `phase-8-production-release` | **Approved (`9bc37a4`, RC `1.0.0-rc.1`)** | Chromium/Firefox/WebKit 24/24, browser FPS bench, TH/EN manuals |
 | **Phase 8 (Stage B1)** | `phase-8-production-release` | **Final `1.0.0` Prepared (PR #9 Draft → `main`)** | Version `1.0.0`, no OSS license added per owner, awaiting final SHA approval |
 | **Phase 8 (Stage B2)** | *(Pending Final SHA Approval)* | Not Executed | Merge to `main`, Production deploy, `v1.0.0` release tag |
+
+| **v1.3 Official Release** | `feat/v1.3-ggb-import` → `main` | **Phase A6 Complete · Phase A7 Release `v1.3.0` (PR #18)** | PO Final Manual UAT **10/10 PASS** on approved RC `f1ff2e3` (`v1.3.0-rc.1`); all quality gates verified (`51` Vitest files / `210` tests, `57/57` Chromium + Cross-Browser Firefox/WebKit CI green, `338/338` core + `27/27` `1,059/1,059` extended `.ggb` corpus, `0` npm vulnerabilities); preparing official `v1.3.0` merge, Production deployment & GitHub Release |

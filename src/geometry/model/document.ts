@@ -158,6 +158,7 @@ export const ConstrainedParamTypeSchema = z.enum([
   'polygon_boundary',
   'function_graph',
   'parametric_curve',
+  'circular_arc',
 ]);
 
 export type ConstrainedParamType = z.infer<typeof ConstrainedParamTypeSchema>;
@@ -290,7 +291,7 @@ export const IntersectionPointSchema = z.object({
   parents: z.tuple([z.string().min(1), z.string().min(1)]),
   obj1: z.string().min(1),
   obj2: z.string().min(1),
-  branchIndex: z.union([z.literal(0), z.literal(1)]),
+  branchIndex: z.number().int().min(0).max(64),
 });
 
 export const MidpointTwoPointsSchema = z.object({
@@ -306,6 +307,7 @@ export const MidpointSegmentSchema = z.object({
   kind: z.literal('midpoint_segment'),
   parents: z.tuple([z.string().min(1)]),
   segmentId: z.string().min(1),
+  edgeIndex: z.number().int().min(0).optional(),
 });
 
 export const PerpendicularLineSchema = z.object({
@@ -314,6 +316,7 @@ export const PerpendicularLineSchema = z.object({
   parents: z.tuple([z.string().min(1), z.string().min(1)]),
   pointId: z.string().min(1),
   lineId: z.string().min(1),
+  edgeIndex: z.number().int().min(0).optional(),
 });
 
 export const ParallelLineSchema = z.object({
@@ -322,6 +325,7 @@ export const ParallelLineSchema = z.object({
   parents: z.tuple([z.string().min(1), z.string().min(1)]),
   pointId: z.string().min(1),
   lineId: z.string().min(1),
+  edgeIndex: z.number().int().min(0).optional(),
 });
 
 export const PerpendicularBisectorSchema = z.object({
@@ -334,6 +338,7 @@ export const PerpendicularBisectorSchema = z.object({
   p1: z.string().min(1).optional(),
   p2: z.string().min(1).optional(),
   segmentId: z.string().min(1).optional(),
+  edgeIndex: z.number().int().min(0).optional(),
 });
 
 export const AngleBisectorVariantSchema = z.enum(['internal', 'external']);
@@ -355,6 +360,7 @@ export const OrthogonalProjectionSchema = z.object({
   parents: z.tuple([z.string().min(1), z.string().min(1)]),
   pointId: z.string().min(1),
   lineId: z.string().min(1),
+  edgeIndex: z.number().int().min(0).optional(),
 });
 
 export const TangentLineSchema = z.object({
@@ -440,6 +446,9 @@ export const MeasurementMetricSchema = z.enum([
   'segment_length',
   'distance_point_line',
   'angle_three_points',
+  'angle_three_points_ccw',
+  'angle_three_points_cw',
+  'angle_three_points_reflex',
   'angle_lines',
   'polygon_perimeter',
   'polygon_area',
@@ -452,12 +461,36 @@ export const MeasurementMetricSchema = z.enum([
 ]);
 export type MeasurementMetric = z.infer<typeof MeasurementMetricSchema>;
 
+export const AngleMarkerModeSchema = z.enum(['auto', 'arc', 'right_angle']);
+export type AngleMarkerMode = z.infer<typeof AngleMarkerModeSchema>;
+
+export const RIGHT_ANGLE_TOL_RAD = 1e-3; // ~0.057° evaluated on exact unrounded radians
+
+export function shouldRenderRightAngleSquare(
+  def: { kind: string; emphasizeRightAngle?: boolean; angleMarkerMode?: AngleMarkerMode } | undefined,
+  angleRad: number | undefined
+): boolean {
+  if (!def || def.kind !== 'measurement' || angleRad === undefined || !Number.isFinite(angleRad)) {
+    return false;
+  }
+  const isNinety = Math.abs(angleRad - Math.PI / 2) < RIGHT_ANGLE_TOL_RAD;
+  if (def.angleMarkerMode === 'arc') return false;
+  if (def.angleMarkerMode === 'right_angle') return true;
+  if (def.angleMarkerMode === 'auto') return isNinety;
+  return def.emphasizeRightAngle === true && isNinety;
+}
+
 export const MeasurementObjectSchema = z.object({
   ...BaseObjectFields,
   kind: z.literal('measurement'),
   parents: z.array(z.string().min(1)).min(1).max(3),
   metric: MeasurementMetricSchema,
   displayUnit: z.enum(['deg', 'rad']).optional(),
+  emphasizeRightAngle: z.boolean().optional(),
+  angleMarkerMode: AngleMarkerModeSchema.optional(),
+  arcSizePx: z.number().finite().min(6).max(160).optional(),
+  edgeIndex: z.number().int().min(0).optional(),
+  edgeIndex2: z.number().int().min(0).optional(),
 });
 
 export const PointExpressionSchema = z.object({
@@ -497,6 +530,20 @@ export const FunctionPlotSchema = z.object({
   expression: z.string().min(1).max(MAX_TEXT_LENGTH),
   domainMin: z.number().finite().optional(),
   domainMax: z.number().finite().optional(),
+});
+
+export const CircularArcSchema = z.object({
+  ...BaseObjectFields,
+  kind: z.literal('circular_arc'),
+  parents: z.union([z.tuple([z.string().min(1), z.string().min(1)]), z.tuple([z.string().min(1), z.string().min(1), z.string().min(1)])]),
+  arcMode: z.enum(['semicircle', 'center_start_end', 'three_points']),
+}).refine(def => def.parents.length === (def.arcMode === 'semicircle' ? 2 : 3), {message:'Invalid circular arc parent count'});
+
+export const CircularSectorSchema = z.object({
+  ...BaseObjectFields,
+  kind: z.literal('circular_sector'),
+  parents: z.tuple([z.string().min(1), z.string().min(1), z.string().min(1)]),
+  sectorMode: z.enum(['center_start_end', 'three_points']),
 });
 
 export const ParametricCurveSchema = z.object({
@@ -814,6 +861,8 @@ export const GeoObjectDefinitionSchema = z.discriminatedUnion('kind', [
   TransformedObjectSchema,
   FunctionPlotSchema,
   ParametricCurveSchema,
+  CircularArcSchema,
+  CircularSectorSchema,
   ConicParabolaSchema,
   ConicEllipseSchema,
   ConicHyperbolaSchema,
@@ -1013,6 +1062,7 @@ export const DEFAULT_POINT_STYLE: GeoStyle = {
   labelOffsetX: 8,
   labelOffsetY: 10,
   fontSize: 13,
+  labelColorMode: 'inherit_object',
 };
 
 export const DEFAULT_CONSTRAINED_POINT_STYLE: GeoStyle = {
@@ -1043,6 +1093,7 @@ export const DEFAULT_LINE_STYLE: GeoStyle = {
   labelOffsetX: 8,
   labelOffsetY: 10,
   fontSize: 12,
+  labelColorMode: 'inherit_object',
 };
 
 export const DEFAULT_CONSTRUCTED_LINE_STYLE: GeoStyle = {
@@ -1080,6 +1131,7 @@ export const DEFAULT_CIRCLE_STYLE: GeoStyle = {
   labelOffsetX: 8,
   labelOffsetY: 10,
   fontSize: 12,
+  labelColorMode: 'inherit_object',
 };
 
 export const DEFAULT_POLYGON_STYLE: GeoStyle = {
@@ -1093,6 +1145,7 @@ export const DEFAULT_POLYGON_STYLE: GeoStyle = {
   labelOffsetX: 8,
   labelOffsetY: 10,
   fontSize: 12,
+  labelColorMode: 'inherit_object',
 };
 
 export const DEFAULT_FUNCTION_STYLE: GeoStyle = {
@@ -1267,6 +1320,8 @@ export function isCurveOrConicKind(kind: GeoObjectKind): boolean {
   return (
     kind === 'function_plot' ||
     kind === 'parametric_curve' ||
+    kind === 'circular_arc' ||
+    kind === 'circular_sector' ||
     kind === 'conic_parabola' ||
     kind === 'conic_ellipse' ||
     kind === 'conic_hyperbola' ||

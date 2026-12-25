@@ -6,6 +6,7 @@ import {
   computePerpendicularBisector,
   computePerpendicularLine,
 } from '../constructions/derived';
+import { arcPoint, constructCircularArc, containsArcPoint, projectArcPoint, sampleCircularArc, sampleCircularSector, type CircularArc } from '../constructions/circularArc';
 import { resolveDynamicLabelText } from '../../mathematics/latexSafety';
 import {
   extractQuadraticFromEquation,
@@ -72,8 +73,11 @@ import {
 } from '../constructions/functionsAndConics';
 import {
   intersectCircleCircle,
+  intersectCirclePolygonBoundary,
   intersectLinearCircle,
   intersectLinearLinear,
+  intersectLinearPolygonBoundary,
+  intersectPolygonPolygonBoundary,
   type CircleGeometry,
   type LinearDomain,
   type LinearGeometry,
@@ -187,6 +191,7 @@ export interface EvaluatedNumeric extends EvaluatedBase {
   kind: 'numeric_slider' | 'numeric_expression' | 'measurement';
   value?: number;
   angleDeg?: number;
+  angleSweep?: number;
   angleVertices?: readonly [Vec2, Vec2, Vec2];
 }
 
@@ -210,8 +215,11 @@ export interface EvaluatedTransformed extends EvaluatedBase {
 }
 
 export interface EvaluatedCurve extends EvaluatedBase {
-  kind: 'function_plot' | 'parametric_curve' | 'conic_parabola' | 'conic_ellipse' | 'conic_hyperbola';
+  kind: 'function_plot' | 'parametric_curve' | 'circular_arc' | 'circular_sector' | 'conic_parabola' | 'conic_ellipse' | 'conic_hyperbola';
   segments?: PolylineSegment[];
+  arc?: CircularArc;
+  area?: number;
+  perimeter?: number;
   conicCenter?: Vec2;
   conicVertex?: Vec2;
   semiMajorA?: number;
@@ -422,6 +430,27 @@ function getDefinedPolygonVertices(evalMap: EvaluationMap, id: ObjectId): Vec2[]
   return null;
 }
 
+function getDefinedLinearOrPolygonEdge(
+  evalMap: EvaluationMap,
+  id: ObjectId,
+  edgeIndex?: number
+): LinearGeometry | null {
+  if (edgeIndex !== undefined && edgeIndex >= 0) {
+    const verts = getDefinedPolygonVertices(evalMap, id);
+    if (verts && verts.length >= 3) {
+      const n = verts.length;
+      const idx = edgeIndex % n;
+      const p1 = verts[idx];
+      const p2 = verts[(idx + 1) % n];
+      if (p1 && p2) {
+        return { p1, p2, domain: 'segment' };
+      }
+    }
+    return null;
+  }
+  return getDefinedLinear(evalMap, id);
+}
+
 function getTriangleVertices(
   evalMap: EvaluationMap,
   vertices?: readonly [ObjectId, ObjectId, ObjectId],
@@ -612,6 +641,11 @@ function evaluateConstrainedPoint(
     return { status: 'defined', x: parameter, y: r.value };
   }
 
+  if (paramType === 'circular_arc' && targetEval.kind === 'circular_arc' && targetEval.arc) {
+    const [x,y] = arcPoint(targetEval.arc,parameter);
+    return {status:'defined',x,y};
+  }
+
   if (paramType === 'parametric_curve' && targetEval.kind === 'parametric_curve' && targetEval.evalParam) {
     const r = targetEval.evalParam(parameter);
     if (!r.ok) return { status: 'undefined', reason: 'outside_curve_domain' };
@@ -627,6 +661,10 @@ export function projectPointOntoObject(
   targetEval: EvaluatedObject
 ): { paramType: ConstrainedParamType; parameter: number; edgeIndex?: number; x: number; y: number } | null {
   if (targetEval.status !== 'defined') return null;
+
+  if (targetEval.kind === 'circular_arc' && targetEval.arc) {
+    return {paramType:'circular_arc',...projectArcPoint(targetEval.arc,[x,y])};
+  }
 
   if (targetEval.kind === 'function_plot' && targetEval.evalFn) {
     const r = targetEval.evalFn(x, 0);
@@ -797,6 +835,7 @@ export function evaluateDocument(
       case 'measurement': {
         let val: number | null = null;
         let angleDeg: number | undefined;
+        let angleSweep: number | undefined;
         let angleVertices: readonly [Vec2, Vec2, Vec2] | undefined;
         let reason = 'parent_undefined';
 
@@ -809,7 +848,9 @@ export function evaluateDocument(
           }
           case 'segment_length':
           case 'vector_magnitude': {
-            const lin = def.parents[0] ? getDefinedLinear(result, def.parents[0]) : null;
+            const lin = def.parents[0]
+              ? getDefinedLinearOrPolygonEdge(result, def.parents[0], def.edgeIndex)
+              : null;
             if (lin) val = distance2D(lin.p1[0], lin.p1[1], lin.p2[0], lin.p2[1]);
             break;
           }
@@ -822,7 +863,10 @@ export function evaluateDocument(
             }
             break;
           }
-          case 'angle_three_points': {
+          case 'angle_three_points':
+          case 'angle_three_points_ccw':
+          case 'angle_three_points_cw':
+          case 'angle_three_points_reflex': {
             const a = def.parents[0] ? getDefinedPoint(result, def.parents[0]) : null;
             const b = def.parents[1] ? getDefinedPoint(result, def.parents[1]) : null;
             const c = def.parents[2] ? getDefinedPoint(result, def.parents[2]) : null;
@@ -835,18 +879,32 @@ export function evaluateDocument(
               if (isZeroVector(ux, uy, scale) || isZeroVector(vx, vy, scale)) {
                 reason = 'zero_length_arm';
               } else {
-                // Numerically stable atan2-based oriented angle in [0, 2π), and unoriented interior in [0, π]
-                const raw = Math.atan2(Math.abs(ux * vy - uy * vx), ux * vx + uy * vy);
-                val = raw;
-                angleDeg = (raw * 180) / Math.PI;
+                // Numerically stable atan2-based oriented angle in [0, 2π), unoriented interior in [0, π], or reflex in [π, 2π]
+                const signed = Math.atan2(ux * vy - uy * vx, ux * vx + uy * vy);
+                if (def.metric === 'angle_three_points_ccw') {
+                  angleSweep = normalizeAngle(signed);
+                } else if (def.metric === 'angle_three_points_cw') {
+                  angleSweep = -normalizeAngle(-signed);
+                } else if (def.metric === 'angle_three_points_reflex') {
+                  const ccw = normalizeAngle(signed);
+                  angleSweep = ccw >= Math.PI - 1e-9 ? ccw : -(2 * Math.PI - ccw);
+                } else {
+                  angleSweep = signed;
+                }
+                val = Math.abs(angleSweep);
+                angleDeg = (val * 180) / Math.PI;
                 angleVertices = [a, b, c];
               }
             }
             break;
           }
           case 'angle_lines': {
-            const l1 = def.parents[0] ? getDefinedLinear(result, def.parents[0]) : null;
-            const l2 = def.parents[1] ? getDefinedLinear(result, def.parents[1]) : null;
+            const l1 = def.parents[0]
+              ? getDefinedLinearOrPolygonEdge(result, def.parents[0], def.edgeIndex)
+              : null;
+            const l2 = def.parents[1]
+              ? getDefinedLinearOrPolygonEdge(result, def.parents[1], def.edgeIndex2)
+              : null;
             if (l1 && l2) {
               const ux = l1.p2[0] - l1.p1[0];
               const uy = l1.p2[1] - l1.p1[1];
@@ -855,6 +913,24 @@ export function evaluateDocument(
               const raw = Math.atan2(Math.abs(ux * vy - uy * vx), Math.abs(ux * vx + uy * vy));
               val = raw;
               angleDeg = (raw * 180) / Math.PI;
+              const det = ux * vy - uy * vx;
+              const uLen = Math.hypot(ux, uy);
+              const vLen = Math.hypot(vx, vy);
+              if (uLen > 1e-12 && vLen > 1e-12 && Math.abs(det) > 1e-10 * uLen * vLen) {
+                const t = ((l2.p1[0] - l1.p1[0]) * vy - (l2.p1[1] - l1.p1[1]) * vx) / det;
+                const vxPt = l1.p1[0] + t * ux;
+                const vyPt = l1.p1[1] + t * uy;
+                const uHatX = ux / uLen;
+                const uHatY = uy / uLen;
+                const flip = ux * vx + uy * vy < 0 ? -1 : 1;
+                const vHatX = (flip * vx) / vLen;
+                const vHatY = (flip * vy) / vLen;
+                const armA: Vec2 = [vxPt + uHatX * 2, vyPt + uHatY * 2];
+                const armC: Vec2 = [vxPt + vHatX * 2, vyPt + vHatY * 2];
+                const signed = Math.atan2(uHatX * vHatY - uHatY * vHatX, uHatX * vHatX + uHatY * vHatY);
+                angleVertices = [armA, [vxPt, vyPt], armC];
+                angleSweep = signed;
+              }
             }
             break;
           }
@@ -869,6 +945,22 @@ export function evaluateDocument(
           }
           case 'circle_circumference':
           case 'circle_area': {
+            const parentEv = def.parents[0] ? result.get(def.parents[0]) : undefined;
+            if (parentEv?.status === 'defined' && parentEv.kind === 'circular_sector') {
+              val =
+                def.metric === 'circle_area'
+                  ? (parentEv.area ?? null)
+                  : parentEv.arc
+                    ? Math.abs(parentEv.arc.sweep) * parentEv.arc.radius + 2 * parentEv.arc.radius
+                    : null;
+              break;
+            }
+            if (parentEv?.status === 'defined' && parentEv.kind === 'circular_arc' && parentEv.arc) {
+              if (def.metric === 'circle_circumference') {
+                val = Math.abs(parentEv.arc.sweep) * parentEv.arc.radius;
+              }
+              break;
+            }
             const cir = def.parents[0] ? getDefinedCircle(result, def.parents[0]) : null;
             if (cir) {
               val =
@@ -911,6 +1003,7 @@ export function evaluateDocument(
             value: val,
             ...(angleDeg !== undefined ? { angleDeg } : {}),
             ...(angleVertices ? { angleVertices } : {}),
+            ...(angleSweep !== undefined ? { angleSweep } : {}),
           });
         }
         break;
@@ -1237,8 +1330,42 @@ export function evaluateDocument(
       case 'intersection_point': {
         const l1 = getDefinedLinear(result, def.obj1);
         const l2 = getDefinedLinear(result, def.obj2);
-        const c1 = getDefinedCircle(result, def.obj1);
-        const c2 = getDefinedCircle(result, def.obj2);
+        const a1 = result.get(def.obj1);
+        const a2 = result.get(def.obj2);
+        const arc1 = a1?.kind === 'circular_arc' ? a1.arc : undefined;
+        const arc2 = a2?.kind === 'circular_arc' ? a2.arc : undefined;
+        const c1 = getDefinedCircle(result, def.obj1) ?? arc1;
+        const c2 = getDefinedCircle(result, def.obj2) ?? arc2;
+        const poly1 = getDefinedPolygonVertices(result, def.obj1);
+        const poly2 = getDefinedPolygonVertices(result, def.obj2);
+        const inDomain = (p: Vec2) => (!arc1 || containsArcPoint(arc1, p)) && (!arc2 || containsArcPoint(arc2, p));
+
+        // Phase A4.7 Task 5: Polygon Boundary Intersections (Line/Seg/Ray, Circle/Arc, Polygon, Transformed Polygon)
+        if (poly1 || poly2) {
+          let pts: Vec2[];
+          if (l1 && poly2) pts = intersectLinearPolygonBoundary(l1, poly2);
+          else if (poly1 && l2) pts = intersectLinearPolygonBoundary(l2, poly1);
+          else if (c1 && poly2) pts = intersectCirclePolygonBoundary(c1, poly2, inDomain);
+          else if (poly1 && c2) pts = intersectCirclePolygonBoundary(c2, poly1, inDomain);
+          else if (poly1 && poly2) pts = intersectPolygonPolygonBoundary(poly1, poly2);
+          else {
+            result.set(id, { id, kind: def.kind, status: 'undefined', reason: 'parent_undefined' });
+            break;
+          }
+
+          const pt = pts[def.branchIndex];
+          if (pt && Number.isFinite(pt[0]) && Number.isFinite(pt[1])) {
+            result.set(id, { id, kind: def.kind, status: 'defined', x: pt[0], y: pt[1] });
+          } else {
+            result.set(id, {
+              id,
+              kind: def.kind,
+              status: 'undefined',
+              reason: pts.length === 0 ? 'no_intersection' : 'branch_out_of_range',
+            });
+          }
+          break;
+        }
 
         let res;
         if (l1 && l2) res = intersectLinearLinear(l1, l2);
@@ -1252,7 +1379,7 @@ export function evaluateDocument(
 
         if (res.branches) {
           const branchPt = res.branches[def.branchIndex];
-          if (branchPt) {
+          if (branchPt && inDomain(branchPt)) {
             result.set(id, { id, kind: def.kind, status: 'defined', x: branchPt[0], y: branchPt[1] });
           } else {
             result.set(id, {
@@ -1262,10 +1389,10 @@ export function evaluateDocument(
               reason: res.reason ?? 'outside_finite_domain',
             });
           }
-        } else if (res.classification === 'one' && res.points[0]) {
+        } else if (res.classification === 'one' && res.points[0] && inDomain(res.points[0])) {
           const [ix, iy] = res.points[0];
           result.set(id, { id, kind: def.kind, status: 'defined', x: ix, y: iy });
-        } else if (res.classification === 'two' && res.points[def.branchIndex]) {
+        } else if (res.classification === 'two' && res.points[def.branchIndex] && inDomain(res.points[def.branchIndex]!)) {
           const [ix, iy] = res.points[def.branchIndex]!;
           result.set(id, { id, kind: def.kind, status: 'defined', x: ix, y: iy });
         } else {
@@ -1292,25 +1419,19 @@ export function evaluateDocument(
       }
 
       case 'midpoint_segment': {
-        const segDef = doc.objects[def.segmentId];
-        if (!segDef || segDef.kind !== 'segment_two_points') {
-          result.set(id, { id, kind: def.kind, status: 'undefined', reason: 'invalid_parent' });
-          break;
-        }
-        const p1 = getDefinedPoint(result, segDef.p1);
-        const p2 = getDefinedPoint(result, segDef.p2);
-        if (!p1 || !p2) {
+        const edgeLin = getDefinedLinearOrPolygonEdge(result, def.segmentId, def.edgeIndex);
+        if (!edgeLin) {
           result.set(id, { id, kind: def.kind, status: 'undefined', reason: 'parent_undefined' });
           break;
         }
-        const [mx, my] = computeMidpoint(p1, p2);
+        const [mx, my] = computeMidpoint(edgeLin.p1, edgeLin.p2);
         result.set(id, { id, kind: def.kind, status: 'defined', x: mx, y: my });
         break;
       }
 
       case 'perpendicular_line': {
         const pt = getDefinedPoint(result, def.pointId);
-        const lin = getDefinedLinear(result, def.lineId);
+        const lin = getDefinedLinearOrPolygonEdge(result, def.lineId, def.edgeIndex);
         if (!pt || !lin) {
           result.set(id, { id, kind: def.kind, status: 'undefined', reason: 'parent_undefined' });
           break;
@@ -1326,7 +1447,7 @@ export function evaluateDocument(
 
       case 'parallel_line': {
         const pt = getDefinedPoint(result, def.pointId);
-        const lin = getDefinedLinear(result, def.lineId);
+        const lin = getDefinedLinearOrPolygonEdge(result, def.lineId, def.edgeIndex);
         if (!pt || !lin) {
           result.set(id, { id, kind: def.kind, status: 'undefined', reason: 'parent_undefined' });
           break;
@@ -1344,10 +1465,10 @@ export function evaluateDocument(
         let p1: Vec2 | null = null;
         let p2: Vec2 | null = null;
         if (def.segmentId) {
-          const segDef = doc.objects[def.segmentId];
-          if (segDef && segDef.kind === 'segment_two_points') {
-            p1 = getDefinedPoint(result, segDef.p1);
-            p2 = getDefinedPoint(result, segDef.p2);
+          const edgeLin = getDefinedLinearOrPolygonEdge(result, def.segmentId, def.edgeIndex);
+          if (edgeLin) {
+            p1 = edgeLin.p1;
+            p2 = edgeLin.p2;
           }
         } else if (def.p1 && def.p2) {
           p1 = getDefinedPoint(result, def.p1);
@@ -1385,11 +1506,12 @@ export function evaluateDocument(
 
       case 'orthogonal_projection': {
         const pt = getDefinedPoint(result, def.pointId);
-        const lin = getDefinedLinear(result, def.lineId);
+        const lin = getDefinedLinearOrPolygonEdge(result, def.lineId, def.edgeIndex);
         if (!pt || !lin) {
           result.set(id, { id, kind: def.kind, status: 'undefined', reason: 'parent_undefined' });
           break;
         }
+        // Uses Supporting Line (unclamped) so obtuse-triangle altitudes land naturally outside the segment
         const res = computeOrthogonalProjection(pt, lin.p1, lin.p2);
         if (res.status !== 'defined') {
           result.set(id, { id, kind: def.kind, status: 'degenerate', reason: res.reason });
@@ -1647,6 +1769,40 @@ export function evaluateDocument(
         break;
       }
 
+      case 'circular_arc': {
+        const points = def.parents.map(p => getDefinedPoint(result,p));
+        const arc = points.every(p => p !== null) ? constructCircularArc(points as Vec2[],def.arcMode) : null;
+        result.set(id, arc
+          ? {id,kind:def.kind,status:'defined',arc,segments:[sampleCircularArc(arc)]}
+          : {id,kind:def.kind,status:points.some(p=>p===null)?'undefined':'degenerate',reason:'invalid_arc'});
+        break;
+      }
+
+      case 'circular_sector': {
+        const points = def.parents.map(p => getDefinedPoint(result, p));
+        const arc = points.every(p => p !== null) ? constructCircularArc(points as Vec2[], def.sectorMode) : null;
+        result.set(
+          id,
+          arc
+            ? {
+                id,
+                kind: def.kind,
+                status: 'defined',
+                arc,
+                segments: [sampleCircularSector(arc)],
+                area: 0.5 * arc.radius * arc.radius * Math.abs(arc.sweep),
+                perimeter: 2 * arc.radius + arc.radius * Math.abs(arc.sweep),
+              }
+            : {
+                id,
+                kind: def.kind,
+                status: points.some(p => p === null) ? 'undefined' : 'degenerate',
+                reason: 'invalid_sector',
+              }
+        );
+        break;
+      }
+
       case 'parametric_curve': {
         const px = parseExpression(def.xExpr);
         const py = parseExpression(def.yExpr);
@@ -1806,6 +1962,22 @@ export function evaluateDocument(
 
       case 'conic_feature': {
         const parentEv = result.get(def.conicId);
+        if (def.role === 'center') {
+          const cir = getDefinedCircle(result, def.conicId);
+          if (cir) {
+            result.set(id, { id, kind: def.kind, status: 'defined', x: cir.center[0], y: cir.center[1] });
+            break;
+          }
+          if (
+            parentEv?.status === 'defined' &&
+            (parentEv.kind === 'conic_ellipse' || parentEv.kind === 'conic_hyperbola') &&
+            'center' in parentEv &&
+            Array.isArray(parentEv.center)
+          ) {
+            result.set(id, { id, kind: def.kind, status: 'defined', x: parentEv.center[0] as number, y: parentEv.center[1] as number });
+            break;
+          }
+        }
         if (
           !parentEv ||
           parentEv.status !== 'defined' ||
@@ -2259,7 +2431,7 @@ export function evaluateDocument(
       case 'implicit_curve': {
         const contour = extractImplicitContour({
           equation: def.equation,
-          bbox: def.domainBounds ?? doc.viewport.boundingBox,
+          bbox: def.domainBounds ?? bbox,
           quality: def.quality ?? 'standard',
           env: { variables: numericVars, functions: userFunctions },
         });

@@ -92,9 +92,11 @@ test.describe('Phase 7 QA: Hybrid PDF Modes, Accessibility, Quick Help & Multi-V
     await page.goto('/');
     await page.waitForTimeout(200);
 
-    // Collapse both left Object Explorer and right Properties Inspector
+    // Collapse left Object Explorer (right Properties Inspector starts collapsed by default in Phase A4.3)
     await page.getByTestId('btn-toggle-explorer').click();
-    await page.getByTestId('btn-toggle-inspector').click();
+    if (await page.getByTestId('properties-inspector').isVisible()) {
+      await page.getByTestId('btn-toggle-inspector').click();
+    }
     await page.waitForTimeout(250);
 
     const dimsCollapsed = await page.evaluate(() => {

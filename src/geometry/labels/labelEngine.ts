@@ -85,7 +85,10 @@ const POINT_LIKE_KINDS = new Set<string>([
 export function resolveInheritedObjectColor(def: GeoObjectDefinition, ev?: EvaluatedObject): string {
   const isPoint =
     POINT_LIKE_KINDS.has(def.kind) ||
-    (ev !== undefined && 'x' in ev && ev.x !== undefined && 'y' in ev && ev.y !== undefined);
+    (ev !== undefined && 'x' in ev && ev.x !== undefined && 'y' in ev && ev.y !== undefined) ||
+    (def.style.strokeColor?.toLowerCase() === '#ffffff' &&
+      Boolean(def.style.fillColor) &&
+      def.style.fillColor.toLowerCase() !== '#ffffff');
   if (isPoint) {
     return def.style.fillColor || def.style.strokeColor || '#2563eb';
   }
@@ -112,13 +115,18 @@ function isVeryDarkHex(hex: string): boolean {
  */
 export function resolveObjectLabelColor(
   def: GeoObjectDefinition,
-  opts: { theme?: 'light' | 'dark'; fallbackColor?: string; grayscale?: boolean } = {}
+  opts: {
+    theme?: 'light' | 'dark';
+    fallbackColor?: string;
+    grayscale?: boolean;
+    evaluation?: EvaluatedObject;
+  } = {}
 ): string {
   const fallback = opts.fallbackColor ?? (opts.theme === 'dark' ? '#f8fafc' : '#0f172a');
   if (opts.grayscale) return '#0f172a';
   const mode = def.style.labelColorMode;
   if (mode === 'inherit_object') {
-    const col = resolveInheritedObjectColor(def);
+    const col = resolveInheritedObjectColor(def, opts.evaluation);
     if (opts.theme === 'dark' && isVeryDarkHex(col)) return '#e2e8f0';
     return col;
   }
@@ -264,7 +272,7 @@ export function getAvailableDynamicValueKinds(
     return ['components', 'magnitude'];
   }
   if (def.kind === 'measurement') {
-    return def.metric === 'angle_three_points' || def.metric === 'angle_lines'
+    return def.metric === 'angle_three_points' || def.metric === 'angle_three_points_ccw' || def.metric === 'angle_three_points_reflex' || def.metric === 'angle_lines'
       ? ['angle_deg', 'angle_rad']
       : ['value'];
   }
@@ -454,11 +462,11 @@ export function formatDynamicValueLatex(
   // Angles
   if (
     def.kind === 'measurement' &&
-    (def.metric === 'angle_three_points' || def.metric === 'angle_lines') &&
-    'value' in ev &&
+    (def.metric === 'angle_three_points' || def.metric === 'angle_three_points_ccw' || def.metric === 'angle_three_points_reflex' || def.metric === 'angle_lines') &&
+    ev.kind === 'measurement' &&
     ev.value !== undefined
   ) {
-    const deg = ev.value;
+    const deg = ev.angleDeg ?? ev.value * 180 / Math.PI;
     if (kind === 'angle_rad' || def.style.labelValueAngleUnit === 'rad') {
       return { latex: `${fmt((deg * Math.PI) / 180)}\\,\\text{rad}`, isApproximate: false, defined: true };
     }
@@ -542,6 +550,15 @@ export function inferDisplayLabelMode(raw: string): {
   }
   if (/\$[^$]+\$/.test(trimmed)) {
     return { mode: 'caption_mixed', caption: trimmed };
+  }
+  // Bare LaTeX commands without $ delimiters (e.g., GeoGebra angle caption "\theta", "2\theta", "\alpha+\beta")
+  if (/\\[A-Za-z]+/.test(trimmed)) {
+    const hasThai = /[\u0E00-\u0E7F]/.test(trimmed);
+    if (!hasThai) {
+      return { mode: 'caption_latex', caption: `$${trimmed}$` };
+    }
+    const wrapped = trimmed.replace(/(\\[A-Za-z]+(?:\{[^{}]*\})*)/g, '$$$1$$');
+    return { mode: 'caption_mixed', caption: wrapped };
   }
   return { mode: 'caption_plain', caption: trimmed };
 }

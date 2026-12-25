@@ -18,6 +18,7 @@ import {
   isMarkerKind,
   isPointKind,
   isPolygonKind,
+  shouldRenderRightAngleSquare,
   type BoundingBox,
   type GeoObjectDefinition,
   type GeometryDocument,
@@ -74,7 +75,7 @@ const THEME_PALETTE = {
     tickStroke: '#e2e8f0',
     tickLabel: '#475569',
     pointLabel: '#0f172a',
-    selectedStroke: '#f59e0b',
+    selectedStroke: '#3b82f6',
     previewStroke: '#6366f1',
   },
   dark: {
@@ -83,7 +84,7 @@ const THEME_PALETTE = {
     tickStroke: '#1e293b',
     tickLabel: '#cbd5e1',
     pointLabel: '#f8fafc',
-    selectedStroke: '#fbbf24',
+    selectedStroke: '#60a5fa',
     previewStroke: '#818cf8',
   },
 } as const;
@@ -200,8 +201,20 @@ function flattenLinePairsToXY(segments: readonly (readonly [Vec2, Vec2])[] | und
   return { xs, ys };
 }
 
+function isThreePointAngleMetric(metric: string | undefined): boolean {
+  return (
+    metric === 'angle_three_points' ||
+    metric === 'angle_three_points_ccw' ||
+    metric === 'angle_three_points_cw' ||
+    metric === 'angle_three_points_reflex' ||
+    metric === 'angle_lines'
+  );
+}
+
 function buildAngleArcXY(
-  ev: EvaluatedObject | undefined
+  ev: EvaluatedObject | undefined,
+  def?: GeoObjectDefinition,
+  worldPerPx = 0.022
 ): { xs: number[]; ys: number[]; labelPos: Vec2; labelText: string } {
   if (
     !ev ||
@@ -219,18 +232,43 @@ function buildAngleArcXY(
   let delta = a2 - a1;
   while (delta > Math.PI) delta -= 2 * Math.PI;
   while (delta < -Math.PI) delta += 2 * Math.PI;
-  const r = 0.7;
-  const steps = 24;
+  delta = ev.angleSweep ?? delta;
+
+  const armLen = Math.min(Math.hypot(pA[0] - vx, pA[1] - vy), Math.hypot(pC[0] - vx, pC[1] - vy));
+  const arcSizePx = def?.kind === 'measurement' && def.arcSizePx ? def.arcSizePx : undefined;
+  const rawR = arcSizePx !== undefined ? arcSizePx * worldPerPx : 0.7;
+  const r = Math.min(Math.max(rawR, 0.15), Math.max(0.25, armLen * 0.45));
+
+  const isRightAngle = shouldRenderRightAngleSquare(def, ev.value);
+
   const xs: number[] = [];
   const ys: number[] = [];
-  for (let i = 0; i <= steps; i++) {
-    const t = a1 + (delta * i) / steps;
-    xs.push(vx + r * Math.cos(t));
-    ys.push(vy + r * Math.sin(t));
+  if (isRightAngle) {
+    const s = r * 0.72;
+    const u1x = Math.cos(a1), u1y = Math.sin(a1);
+    const u2x = Math.cos(a1 + delta), u2y = Math.sin(a1 + delta);
+    xs.push(vx, vx + s * u1x, vx + s * (u1x + u2x), vx + s * u2x, vx);
+    ys.push(vy, vy + s * u1y, vy + s * (u1y + u2y), vy + s * u2y, vy);
+  } else {
+    const steps = Math.max(24, Math.ceil((Math.abs(delta) * 24) / Math.PI));
+    xs.push(vx);
+    ys.push(vy);
+    for (let i = 0; i <= steps; i++) {
+      const t = a1 + (delta * i) / steps;
+      xs.push(vx + r * Math.cos(t));
+      ys.push(vy + r * Math.sin(t));
+    }
+    xs.push(vx);
+    ys.push(vy);
   }
   const mid = a1 + delta / 2;
   const labelPos: Vec2 = [vx + (r + 0.45) * Math.cos(mid), vy + (r + 0.45) * Math.sin(mid)];
-  return { xs, ys, labelPos, labelText: `${ev.angleDeg.toFixed(1)}°` };
+  const customCaption = def?.style.labelCaption?.trim();
+  const labelText =
+    customCaption && def?.style.labelMode && def.style.labelMode !== 'name'
+      ? customCaption.replace(/^\$+|\$+$/g, '')
+      : `${ev.angleDeg.toFixed(1)}°`;
+  return { xs, ys, labelPos, labelText };
 }
 
 function distanceToSegments(px: number, py: number, segments: readonly PolylineSegment[]): number {
@@ -259,6 +297,8 @@ export class JSXGraphAdapter implements GeometryEngine {
   private activeTool: ActiveTool = 'select';
   private theme: ThemeMode = 'light';
   private selectedId: ObjectId | null = null;
+  private selectedIdSet = new Set<ObjectId>();
+  private selectionHaloEls: JXG.GeometryElement[] = [];
 
   private readonly registry = new Map<ObjectId, RuntimeEntry>();
   private readonly runtimeToDoc = new Map<string, ObjectId>();
@@ -401,6 +441,7 @@ export class JSXGraphAdapter implements GeometryEngine {
     }
 
     this.clearPreviewElements();
+    this.clearSelectionHalos();
     this.clearPolarGridElements();
     this.registry.clear();
     this.runtimeToDoc.clear();
@@ -428,10 +469,17 @@ export class JSXGraphAdapter implements GeometryEngine {
     return this.board !== null;
   }
 
-  syncDocument(doc: GeometryDocument, selectedId: ObjectId | null): void {
+  syncDocument(
+    doc: GeometryDocument,
+    selectedId: ObjectId | null,
+    selectedIds?: readonly ObjectId[]
+  ): void {
     if (!this.board) return;
     this.currentDoc = doc;
     this.selectedId = selectedId;
+    this.selectedIdSet = new Set<ObjectId>(
+      selectedIds && selectedIds.length > 0 ? selectedIds : selectedId ? [selectedId] : []
+    );
 
     this.latestEvals = evaluateDocument(doc, this.currentOverrides, this.currentViewportBBox);
     this.publishEvaluations();
@@ -457,23 +505,23 @@ export class JSXGraphAdapter implements GeometryEngine {
         }
       }
 
-      // 2. Create or update objects in topological order
+      // 2. Create or update objects in topological order (true object colors preserved — Soft Halo handles selection!)
       for (const docId of topoOrder) {
         const def = doc.objects[docId];
         if (!def) continue;
         const ev = this.latestEvals.get(docId);
-        const isSelected = docId === selectedId;
         const existing = this.registry.get(docId);
 
         if (!existing) {
-          this.createRuntimeEntry(def, ev, isSelected, palette);
+          this.createRuntimeEntry(def, ev, false, palette);
         } else {
-          this.updateRuntimeEntry(def, existing, ev, isSelected, palette);
+          this.updateRuntimeEntry(def, existing, ev, false, palette);
         }
       }
 
-      // 3. Synchronize Cartesian / Polar grid overlay
+      // 3. Synchronize Cartesian / Polar grid overlay & non-destructive Soft Halo selection layer
       this.syncPolarGrid(doc);
+      this.syncSelectionHalos();
     } finally {
       this.board.unsuspendUpdate();
     }
@@ -496,8 +544,9 @@ export class JSXGraphAdapter implements GeometryEngine {
       for (const [id, entry] of this.registry.entries()) {
         const def = this.currentDoc.objects[id];
         if (!def) continue;
-        this.updateRuntimeEntry(def, entry, this.latestEvals.get(id), id === this.selectedId, palette);
+        this.updateRuntimeEntry(def, entry, this.latestEvals.get(id), false, palette);
       }
+      this.syncSelectionHalos();
     } finally {
       this.board.unsuspendUpdate();
     }
@@ -510,7 +559,7 @@ export class JSXGraphAdapter implements GeometryEngine {
     this.playbackVisibleIds = opts.playbackVisibleIds;
     this.hideAuxiliaryOverride = opts.hideAuxiliary;
     if (this.currentDoc && this.board) {
-      this.syncDocument(this.currentDoc, this.selectedId);
+      this.syncDocument(this.currentDoc, this.selectedId, Array.from(this.selectedIdSet));
     }
   }
 
@@ -639,16 +688,29 @@ export class JSXGraphAdapter implements GeometryEngine {
     this.board.update();
   }
 
-  zoomIn(): void {
+  private scaleViewportAroundCenter(factor: number): void {
     if (!this.board) return;
-    this.board.zoomIn();
+    const raw = this.board.getBoundingBox();
+    const xMin = raw[0] ?? DEFAULT_BOUNDING_BOX[0];
+    const yMax = raw[1] ?? DEFAULT_BOUNDING_BOX[1];
+    const xMax = raw[2] ?? DEFAULT_BOUNDING_BOX[2];
+    const yMin = raw[3] ?? DEFAULT_BOUNDING_BOX[3];
+    const cx = (xMin + xMax) / 2;
+    const cy = (yMin + yMax) / 2;
+    const halfW = ((xMax - xMin) / 2) * factor;
+    const halfH = ((yMax - yMin) / 2) * factor;
+    if (!Number.isFinite(halfW) || !Number.isFinite(halfH)) return;
+    if (halfW < 0.05 || halfW > 5000 || halfH < 0.05 || halfH > 5000) return;
+    this.board.setBoundingBox([cx - halfW, cy + halfH, cx + halfW, cy - halfH], true);
     this.emitViewportMetrics();
   }
 
+  zoomIn(): void {
+    this.scaleViewportAroundCenter(0.8);
+  }
+
   zoomOut(): void {
-    if (!this.board) return;
-    this.board.zoomOut();
-    this.emitViewportMetrics();
+    this.scaleViewportAroundCenter(1.25);
   }
 
   resetViewport(): void {
@@ -659,6 +721,12 @@ export class JSXGraphAdapter implements GeometryEngine {
     if (Number.isFinite(w) && w > 0) {
       this.baseZoomWidth = w;
     }
+    this.emitViewportMetrics();
+  }
+
+  setViewportBoundingBox(bbox: BoundingBox): void {
+    if (!this.board) return;
+    this.board.setBoundingBox([...bbox], true);
     this.emitViewportMetrics();
   }
 
@@ -753,7 +821,7 @@ export class JSXGraphAdapter implements GeometryEngine {
           bestPointId = id;
         }
       } else if (
-        ev.kind === 'transformed_object' &&
+        (ev.kind === 'transformed_object' || ev.kind === 'conic_feature') &&
         ev.shapeKind === 'point' &&
         ev.x !== undefined &&
         ev.y !== undefined
@@ -806,14 +874,37 @@ export class JSXGraphAdapter implements GeometryEngine {
         } else if (ev.shapeKind === 'circle' && ev.center && ev.radius !== undefined) {
           d = Math.abs(distance2D(wx, wy, ev.center[0], ev.center[1]) - ev.radius);
         }
+      } else if (ev.kind === 'conic_feature' && ev.shapeKind === 'line' && ev.p1 && ev.p2) {
+        d = distanceToLine(wx, wy, ev.p1, ev.p2);
+      } else if (ev.kind === 'numerical_tangent' && ev.p1 && ev.p2) {
+        d = distanceToLine(wx, wy, ev.p1, ev.p2);
       } else if (
         (ev.kind === 'function_plot' ||
           ev.kind === 'parametric_curve' ||
+          ev.kind === 'polar_curve' ||
+          ev.kind === 'implicit_curve' ||
+          ev.kind === 'circular_arc' ||
+          ev.kind === 'circular_sector' ||
+          ev.kind === 'right_angle_marker' ||
+          ev.kind === 'equal_length_marker' ||
+          ev.kind === 'equal_angle_marker' ||
+          ev.kind === 'parallel_marker' ||
           isConicKind(ev.kind)) &&
         'segments' in ev &&
         ev.segments
       ) {
         d = distanceToSegments(wx, wy, ev.segments);
+      } else if (ev.kind === 'measurement' && ev.angleVertices) {
+        const [pA, pV, pC] = ev.angleVertices;
+        const distV = distance2D(wx, wy, pV[0], pV[1]);
+        const minArm = Math.min(
+          distance2D(pV[0], pV[1], pA[0], pA[1]),
+          distance2D(pV[0], pV[1], pC[0], pC[1])
+        );
+        const arcR = Math.min(0.65, Math.max(0.25, minArm * 0.35));
+        if (distV <= arcR + worldTol * 1.4) {
+          d = Math.min(Math.abs(distV - arcR), distV * 0.5);
+        }
       }
 
       if (d <= bestCurveDist) {
@@ -855,10 +946,122 @@ export class JSXGraphAdapter implements GeometryEngine {
         if (pointInPolygon(wx, wy, ev.vertices)) {
           return id;
         }
+      } else if (
+        ev.kind === 'circular_sector' &&
+        ev.segments &&
+        ev.segments.length > 0 &&
+        ev.segments[0]!.length >= 3
+      ) {
+        if (pointInPolygon(wx, wy, ev.segments[0]!)) {
+          return id;
+        }
       }
     }
 
     return null;
+  }
+
+  hitTestBoxWorld(minX: number, minY: number, maxX: number, maxY: number): ObjectId[] {
+    if (!this.currentDoc) return [];
+    const loX = Math.min(minX, maxX);
+    const hiX = Math.max(minX, maxX);
+    const loY = Math.min(minY, maxY);
+    const hiY = Math.max(minY, maxY);
+    const ptInBox = (px: number, py: number) => px >= loX && px <= hiX && py >= loY && py <= hiY;
+    const segInBox = (a: Vec2, b: Vec2): boolean => {
+      if (ptInBox(a[0], a[1]) || ptInBox(b[0], b[1])) return true;
+      const mx = (a[0] + b[0]) / 2;
+      const my = (a[1] + b[1]) / 2;
+      if (ptInBox(mx, my)) return true;
+      // Liang-Barsky / bbox overlap + edge check
+      const segMinX = Math.min(a[0], b[0]);
+      const segMaxX = Math.max(a[0], b[0]);
+      const segMinY = Math.min(a[1], b[1]);
+      const segMaxY = Math.max(a[1], b[1]);
+      if (segMaxX < loX || segMinX > hiX || segMaxY < loY || segMinY > hiY) return false;
+      // Sample 4 points along segment for fast reliable intersection
+      for (let k = 1; k <= 3; k++) {
+        const t = k / 4;
+        if (ptInBox(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)) return true;
+      }
+      return false;
+    };
+
+    const hits: ObjectId[] = [];
+    for (const id of this.currentDoc.constructionOrder) {
+      const def = this.currentDoc.objects[id];
+      const ev = this.latestEvals.get(id);
+      if (!def || !def.visible || !ev || ev.status !== 'defined') continue;
+
+      let matched = false;
+      if ('x' in ev && ev.x !== undefined && ev.y !== undefined) {
+        matched = ptInBox(ev.x, ev.y);
+      } else if (
+        (ev.kind === 'segment_two_points' || ev.kind === 'vector_two_points') &&
+        ev.p1 &&
+        ev.p2
+      ) {
+        matched = segInBox(ev.p1, ev.p2);
+      } else if (isCircleKind(ev.kind) && 'center' in ev && ev.center && ev.radius !== undefined) {
+        const [cx, cy] = ev.center;
+        const r = ev.radius;
+        const closestX = Math.max(loX, Math.min(cx, hiX));
+        const closestY = Math.max(loY, Math.min(cy, hiY));
+        const dist = distance2D(cx, cy, closestX, closestY);
+        const insideCircle =
+          distance2D(cx, cy, loX, loY) < r &&
+          distance2D(cx, cy, hiX, loY) < r &&
+          distance2D(cx, cy, loX, hiY) < r &&
+          distance2D(cx, cy, hiX, hiY) < r;
+        matched = dist <= r && !insideCircle;
+        if (!matched && ptInBox(cx, cy)) matched = true;
+      } else if (isPolygonKind(ev.kind) && 'vertices' in ev && ev.vertices && ev.vertices.length >= 3) {
+        matched = ev.vertices.some((v, idx) =>
+          segInBox(v, ev.vertices![(idx + 1) % ev.vertices!.length]!)
+        );
+      } else if ('segments' in ev && ev.segments && ev.segments.length > 0) {
+        outer: for (const poly of ev.segments) {
+          for (let i = 0; i < poly.length; i++) {
+            const p = poly[i]!;
+            if (ptInBox(p[0], p[1])) {
+              matched = true;
+              break outer;
+            }
+          }
+        }
+      } else if (ev.kind === 'measurement' && ev.angleVertices) {
+        const v = ev.angleVertices[1];
+        matched = ptInBox(v[0], v[1]);
+      } else if (ev.kind === 'transformed_object') {
+        if (ev.p1 && ev.p2) matched = segInBox(ev.p1, ev.p2);
+        else if (ev.center && ev.radius !== undefined) {
+          matched = ptInBox(ev.center[0], ev.center[1]);
+        } else if (ev.vertices && ev.vertices.length >= 3) {
+          matched = ev.vertices.some((v, idx) =>
+            segInBox(v, ev.vertices![(idx + 1) % ev.vertices!.length]!)
+          );
+        }
+      } else if (isInfiniteLineKind(ev.kind) && 'p1' in ev && ev.p1 && ev.p2) {
+        // Check if infinite line passes through the marquee box by evaluating sign at 4 corners
+        const [x1, y1] = ev.p1;
+        const [x2, y2] = ev.p2;
+        const dx = x2 - x1;
+        const dy = y2 - y1;
+        const corners: Vec2[] = [
+          [loX, loY],
+          [hiX, loY],
+          [hiX, hiY],
+          [loX, hiY],
+        ];
+        const signs = corners.map(([cx, cy]) => (cx - x1) * dy - (cy - y1) * dx);
+        const hasPos = signs.some((s) => s >= 0);
+        const hasNeg = signs.some((s) => s <= 0);
+        matched = hasPos && hasNeg;
+      }
+
+      if (matched) hits.push(id);
+    }
+    return hits;
   }
 
   getRuntimeId(docId: ObjectId): string | undefined {
@@ -1052,6 +1255,151 @@ export class JSXGraphAdapter implements GeometryEngine {
     }
     if (this.board.objects[entry.primary.id]) {
       this.board.removeObject(entry.primary);
+    }
+  }
+
+  private clearSelectionHalos(): void {
+    if (this.board && this.selectionHaloEls.length > 0) {
+      for (const el of this.selectionHaloEls) {
+        try {
+          this.board.removeObject(el);
+        } catch {
+          // ignore
+        }
+      }
+    }
+    this.selectionHaloEls = [];
+  }
+
+  private syncSelectionHalos(): void {
+    this.clearSelectionHalos();
+    if (!this.board || !this.currentDoc || this.selectedIdSet.size === 0) return;
+
+    const haloColor = THEME_PALETTE[this.theme].selectedStroke;
+    const baseAttrs = {
+      fixed: true,
+      highlight: false,
+      withLabel: false,
+      needsRegularUpdate: false,
+      showInfobox: false,
+    };
+
+    for (const id of this.selectedIdSet) {
+      const def = this.currentDoc.objects[id];
+      const ev = this.latestEvals.get(id);
+      if (!def || !this.isEffectiveVisible(def, ev) || !ev || ev.status !== 'defined') continue;
+
+      if (
+        (isPointKind(ev.kind) ||
+          ((ev.kind === 'transformed_object' || ev.kind === 'conic_feature') && ev.shapeKind === 'point')) &&
+        'x' in ev &&
+        ev.x !== undefined &&
+        ev.y !== undefined
+      ) {
+        const el = this.board.create('point', [ev.x, ev.y], {
+          ...baseAttrs,
+          size: def.style.pointSize + 5.5,
+          fillColor: haloColor,
+          fillOpacity: 0.2,
+          strokeColor: haloColor,
+          strokeOpacity: 0.6,
+          strokeWidth: 1.8,
+          layer: 3,
+        });
+        this.selectionHaloEls.push(el);
+      } else if (
+        (isLinearKind(ev.kind) ||
+          ev.kind === 'numerical_tangent' ||
+          (ev.kind === 'conic_feature' && ev.shapeKind === 'line') ||
+          (ev.kind === 'transformed_object' &&
+            (ev.shapeKind === 'line' ||
+              ev.shapeKind === 'segment' ||
+              ev.shapeKind === 'ray' ||
+              ev.shapeKind === 'vector'))) &&
+        'p1' in ev &&
+        ev.p1 &&
+        ev.p2
+      ) {
+        const isSeg =
+          ev.kind === 'segment_two_points' ||
+          ev.kind === 'vector_two_points' ||
+          (ev.kind === 'transformed_object' && (ev.shapeKind === 'segment' || ev.shapeKind === 'vector'));
+        const isRay =
+          ev.kind === 'ray_two_points' ||
+          (ev.kind === 'transformed_object' && ev.shapeKind === 'ray');
+        const el = this.board.create(
+          'line',
+          [
+            [ev.p1[0], ev.p1[1]],
+            [ev.p2[0], ev.p2[1]],
+          ],
+          {
+            ...baseAttrs,
+            straightFirst: !isSeg && !isRay,
+            straightLast: !isSeg,
+            strokeColor: haloColor,
+            strokeWidth: def.style.strokeWidth + 6,
+            strokeOpacity: 0.28,
+            layer: 2,
+          }
+        );
+        this.selectionHaloEls.push(el);
+      } else if (
+        (isCircleKind(ev.kind) || (ev.kind === 'transformed_object' && ev.shapeKind === 'circle')) &&
+        'center' in ev &&
+        ev.center &&
+        ev.radius !== undefined
+      ) {
+        const el = this.board.create('circle', [[ev.center[0], ev.center[1]], ev.radius], {
+          ...baseAttrs,
+          strokeColor: haloColor,
+          strokeWidth: def.style.strokeWidth + 6,
+          strokeOpacity: 0.28,
+          fillOpacity: 0,
+          layer: 2,
+        });
+        this.selectionHaloEls.push(el);
+      } else if (
+        (isPolygonKind(ev.kind) || (ev.kind === 'transformed_object' && ev.shapeKind === 'polygon')) &&
+        'vertices' in ev &&
+        ev.vertices &&
+        ev.vertices.length >= 3
+      ) {
+        const xs = [...ev.vertices.map((v) => v[0]), ev.vertices[0]![0]];
+        const ys = [...ev.vertices.map((v) => v[1]), ev.vertices[0]![1]];
+        const el = this.board.create('curve', [xs, ys], {
+          ...baseAttrs,
+          strokeColor: haloColor,
+          strokeWidth: def.style.strokeWidth + 6,
+          strokeOpacity: 0.28,
+          layer: 2,
+        });
+        this.selectionHaloEls.push(el);
+      } else if ('segments' in ev && ev.segments && ev.segments.length > 0) {
+        const xs: number[] = [];
+        const ys: number[] = [];
+        for (const seg of ev.segments) {
+          if (seg.length < 2) continue;
+          if (xs.length > 0) {
+            xs.push(NaN);
+            ys.push(NaN);
+          }
+          for (const p of seg) {
+            xs.push(p[0]);
+            ys.push(p[1]);
+          }
+        }
+        if (xs.length >= 2) {
+          const el = this.board.create('curve', [xs, ys], {
+            ...baseAttrs,
+            strokeColor: haloColor,
+            strokeWidth: def.style.strokeWidth + 6,
+            strokeOpacity: 0.28,
+            layer: 2,
+          });
+          this.selectionHaloEls.push(el);
+        }
+      }
     }
   }
 
@@ -1354,9 +1702,13 @@ export class JSXGraphAdapter implements GeometryEngine {
       return;
     }
 
-    // Phase 4: Angle measurement arc + degree label
-    if (def.kind === 'measurement' && def.metric === 'angle_three_points') {
-      const arcData = buildAngleArcXY(ev);
+    // Phase 4 & v1.3: Angle measurement arc / right-angle square + label
+    if (def.kind === 'measurement' && isThreePointAngleMetric(def.metric)) {
+      const worldPerPx =
+        this.board && this.board.canvasWidth > 0
+          ? Math.abs(this.currentViewportBBox[2] - this.currentViewportBBox[0]) / this.board.canvasWidth
+          : 0.022;
+      const arcData = buildAngleArcXY(ev, def, worldPerPx);
       const arc = this.board.create('curve', [arcData.xs, arcData.ys], {
         name: def.name,
         visible,
@@ -1364,16 +1716,33 @@ export class JSXGraphAdapter implements GeometryEngine {
         strokeColor: isSelected ? palette.selectedStroke : def.style.strokeColor,
         strokeWidth: isSelected ? def.style.strokeWidth + 1 : def.style.strokeWidth,
         fillColor: def.style.fillColor,
-        fillOpacity: 0.14,
+        fillOpacity: def.style.fillOpacity > 0 ? def.style.fillOpacity : 0.14,
         withLabel: false,
       }) as unknown as JXG.GeometryElement;
 
       const labelEl = this.board.create(
         'text',
         [
-          () => buildAngleArcXY(this.latestEvals.get(def.id)).labelPos[0],
-          () => buildAngleArcXY(this.latestEvals.get(def.id)).labelPos[1],
-          () => escapeHtml(buildAngleArcXY(this.latestEvals.get(def.id)).labelText),
+          () => {
+            const wpp =
+              this.board && this.board.canvasWidth > 0
+                ? Math.abs(this.currentViewportBBox[2] - this.currentViewportBBox[0]) / this.board.canvasWidth
+                : 0.022;
+            const d = this.currentDoc?.objects[def.id] ?? def;
+            return buildAngleArcXY(this.latestEvals.get(def.id), d, wpp).labelPos[0];
+          },
+          () => {
+            const wpp =
+              this.board && this.board.canvasWidth > 0
+                ? Math.abs(this.currentViewportBBox[2] - this.currentViewportBBox[0]) / this.board.canvasWidth
+                : 0.022;
+            const d = this.currentDoc?.objects[def.id] ?? def;
+            return buildAngleArcXY(this.latestEvals.get(def.id), d, wpp).labelPos[1];
+          },
+          () => {
+            const d = this.currentDoc?.objects[def.id] ?? def;
+            return escapeHtml(buildAngleArcXY(this.latestEvals.get(def.id), d).labelText);
+          },
         ],
         {
           visible: visible && def.style.labelVisible,
@@ -1381,7 +1750,7 @@ export class JSXGraphAdapter implements GeometryEngine {
           parse: false,
           useMathJax: false,
           useKatex: false,
-          fontSize: 12,
+          fontSize: def.style.fontSize || 12,
           color: isSelected ? palette.selectedStroke : def.style.strokeColor,
         }
       ) as unknown as JXG.GeometryElement;
@@ -1831,6 +2200,8 @@ export class JSXGraphAdapter implements GeometryEngine {
     if (
       def.kind === 'function_plot' ||
       def.kind === 'parametric_curve' ||
+      def.kind === 'circular_arc' ||
+      def.kind === 'circular_sector' ||
       def.kind === 'implicit_curve' ||
       isConicKind(def.kind) ||
       isMarkerKind(def.kind)
@@ -1844,6 +2215,9 @@ export class JSXGraphAdapter implements GeometryEngine {
         strokeColor: isSelected ? palette.selectedStroke : def.style.strokeColor,
         strokeWidth: isSelected ? def.style.strokeWidth + 1.2 : def.style.strokeWidth,
         dash: def.style.dash,
+        ...(def.kind === 'circular_sector'
+          ? { fillColor: def.style.fillColor, fillOpacity: def.style.fillOpacity > 0 ? def.style.fillOpacity : 0.16 }
+          : {}),
         withLabel: false,
         label: { color: palette.pointLabel, fontSize: def.style.fontSize },
       }) as unknown as JXG.GeometryElement;
@@ -2045,8 +2419,12 @@ export class JSXGraphAdapter implements GeometryEngine {
       return;
     }
 
-    if (def.kind === 'measurement' && def.metric === 'angle_three_points') {
-      const arcData = buildAngleArcXY(ev);
+    if (def.kind === 'measurement' && isThreePointAngleMetric(def.metric)) {
+      const worldPerPx =
+        this.board && this.board.canvasWidth > 0
+          ? Math.abs(this.currentViewportBBox[2] - this.currentViewportBBox[0]) / this.board.canvasWidth
+          : 0.022;
+      const arcData = buildAngleArcXY(ev, def, worldPerPx);
       const curve = entry.primary as unknown as RuntimeElement & { dataX: number[]; dataY: number[] };
       curve.dataX = arcData.xs;
       curve.dataY = arcData.ys;
@@ -2054,10 +2432,13 @@ export class JSXGraphAdapter implements GeometryEngine {
         visible,
         strokeColor: isSelected ? palette.selectedStroke : def.style.strokeColor,
         strokeWidth: isSelected ? def.style.strokeWidth + 1 : def.style.strokeWidth,
+        fillColor: def.style.fillColor,
+        fillOpacity: def.style.fillOpacity > 0 ? def.style.fillOpacity : 0.14,
       });
       if (entry.auxiliaries[0]) {
         (entry.auxiliaries[0] as unknown as RuntimeElement).setAttribute({
           visible: visible && def.style.labelVisible,
+          fontSize: def.style.fontSize || 12,
           color: isSelected ? palette.selectedStroke : def.style.strokeColor,
         });
       }
@@ -2233,6 +2614,8 @@ export class JSXGraphAdapter implements GeometryEngine {
     if (
       def.kind === 'function_plot' ||
       def.kind === 'parametric_curve' ||
+      def.kind === 'circular_arc' ||
+      def.kind === 'circular_sector' ||
       def.kind === 'implicit_curve' ||
       isConicKind(def.kind) ||
       isMarkerKind(def.kind)
@@ -2248,6 +2631,9 @@ export class JSXGraphAdapter implements GeometryEngine {
         strokeColor: isSelected ? palette.selectedStroke : def.style.strokeColor,
         strokeWidth: isSelected ? def.style.strokeWidth + 1.2 : def.style.strokeWidth,
         dash: def.style.dash,
+        ...(def.kind === 'circular_sector'
+          ? { fillColor: def.style.fillColor, fillOpacity: def.style.fillOpacity > 0 ? def.style.fillOpacity : 0.16 }
+          : {}),
         withLabel: false,
       });
     }
@@ -2258,7 +2644,9 @@ export class JSXGraphAdapter implements GeometryEngine {
     kind: 'free_point' | 'point_on_object',
     pt: JXG.Point
   ): void {
-    pt.on('down', () => {
+    pt.on('down', (e?: Event) => {
+      if (e && 'button' in e && (e as MouseEvent).button !== 0) return;
+      if (e && ((e as MouseEvent).ctrlKey || (e as MouseEvent).metaKey || (e as MouseEvent).shiftKey)) return;
       if (this.activeTool !== 'select') return;
       const def = this.currentDoc?.objects[docId];
       if (!def || def.locked) return;
@@ -2433,8 +2821,9 @@ export class JSXGraphAdapter implements GeometryEngine {
       for (const [id, entry] of this.registry.entries()) {
         const def = this.currentDoc.objects[id];
         if (!def) continue;
-        this.updateRuntimeEntry(def, entry, this.latestEvals.get(id), id === this.selectedId, palette);
+        this.updateRuntimeEntry(def, entry, this.latestEvals.get(id), false, palette);
       }
+      this.syncSelectionHalos();
       this.syncPolarGrid(this.currentDoc);
     }
 
@@ -2445,6 +2834,7 @@ export class JSXGraphAdapter implements GeometryEngine {
     if (!this.board) return;
 
     this.board.on('down', (e: Event) => {
+      if (e && 'button' in e && (e as MouseEvent).button !== 0) return;
       const pos = JXG.getPosition(e, 0);
       this.pointerDownScreen = { x: pos[0] ?? 0, y: pos[1] ?? 0 };
     });
@@ -2452,6 +2842,11 @@ export class JSXGraphAdapter implements GeometryEngine {
     this.board.on('up', (e: Event) => {
       if (this.dragSession) {
         this.finalizeDrag(this.dragSession.docId);
+        this.pointerDownScreen = null;
+        return;
+      }
+
+      if (e && 'button' in e && (e as MouseEvent).button !== 0) {
         this.pointerDownScreen = null;
         return;
       }
@@ -2478,7 +2873,11 @@ export class JSXGraphAdapter implements GeometryEngine {
 
       const isTouch = e.type.startsWith('touch') || ('pointerType' in e && (e as PointerEvent).pointerType === 'touch');
       const hitId = this.hitTestWorld([x, y], isTouch);
-      this.callbacks.onBoardClick([x, y], hitId);
+      const me = e as MouseEvent;
+      this.callbacks.onBoardClick([x, y], hitId, {
+        ctrlOrMeta: Boolean(me.ctrlKey || me.metaKey),
+        shift: Boolean(me.shiftKey),
+      });
     });
 
     this.board.on('move', (e: Event) => {
@@ -2658,7 +3057,7 @@ export class JSXGraphAdapter implements GeometryEngine {
                 def,
                 entry,
                 this.latestEvals.get(id),
-                id === this.selectedId,
+                false,
                 palette
               );
             }

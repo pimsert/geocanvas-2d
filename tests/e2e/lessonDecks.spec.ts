@@ -32,8 +32,10 @@ test.describe('Phase A6.3 — Interactive Lesson Decks E2E', () => {
     await runCmd('B = Point(1, 3)');
     await runCmd('s1 = Segment(A, B)');
 
-    // 2. Open Lesson Decks modal and create a new deck with current board as Slide 1
-    await page.getByTestId('btn-lesson-decks').click();
+    // 2. Switch to Lesson Deck Studio, open Deck Manager, and create a new deck with current board as Slide 1
+    await page.getByTestId('workspace-tab-deck').click();
+    await expect(page.getByTestId('deck-workspace-empty')).toBeVisible();
+    await page.getByTestId('deck-empty-open-manager').click();
     await expect(page.getByTestId('lesson-deck-modal')).toBeVisible();
     await page.getByTestId('new-deck-title-input').fill('บทเรียนเรขาคณิต 5 สไลด์');
     await page.getByTestId('btn-create-deck').click();
@@ -46,6 +48,7 @@ test.describe('Phase A6.3 — Interactive Lesson Decks E2E', () => {
     await runCmd('R = Point(3, 0)');
     await runCmd('c1 = Circle(O, R)');
     await page.locator('[data-testid^="explorer-item-"]').filter({ hasText: /^O\b/ }).first().click();
+    await page.getByTestId('btn-toggle-inspector').click();
     await page.getByTestId('label-caption-input').fill('พื้นที่ $A=\\pi r^2$');
     await page.getByTestId('label-caption-input').press('Enter');
 
@@ -71,22 +74,29 @@ test.describe('Phase A6.3 — Interactive Lesson Decks E2E', () => {
     await expect(page.locator('[data-testid^="explorer-item-"]').filter({ hasText: 's1' }).first()).toBeVisible();
     await expect(page.locator('[data-testid^="explorer-item-"]').filter({ hasText: 'c1' })).toHaveCount(0);
 
-    // 8. Save Deck to IndexedDB
-    await page.getByTestId('btn-save-deck').click();
-    await page.waitForTimeout(300);
+    // 8. Save Deck to IndexedDB via consolidated Header Save (Unified Save -> Local Library)
+    await page.getByTestId('btn-quick-save').click();
+    await expect(page.getByTestId('unified-save-modal')).toBeVisible();
+    await page.getByTestId('unified-save-to-file').uncheck();
+    await page.getByTestId('unified-save-confirm').click();
+    await page.getByTestId('unified-save-cancel').click();
+    await page.waitForTimeout(200);
     if (artDir) {
       await page.screenshot({ path: path.join(artDir, 'deck-editor-5slides.png') });
     }
 
-    // 9. Reload page and reopen saved deck from IndexedDB
+    // 9. Reload page and reopen saved deck from IndexedDB via Lesson Deck Studio
     await page.reload();
     await expect(page.getByTestId('geometry-board')).toBeVisible();
-    await page.getByTestId('btn-lesson-decks').click();
+    await page.getByTestId('workspace-tab-deck').click();
+    await expect(page.getByTestId('deck-workspace-empty')).toBeVisible();
+    await page.getByTestId('deck-empty-open-manager').click();
     await expect(page.getByTestId('saved-decks-list')).toContainText('บทเรียนเรขาคณิต 5 สไลด์');
     await page.locator('[data-testid^="btn-open-deck-"]').first().click();
     await expect(page.getByTestId('deck-slide-item-4')).toBeVisible();
 
-    // 10. Export portable .thaigeodeck & Multipage 5-page Hybrid Publication PDF
+    // 10. Export portable .thaigeodeck & Multipage 5-page Hybrid Publication PDF via consolidated Deck Export menu
+    await page.getByTestId('btn-deck-export-menu').click();
     await page.getByTestId('btn-open-deck-manager-from-rail').click();
     const [deckDownload] = await Promise.all([
       page.waitForEvent('download'),

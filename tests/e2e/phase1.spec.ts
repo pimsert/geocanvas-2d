@@ -32,7 +32,9 @@ test.describe('ThaiGeo Studio — Phase 1 E2E Verification', () => {
     // Verify equal mathematical axis scaling (1.00)
     await expect(page.getByTestId('status-scale')).toContainText('1.00');
 
-    // 1. Activate Free Point tool and click board to create Point A
+    // 1. Open Properties Inspector before measuring static board box (collapsed by default since Phase A4.3), then activate Free Point tool
+    await page.getByTestId('btn-toggle-inspector').click();
+    await page.waitForTimeout(150);
     await page.getByTestId('tool-point').click();
     const box = await board.boundingBox();
     expect(box).not.toBeNull();

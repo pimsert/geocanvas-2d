@@ -12,6 +12,10 @@ import { makeMathLabelCacheKey, prepareSceneMathLabels } from './mathSvgLoader';
 import { computeSharedSquareGridStep } from '../geometry/validation/gridMetrics';
 import { formatReadableMathText, renderCompiledLabelToSvgMarkup } from './svgExporter';
 import type { LessonDeck } from '../persistence/lessonDeckFormat';
+import {
+  resolveSlidePresentationBBox,
+  type PresentationViewMode,
+} from '../geometry/evaluation/presentationViewport';
 
 export type PdfPageMode = 'figure' | 'a4_portrait' | 'a4_landscape';
 export type PdfTypographyMode = 'vector_ascii' | 'hybrid_labels';
@@ -720,6 +724,7 @@ export interface DeckPdfExportOptions {
   pageMode?: 'a4_landscape' | 'a4_portrait';
   includeSlideTitle?: boolean;
   hybridLabelDpi?: number;
+  viewMode?: PresentationViewMode;
   exportOptions?: Partial<ExportOptions>;
   onProgress?: (current: number, total: number) => void;
 }
@@ -769,16 +774,30 @@ export async function exportDeckToMultipagePdfAsync(
       pdf.addPage([pageWidthMm, pageHeightMm], pageMode === 'a4_portrait' ? 'portrait' : 'landscape');
     }
 
+    const contentWidthMm = pageWidthMm - 2 * margin;
+    const contentHeightMm = pageHeightMm - 2 * margin - headerH - footerH;
     const sceneOpts: ExportOptions = {
       ...DEFAULT_EXPORT_OPTIONS,
-      widthMm: pageWidthMm - 2 * margin,
-      heightMm: pageHeightMm - 2 * margin - headerH - footerH,
+      widthMm: contentWidthMm,
+      heightMm: contentHeightMm,
       boundsMode: 'viewport',
       showAxes: slide.document.viewport.showAxes,
       showGrid: slide.document.viewport.showGrid,
       ...(opts.exportOptions ?? {}),
     };
-    const scene = buildExportScene(slide.document, sceneOpts, slide.document.viewport.boundingBox);
+    const effectiveViewMode = opts.viewMode ?? 'saved_view';
+    const slideBBox =
+      opts.viewMode || slide.presentationView
+        ? resolveSlidePresentationBBox({
+            document: slide.document,
+            savedPresentationView: slide.presentationView,
+            mode: effectiveViewMode,
+            uniformWorldHeight: deck.uniformWorldHeight,
+            viewportWidthPx: contentWidthMm * 3.7795275591,
+            viewportHeightPx: contentHeightMm * 3.7795275591,
+          })
+        : slide.document.viewport.boundingBox;
+    const scene = buildExportScene(slide.document, sceneOpts, slideBBox);
     const patches = await prepareHybridPatchesForScene(scene, hybridDpi);
 
     // Optional slide title header (supports both ASCII and Thai/Unicode titles cleanly)
