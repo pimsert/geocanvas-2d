@@ -45,6 +45,7 @@ interface ToolDescriptor {
   labelKey: keyof (typeof MESSAGES)['en']['tools'];
   futureNoteKey?: 'comingPhase5';
   icon: typeof MousePointer2;
+  keywords?: string[];
 }
 
 interface ToolGroup {
@@ -73,7 +74,14 @@ const TOOL_GROUPS: ToolGroup[] = [
       { id: 'point', activeTool: 'point', available: true, labelKey: 'point', icon: Dot },
       { id: 'point_on_object', activeTool: 'point_on_object', available: true, labelKey: 'point_on_object', icon: Target },
       { id: 'intersect', activeTool: 'intersect', available: true, labelKey: 'intersect', icon: X },
-      { id: 'midpoint', activeTool: 'midpoint', available: true, labelKey: 'midpoint', icon: GitCommitHorizontal },
+      {
+        id: 'midpoint',
+        activeTool: 'midpoint',
+        available: true,
+        labelKey: 'midpoint',
+        icon: GitCommitHorizontal,
+        keywords: ['center', 'centre', 'circle center', 'conic center', 'จุดศูนย์กลาง', 'ศูนย์กลางวงกลม', 'จุดกึ่งกลาง'],
+      },
       { id: 'projection', activeTool: 'projection', available: true, labelKey: 'projection', icon: Crosshair },
     ],
   },
@@ -288,6 +296,7 @@ export function Toolbar() {
           thLabel.includes(q) ||
           enLabel.includes(q) ||
           tool.id.toLowerCase().includes(q) ||
+          (tool.keywords?.some((kw) => kw.toLowerCase().includes(q)) ?? false) ||
           g.labelTh.toLowerCase().includes(q) ||
           g.labelEn.toLowerCase().includes(q)
         ) {

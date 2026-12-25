@@ -24,16 +24,16 @@ export type ImplicitQualityPreset = 'draft' | 'standard' | 'high';
 
 export const IMPLICIT_LIMITS = {
   QUALITY_GRID: {
-    draft: 40,
-    standard: 64,
-    high: 96,
+    draft: 48,
+    standard: 96,
+    high: 128,
   } as const,
   MIN_GRID: 24,
   MAX_GRID: 128,
-  MAX_FIELD_EVALS: 40000,
-  MAX_SEGMENTS: 12000,
-  MAX_VERTICES: 20000,
-  MAX_BISECT_ITERS: 6,
+  MAX_FIELD_EVALS: 50000,
+  MAX_SEGMENTS: 16000,
+  MAX_VERTICES: 24000,
+  MAX_BISECT_ITERS: 10,
   ZERO_REL_TOL: 1e-11,
   NEAR_ZERO_REL_TOL: 1e-4,
 } as const;
@@ -407,7 +407,6 @@ export function extractImplicitContourFromCompiled(
     }
 
     const endMax = Math.max(Math.abs(f0), Math.abs(f1));
-    const endMin = Math.min(Math.abs(f0), Math.abs(f1));
 
     // Pole guard: check midpoint before trusting the sign change
     const xm0 = 0.5 * (x0 + x1);
@@ -471,8 +470,8 @@ export function extractImplicitContourFromCompiled(
     const ry = ay + t * (by - ay);
     const fr = evalField(rx, ry);
 
-    // Reject if final refined point blows up or fails to reduce residual (characteristic of a pole like 1/x or tan)
-    if (fr === null || (Math.abs(fr) > 0.35 * endMin && Math.abs(fr) > 1e-6 * fieldScale)) {
+    // Reject if final refined point blows up or fails to reduce residual relative to endMax (characteristic of a pole like 1/x or tan)
+    if (fr === null || (Math.abs(fr) > 0.25 * endMax && Math.abs(fr) > 1e-6 * fieldScale)) {
       poleRejectionCount++;
       edgeCache.set(key, null);
       return null;
@@ -538,11 +537,13 @@ export function extractImplicitContourFromCompiled(
       const f11 = values[i11]!;
       const f01 = values[i01]!;
 
+      // Simulation of Simplicity: classify exact-zero grid nodes consistently as >= 0
+      // so zero-corner cells never emit cracked or misaligned topologies
       const cIdx =
-        (f00 > 0 ? 1 : 0) |
-        (f10 > 0 ? 2 : 0) |
-        (f11 > 0 ? 4 : 0) |
-        (f01 > 0 ? 8 : 0);
+        (f00 >= -zeroTol ? 1 : 0) |
+        (f10 >= -zeroTol ? 2 : 0) |
+        (f11 >= -zeroTol ? 4 : 0) |
+        (f01 >= -zeroTol ? 8 : 0);
 
       if (cIdx === 0 || cIdx === 15) continue;
 
@@ -558,32 +559,52 @@ export function extractImplicitContourFromCompiled(
 
       if (cIdx === 5 || cIdx === 10) {
         ambiguousSaddleCount++;
-        // Use direct cell-center field evaluation when valid, falling back to Nielson-Hamann Asymptotic Decider
-        const fCenter = evalField(0.5 * (x0 + x1), 0.5 * (y0 + y1));
-        let positiveConnected: boolean;
-        if (fCenter !== null && Math.abs(fCenter) > zeroTol) {
-          positiveConnected = fCenter > 0;
+        const cx = 0.5 * (x0 + x1);
+        const cy = 0.5 * (y0 + y1);
+        const fCenter = evalField(cx, cy);
+        const cellMax = Math.max(Math.abs(f00), Math.abs(f10), Math.abs(f11), Math.abs(f01), 1e-30);
+        // Near-singular saddle (e.g. nodal self-intersection at (0,0) of Folium or Lemniscate):
+        // connect all 4 boundary edge crossings through the saddle center so loops close cleanly without gaps
+        if (fCenter !== null && Math.abs(fCenter) <= 0.08 * cellMax) {
+          const saddleV: EdgeVertex = {
+            key: `s:${ix}:${iy}`,
+            x: cx,
+            y: cy,
+            onBoundary: false,
+            residual: Math.abs(fCenter),
+          };
+          const e0 = getEdge(0), e1 = getEdge(1), e2 = getEdge(2), e3 = getEdge(3);
+          pushSeg(e0, saddleV);
+          pushSeg(e1, saddleV);
+          pushSeg(e2, saddleV);
+          pushSeg(e3, saddleV);
         } else {
-          positiveConnected = asymptoticDeciderPositiveConnected(f00, f10, f11, f01).positiveConnected;
-        }
-
-        if (cIdx === 5) {
-          // BL & TR are positive
-          if (positiveConnected) {
-            pushSeg(getEdge(3), getEdge(2));
-            pushSeg(getEdge(0), getEdge(1));
+          // Use direct cell-center field evaluation when valid, falling back to Nielson-Hamann Asymptotic Decider
+          let positiveConnected: boolean;
+          if (fCenter !== null && Math.abs(fCenter) > zeroTol) {
+            positiveConnected = fCenter > 0;
           } else {
-            pushSeg(getEdge(3), getEdge(0));
-            pushSeg(getEdge(1), getEdge(2));
+            positiveConnected = asymptoticDeciderPositiveConnected(f00, f10, f11, f01).positiveConnected;
           }
-        } else {
-          // cIdx === 10: BR & TL are positive
-          if (positiveConnected) {
-            pushSeg(getEdge(0), getEdge(3));
-            pushSeg(getEdge(2), getEdge(1));
+
+          if (cIdx === 5) {
+            // BL & TR are positive
+            if (positiveConnected) {
+              pushSeg(getEdge(3), getEdge(2));
+              pushSeg(getEdge(0), getEdge(1));
+            } else {
+              pushSeg(getEdge(3), getEdge(0));
+              pushSeg(getEdge(1), getEdge(2));
+            }
           } else {
-            pushSeg(getEdge(0), getEdge(1));
-            pushSeg(getEdge(3), getEdge(2));
+            // cIdx === 10: BR & TL are positive
+            if (positiveConnected) {
+              pushSeg(getEdge(0), getEdge(3));
+              pushSeg(getEdge(2), getEdge(1));
+            } else {
+              pushSeg(getEdge(0), getEdge(1));
+              pushSeg(getEdge(3), getEdge(2));
+            }
           }
         }
       } else {
@@ -635,8 +656,11 @@ export function extractImplicitContourFromCompiled(
       usedEdge[nextEdgeIdx] = 1;
       const [va, vb] = rawEdges[nextEdgeIdx]!;
       const nextV = va.key === curKey ? vb : va;
-      pts.push([nextV.x, nextV.y]);
-      totalVertices++;
+      const prevPt = pts[pts.length - 1]!;
+      if (Math.hypot(nextV.x - prevPt[0], nextV.y - prevPt[1]) > 1e-10 || nextV.key === startKey) {
+        pts.push([nextV.x, nextV.y]);
+        totalVertices++;
+      }
       if (nextV.onBoundary) clipped = true;
       curKey = nextV.key;
 

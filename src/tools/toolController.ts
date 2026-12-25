@@ -497,6 +497,27 @@ export class ToolController {
         this.tool === 'midpoint' &&
         this.pickedPointIds.length === 0 &&
         hitDef &&
+        (hitDef.kind === 'conic_parabola' ||
+          hitDef.kind === 'parabola_four_points' ||
+          (hitDef.kind === 'general_conic' &&
+            evaluateDocument(doc).get(hitDef.id)?.kind === 'general_conic' &&
+            (evaluateDocument(doc).get(hitDef.id) as { analysis?: { conicType?: string } })?.analysis?.conicType ===
+              'parabola'))
+      ) {
+        return {
+          preview: null,
+          hint: null,
+          canFinishPolygon: false,
+          hasInProgressStep: false,
+          invalidMessage: isTh
+            ? 'พาราโบลาไม่มีจุดศูนย์กลางจำกัด (ใช้คำสั่ง ConicFeature เพื่อหาจุดยอดหรือโฟกัส)'
+            : 'A parabola has no finite center (use ConicFeature for vertex or focus)',
+        };
+      }
+      if (
+        this.tool === 'midpoint' &&
+        this.pickedPointIds.length === 0 &&
+        hitDef &&
         (isEffectiveCircle(doc, hitDef) ||
           hitDef.kind === 'conic_ellipse' ||
           hitDef.kind === 'conic_hyperbola' ||
@@ -1080,13 +1101,189 @@ export class ToolController {
       };
     }
 
-    // --- Phase A5.2: 3-point Circular Arc & Sector tools ---
+    // --- Phase A5.2 / A5.3: 3-point Circular Arc & Sector tools ---
     if (
       this.tool === 'circular_arc' ||
       this.tool === 'circumcircular_arc' ||
       this.tool === 'circular_sector' ||
       this.tool === 'circumcircular_sector'
     ) {
+      const isCenterStartEnd = this.tool === 'circular_arc' || this.tool === 'circular_sector';
+      const isSector = this.tool === 'circular_sector' || this.tool === 'circumcircular_sector';
+
+      // For center_start_end 3rd click, constrain new endpoint C onto the dynamic circle(A, B)
+      if (isCenterStartEnd && this.pickedPointIds.length === 2) {
+        const [aId, bId] = this.pickedPointIds as [ObjectId, ObjectId];
+        const hitDef = ctx.hitObjectId ? doc.objects[ctx.hitObjectId] : undefined;
+        const hitExistingPt = hitDef && isEffectivePoint(doc, hitDef) ? hitDef : undefined;
+        if (hitExistingPt && (hitExistingPt.id === aId || hitExistingPt.id === bId)) {
+          return {
+            preview: this.buildPreview(ctx.world, ctx),
+            hint: null,
+            canFinishPolygon: false,
+            hasInProgressStep: true,
+            invalidMessage: isTh ? 'กรุณาเลือกจุดที่ 3 ที่ต่างจากจุดเดิม' : 'Select a distinct 3rd point',
+          };
+        }
+
+        // Resolve coordinates of A and B (either from doc or stagedPoints)
+        const evals = evaluateDocument(doc);
+        const getPtXY = (id: ObjectId): Vec2 | null => {
+          const st = this.stagedPoints.find((p) => p.id === id);
+          if (st) return [st.x, st.y];
+          const ev = evals.get(id);
+          return ev && ev.status === 'defined' && 'x' in ev && ev.x !== undefined && ev.y !== undefined
+            ? [ev.x, ev.y]
+            : null;
+        };
+        const ptA = getPtXY(aId);
+        const ptB = getPtXY(bId);
+        if (!ptA || !ptB) {
+          this.cancel();
+          return {
+            preview: null,
+            hint: null,
+            canFinishPolygon: false,
+            hasInProgressStep: false,
+            invalidMessage: isTh ? 'ไม่สามารถคำนวณพิกัดจุดศูนย์กลางหรือจุดเริ่มต้นได้' : 'Could not evaluate center or start point',
+          };
+        }
+        const radiusAB = distance2D(ptA[0], ptA[1], ptB[0], ptB[1]);
+        const existingNames = this.allExistingNames(doc);
+        const extraHelpers: GeoObjectDefinition[] = [];
+        let endPointId: ObjectId;
+
+        if (hitExistingPt) {
+          const ptC = getPtXY(hitExistingPt.id);
+          const distAC = ptC ? distance2D(ptA[0], ptA[1], ptC[0], ptC[1]) : Infinity;
+          if (Math.abs(distAC - radiusAB) <= epsLen(Math.max(radiusAB, 1)) * 10) {
+            // Already lies on circle(A, B)
+            endPointId = hitExistingPt.id;
+          } else {
+            // Preserve existing off-circle point C and create a dynamic projected endpoint on circle(A, B)
+            const helperCirId = generateObjectId('cir');
+            const helperCirName = generateNextNamedSeries('arcCir_', existingNames);
+            existingNames.push(helperCirName);
+            extraHelpers.push({
+              id: helperCirId,
+              name: helperCirName,
+              kind: 'circle_center_point',
+              parents: [aId, bId],
+              center: aId,
+              through: bId,
+              visible: false,
+              auxiliary: true,
+              locked: true,
+              style: { ...DEFAULT_CIRCLE_STYLE, labelVisible: false },
+            });
+            const helperRayId = generateObjectId('ray');
+            const helperRayName = generateNextNamedSeries('arcRay_', existingNames);
+            existingNames.push(helperRayName);
+            extraHelpers.push({
+              id: helperRayId,
+              name: helperRayName,
+              kind: 'ray_two_points',
+              parents: [aId, hitExistingPt.id],
+              origin: aId,
+              through: hitExistingPt.id,
+              visible: false,
+              auxiliary: true,
+              locked: true,
+              style: { ...DEFAULT_RAY_STYLE, labelVisible: false },
+            });
+            const projId = generateObjectId('int');
+            const projName = generateNextPointName(existingNames);
+            existingNames.push(projName);
+            extraHelpers.push({
+              id: projId,
+              name: projName,
+              kind: 'intersection_point',
+              parents: [helperRayId, helperCirId],
+              obj1: helperRayId,
+              obj2: helperCirId,
+              branchIndex: 0,
+              visible: true,
+              auxiliary: false,
+              locked: true,
+              style: { ...DEFAULT_DERIVED_POINT_STYLE },
+            });
+            endPointId = projId;
+          }
+        } else {
+          // New endpoint C -> constrained point_on_object on hidden dynamic helper circle(A, B)
+          const helperCirId = generateObjectId('cir');
+          const helperCirName = generateNextNamedSeries('arcCir_', existingNames);
+          existingNames.push(helperCirName);
+          extraHelpers.push({
+            id: helperCirId,
+            name: helperCirName,
+            kind: 'circle_center_point',
+            parents: [aId, bId],
+            center: aId,
+            through: bId,
+            visible: false,
+            auxiliary: true,
+            locked: true,
+            style: { ...DEFAULT_CIRCLE_STYLE, labelVisible: false },
+          });
+          const rawTheta = Math.atan2(ctx.world[1] - ptA[1], ctx.world[0] - ptA[0]);
+          const theta = ((rawTheta % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+          const cId = generateObjectId('pt');
+          const cName = generateNextPointName(existingNames);
+          existingNames.push(cName);
+          extraHelpers.push({
+            id: cId,
+            name: cName,
+            kind: 'point_on_object',
+            parents: [helperCirId],
+            targetId: helperCirId,
+            paramType: 'circle',
+            parameter: theta,
+            visible: true,
+            auxiliary: false,
+            locked: false,
+            style: { ...DEFAULT_CONSTRAINED_POINT_STYLE },
+          });
+          endPointId = cId;
+        }
+
+        const name = generateNextNamedSeries(isSector ? 'sec' : 'arc', existingNames);
+        const obj: GeoObjectDefinition = isSector
+          ? {
+              id: generateObjectId('sec'),
+              name,
+              kind: 'circular_sector',
+              parents: [aId, bId, endPointId],
+              sectorMode: 'center_start_end',
+              visible: true,
+              auxiliary: false,
+              locked: false,
+              style: { ...DEFAULT_CIRCLE_STYLE, fillOpacity: 0.2 },
+            }
+          : {
+              id: generateObjectId('arc'),
+              name,
+              kind: 'circular_arc',
+              parents: [aId, bId, endPointId],
+              arcMode: 'center_start_end',
+              visible: true,
+              auxiliary: false,
+              locked: false,
+              style: { ...DEFAULT_CIRCLE_STYLE },
+            };
+        const items: GeoObjectDefinition[] = [...this.stagedPoints, ...extraHelpers, obj];
+        this.cancel();
+        return {
+          commitItems: items,
+          commitDescription: `Create ${name}`,
+          selectId: obj.id,
+          preview: null,
+          hint: null,
+          canFinishPolygon: false,
+          hasInProgressStep: false,
+        };
+      }
+
       const pick = this.resolveOrStagePoint(ctx);
       if (this.pickedPointIds.includes(pick.id)) {
         return {
@@ -1102,18 +1299,21 @@ export class ToolController {
         return {
           preview: this.buildPreview(ctx.world, ctx),
           hint: isTh
-            ? `เลือกจุดที่ ${this.pickedPointIds.length + 1}/3`
-            : `Select point ${this.pickedPointIds.length + 1}/3`,
+            ? isCenterStartEnd
+              ? this.pickedPointIds.length === 1
+                ? 'เลือกจุดเริ่มต้นบนส่วนโค้ง (2/3)'
+                : 'คลิกกำหนดจุดสิ้นสุดบนวงกลม (3/3)'
+              : `เลือกจุดที่ ${this.pickedPointIds.length + 1}/3`
+            : isCenterStartEnd
+              ? this.pickedPointIds.length === 1
+                ? 'Select arc start point (2/3)'
+                : 'Click to place constrained endpoint on the circle (3/3)'
+              : `Select point ${this.pickedPointIds.length + 1}/3`,
           canFinishPolygon: false,
           hasInProgressStep: true,
         };
       }
       const [a, b, c] = this.pickedPointIds as [ObjectId, ObjectId, ObjectId];
-      const isSector = this.tool === 'circular_sector' || this.tool === 'circumcircular_sector';
-      const mode: 'center_start_end' | 'three_points' =
-        this.tool === 'circular_arc' || this.tool === 'circular_sector'
-          ? 'center_start_end'
-          : 'three_points';
       const name = generateNextNamedSeries(isSector ? 'sec' : 'arc', this.allExistingNames(doc));
       const obj: GeoObjectDefinition = isSector
         ? {
@@ -1121,7 +1321,7 @@ export class ToolController {
             name,
             kind: 'circular_sector',
             parents: [a, b, c],
-            sectorMode: mode,
+            sectorMode: 'three_points',
             visible: true,
             auxiliary: false,
             locked: false,
@@ -1132,7 +1332,7 @@ export class ToolController {
             name,
             kind: 'circular_arc',
             parents: [a, b, c],
-            arcMode: mode,
+            arcMode: 'three_points',
             visible: true,
             auxiliary: false,
             locked: false,

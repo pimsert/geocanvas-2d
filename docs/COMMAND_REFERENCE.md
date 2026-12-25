@@ -28,7 +28,7 @@ Derived directly from `src/mathematics/commandRegistry.ts`. ThaiGeo Studio suppo
 | | `Polygon` | `Polygon(P1, P2, P3, ...)` | `P = Polygon(A, B, C, D)` |
 | | `RegularPolygon` | `RegularPolygon(P1, P2, sides)` | `pent = RegularPolygon(A, B, 5)` |
 | **Constructions** | `Intersect` | `Intersect(Obj1, Obj2, [branchIndex])` | `X = Intersect(l1, c1, 0)` |
-| | `Midpoint` | `Midpoint(P1, P2)` · `Midpoint(Segment)` | `M = Midpoint(A, B)` |
+| | `Midpoint` | `Midpoint(P1, P2)` · `Midpoint(Segment)` | `M = Midpoint(A, B)` · *(Canvas **Midpoint / Center** tool also finds Circle & Conic centers; Command Bar: `ConicFeature(c1, "center")`)* |
 | | `PerpendicularLine` | `PerpendicularLine(Point, Line)` | `p = PerpendicularLine(C, l1)` |
 | | `ParallelLine` | `ParallelLine(Point, Line)` | `q = ParallelLine(C, l1)` |
 | | `PerpendicularBisector` | `PerpendicularBisector(P1, P2)` · `PerpendicularBisector(Seg)` | `b = PerpendicularBisector(A, B)` |

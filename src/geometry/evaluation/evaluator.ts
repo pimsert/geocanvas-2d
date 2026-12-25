@@ -2431,7 +2431,7 @@ export function evaluateDocument(
       case 'implicit_curve': {
         const contour = extractImplicitContour({
           equation: def.equation,
-          bbox: def.domainBounds ?? doc.viewport.boundingBox,
+          bbox: def.domainBounds ?? bbox,
           quality: def.quality ?? 'standard',
           env: { variables: numericVars, functions: userFunctions },
         });

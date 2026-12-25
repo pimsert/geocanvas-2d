@@ -2,6 +2,16 @@
 
 All notable changes to **ThaiGeo Studio** are documented in this file.
 
+## [1.3.0-beta.4] — Implicit Curve & Circular Construction Bug Fixes (unreleased)
+
+- **Phase A5.3 — Task 1 (Implicit Curve Rendering Accuracy)**:
+  - Fixed `evaluator.ts` `implicit_curve` evaluation to honor `viewportOverride` (`bbox`) so Zoom/Pan dynamically re-extracts contours for the active viewport.
+  - Hardened `extractImplicitContour` in `implicitContour.ts`: upgraded default sampling grid (`48 / 96 / 128`) and bisection refinement (`10` iterations, `~1000×` lower residual), fixed pole-rejection false positives (`endMax` criterion), added Simulation-of-Simplicity exact-zero corner classification, connected near-singular saddle cells cleanly through the saddle point (closing the Q1 loop of `x^3 + y^3 = 3*x*y` and Lemniscate without gaps), and deduplicated consecutive identical vertices in `traceChain`.
+- **Phase A5.3 — Task 2 (Constrained Endpoint for Circular Arc & Sector)**:
+  - Updated `ToolController` for native `circular_arc` and `circular_sector` (`center_start_end` only; `circumcircular_arc`/`circumcircular_sector` and GGB imports remain unchanged) so newly placed endpoint `C` is created as a draggable `point_on_object` constrained to a hidden auxiliary `circle_center_point(A, B)`, preserving `AB = AC` dynamically on drag; clicking an existing off-circle point creates a dynamic projected endpoint via ray-circle intersection without modifying the existing point.
+- **Phase A5.3 — Task 3 (Midpoint / Center Discoverability)**:
+  - Renamed `midpoint` tool to **จุดกึ่งกลาง / จุดศูนย์กลาง** / **Midpoint / Center**, added search keywords (`center`, `circle center`, `conic center`, `จุดศูนย์กลาง`, `ศูนย์กลางวงกลม`), and added explicit diagnostics when clicking a parabola or conic without a finite center.
+
 ## [1.3.0-beta.3] — Essential Geometry Tools & UX Completion (unreleased)
 
 - **Phase A5.2 — Task 1 (Reflex & Directed Angle Tools)**:
