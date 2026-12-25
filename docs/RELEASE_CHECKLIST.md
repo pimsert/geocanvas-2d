@@ -36,6 +36,6 @@
 - [x] Extended private GeoGebra corpus verified: `27/27` files, `1,059/1,059` source objects, `0` omissions, `0` notes (zero private fixtures committed)
 - [x] Cross-Browser Playwright E2E verified on Chromium, Firefox, and WebKit via GitHub Actions CI + local Chromium full regression (`57/57`)
 - [x] Security & Privacy Audit passed: `.ggb` bounded ZIP extraction & script isolation, `.thaigeodeck` thumbnail SVG regeneration against XSS, zero `eval`/`new Function` in app code, zero secrets/fixtures in Git
-- [x] Single authoritative version `1.3.0-rc.1` synchronized (`package.json`, `package-lock.json` → `src/version.ts`)
-- [x] **Owner Policy Preserved**: No open-source license added; repository visibility unchanged; `THIRD_PARTY_NOTICES.md` preserved; `main`, Production, and 3D project untouched
-- [ ] **Owner Approval**: Explicit Product Owner GO approval of exact `1.3.0-rc.1` commit SHA before Phase A7 (stable `v1.3.0` merge & production release)
+- [x] Single authoritative version `1.3.0` synchronized (`package.json`, `package-lock.json` → `src/version.ts`)
+- [x] **Owner Policy Preserved**: No open-source license added; repository visibility unchanged; `THIRD_PARTY_NOTICES.md` preserved; 3D project untouched
+- [x] **Owner Final Manual UAT (`1.3.0-rc.1` `f1ff2e3`)**: **10/10 PASS, 0 FAIL** (Geometry & GeoGebra, Save & Recovery, Lesson Deck, Hybrid Publication PDF & Multipage Deck PDF) — **GO Approved by Product Owner** for official `v1.3.0` release

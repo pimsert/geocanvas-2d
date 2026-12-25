@@ -2,7 +2,13 @@
 
 All notable changes to **ThaiGeo Studio** are documented in this file.
 
-## [1.3.0-rc.1] — Release Candidate Stabilization & Final QA (unreleased)
+## [1.3.0] — 2026-12-25 (Official Production Release)
+
+- **Phase A7 — Official Production Release `v1.3.0`**:
+  - Product Owner Final Manual UAT passed **10/10 PASS, 0 FAIL** on approved Release Candidate `v1.3.0-rc.1` (`f1ff2e31eb4323ae928668826dc0b12f5660a0af`) across Geometry & GeoGebra, Save & Recovery, Lesson Deck, and Academic Export (Hybrid Publication PDF & Multipage Deck PDF).
+  - Finalized version `1.3.0` across `package.json`, `package-lock.json`, `README.md`, `CHANGELOG.md`, `docs/PHASE_STATUS.md`, `docs/RELEASE_NOTES_1.3.0.md`, `docs/RELEASE_CHECKLIST.md`, and `docs/FEATURE_TEST_MATRIX.md` under strict Feature Freeze.
+
+## [1.3.0-rc.1] — Release Candidate Stabilization & Final QA
 
 - **Phase A6 — Feature Freeze, Comprehensive Audit & Release Candidate Verification**:
   - Recorded Product Owner Manual UAT acceptance for Phase A5.4 (9/9 PASS) and Phase A5.3 Arc/Sector measurement acceptance (17/17 PASS), preserving historical Phase A4.1 (9/9), A4.7 (21/21), and A5/A5.1/A5.2 acceptance records accurately.

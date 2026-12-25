@@ -30,7 +30,7 @@
 | Phase A6.2 | MathJax SVG export (10 formulas), Dynamic values, Color inheritance, Leader lines, Geometry stroke styles, TikZ Thai fallback, Save UX clarity | `tests/mathematics/phaseA62DynamicLabelsAndExport.test.ts`, `tests/e2e/phaseA62ExportFidelityAndDynamicLabels.spec.ts` | Implemented & Verified (`1.1.0-rc.3`) |
 
 
-## v1.3.0-rc.1 Feature-to-Test Traceability Addendum (Phases A2.1–A6)
+## v1.3.0 Feature-to-Test Traceability Addendum (Phases A2.1–A7)
 | Capability | Implementation | Unit / Math Tests | Browser E2E Tests | Status |
 | --- | --- | --- | --- | --- |
 | GeoGebra `.ggb` Import, Fidelity & Axis/Transform/Arc/Sector Support | `src/persistence/geogebra/{archive,xml,importer}.ts`, `circularArc.ts` | `geogebraImport.test.ts` (338/338 core), private 27-file suite (1,059/1,059) | `geogebraImport.spec.ts`, `phaseA5GeoGebraImport.spec.ts` | Verified |
