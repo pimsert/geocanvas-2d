@@ -30,9 +30,9 @@ npm run test:e2e:all # Playwright Chromium, Firefox & WebKit E2E
 - **Release & Operations**: [CHANGELOG](CHANGELOG.md) · [Phase Status](docs/PHASE_STATUS.md) · [Roadmap](ROADMAP.md) · [Production Deployment](docs/PRODUCTION_DEPLOYMENT.md) · [Rollback Plan](docs/ROLLBACK_PLAN.md) · [Third-Party Notices](THIRD_PARTY_NOTICES.md)
 
 ## Project Status & Roadmap Summary
-- **Phase A7 (Completed)**: Official Production Release **`v1.3.0`** (`main` @ `2bf3cc7`, deployed at https://geocanvas-2d.vercel.app/).
-- **Phase A7.1 (Current)**: AI Handoff & Project Continuity (documentation-only).
-- **Phase A8 (Next)**: Thai/English Online User Manual & Learning Examples.
+- **Phase A7 (Completed)**: Official Production Release **`v1.3.0`** (immutable release commit `2bf3cc7`, tag `v1.3.0`, deployed at https://geocanvas-2d.vercel.app/).
+- **Phase A7.1 (Completed)**: AI Handoff & Project Continuity (documentation-only; advances `main` development baseline ahead of the immutable `v1.3.0` release commit without changing application version or code).
+- **Phase A8 (Next Planned Phase)**: Thai/English Online User Manual & Learning Examples.
 - **`v1.4+` (Deferred)**: Advanced Geometry Tools (see [ROADMAP.md](ROADMAP.md) and [Tool Coverage Matrix](docs/GEOMETRY_TOOL_COVERAGE_MATRIX.md)).
 
 ## License & Attribution

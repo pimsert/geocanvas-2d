@@ -70,11 +70,12 @@ Full governance rules are in [AGENTS.md](../AGENTS.md). Every change MUST preser
 
 ---
 
-## 6. Latest Stable Release, Tag & Verified Commit
+## 6. Latest Stable Release, Immutable Tag & `main` Baseline
 
 - **Latest Stable Release**: **ThaiGeo Studio `v1.3.0`** (Published `2026-12-25`)
-- **Annotated Git Tag**: `v1.3.0` (tag object `e2811709a9431365909a4f100505b20ea224dd8a`)
-- **Verified `main` Baseline Commit**: `2bf3cc777bda94b9c1bfb23c433cc2ee6d4b92f1` (`Merge pull request #18 from pimsert/feat/v1.3-ggb-import`)
+- **Annotated Git Tag (Immutable)**: `v1.3.0` (tag object `e2811709a9431365909a4f100505b20ea224dd8a`)
+- **Immutable `v1.3.0` Release Commit**: `2bf3cc777bda94b9c1bfb23c433cc2ee6d4b92f1` (`Merge pull request #18 from pimsert/feat/v1.3-ggb-import`)
+- **Latest Development Baseline on `main`**: Always use the current `origin/main` HEAD (which advances ahead of the immutable `v1.3.0` release commit whenever post-release documentation or approved phase PRs—such as Phase A7.1—are merged into `main`).
 - **Release Notes**: [docs/RELEASE_NOTES_1.3.0.md](RELEASE_NOTES_1.3.0.md)
 - **Previous Stable Releases**: `v1.2.0` (`2026-12-17`), `v1.1.0` (`2026-12-17`), `v1.0.0` (`2026-12-13`)
 
@@ -82,8 +83,9 @@ Full governance rules are in [AGENTS.md](../AGENTS.md). Every change MUST preser
 
 ## 7. Current Development Status
 
-- **Completed**: **Phase A7 — Official Production Release (`v1.3.0`)** is merged into `main`, tagged `v1.3.0`, published on GitHub Releases, and deployed to production (`https://geocanvas-2d.vercel.app/`).
-- **Current Phase**: **Phase A7.1 — AI Handoff & Project Continuity** (documentation-only phase; no application source code, dependencies, schemas, or release tags modified).
+- **Completed**:
+  - **Phase A7 — Official Production Release (`v1.3.0`)**: Merged into `main` (`2bf3cc777bda94b9c1bfb23c433cc2ee6d4b92f1`), tagged `v1.3.0`, published on GitHub Releases, and deployed to production (`https://geocanvas-2d.vercel.app/`).
+  - **Phase A7.1 — AI Handoff & Project Continuity**: Completed (documentation-only; no application source code, dependencies, schemas, or release tags modified).
 - **Next Planned Phase**: **Phase A8 — Thai/English Online User Manual & Learning Examples** (do not start until explicitly authorized by the Product Owner).
 
 ---
@@ -104,7 +106,7 @@ See [docs/PHASE_STATUS.md](PHASE_STATUS.md) and [CHANGELOG.md](../CHANGELOG.md) 
 - **Phase A8 (Next)**: **Thai/English Online User Manual & Learning Examples** — modernizing user documentation and interactive learning examples (superseding the previously deferred generic in-app Help Center entry in `ROADMAP.md`; do not implement an in-app Help Center before Phase A8 scope is approved).
 - **`v1.4+` (Deferred)**: Advanced Geometry Tools — Polygon × Conic intersections, dynamic slider `n` for Regular Polygons, Locus, Circle Inversion, Rigid/Vector Polygon, Polyline, Attach/Detach Point, Vector from Point shortcut, and embeddable interactive widget (see [docs/GEOMETRY_TOOL_COVERAGE_MATRIX.md](GEOMETRY_TOOL_COVERAGE_MATRIX.md) and [ROADMAP.md](../ROADMAP.md)).
 - **`v2.0+` (Future Vision)**: 3D Geometry (separate app), CAS, Automatic Geometry Theorem Proving, AI-assisted construction.
-- **Recommended Next Action**: After Product Owner reviews and merges Phase A7.1 (`docs/v1.3-ai-handoff`), branch from `main` for **Phase A8** once explicitly authorized.
+- **Recommended Next Action**: Branch from the latest synchronized `main` baseline for **Phase A8 — Thai/English Online User Manual & Learning Examples** once explicitly authorized by the Product Owner.
 
 ---
 

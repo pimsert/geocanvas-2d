@@ -79,16 +79,16 @@ Perform a read-only health and continuity audit of **ThaiGeo Studio** (`pimsert/
 
 1. Read `AGENTS.md`, `docs/AI_HANDOFF.md`, `docs/PHASE_STATUS.md`, and `docs/KNOWN_LIMITATIONS.md`.
 2. Check Git state: `git status`, `git worktree list`, `git branch -vv`, `git stash list`, and `git tag --list --sort=-creatordate`.
-3. Verify whether `local main` matches `origin/main` and the latest release tag.
+3. Verify whether `local main` matches `origin/main`, and inspect how `main` relates to the latest immutable release tag (note: documentation and approved post-release commits on `main` may legitimately sit ahead of the latest release tag).
 4. Check `package.json` version against `src/version.ts` and `CHANGELOG.md`.
-5. Run read-only verification gates (on Windows PowerShell, use `npm.cmd` if needed):
+5. Run non-source-modifying verification gates (on Windows PowerShell, use `npm.cmd` if needed; note that `build` and `test` commands may create or update gitignored generated local artifacts such as `dist/`, `test-results/`, or `playwright-report/`):
    - `npm run lint`
    - `npm run typecheck`
    - `npm run test`
    - `npm run build`
 6. Confirm whether `local-fixtures/geogebra/` is present (do not list private filenames or contents).
 
-Do not edit files, commit, merge, or push. Report exact command outputs, any drift or uncommitted work, and recommended recovery steps.
+Do not edit source or tracked files, commit, merge, or push. Report exact command outputs, any drift or uncommitted work, and recommended recovery steps.
 ```
 
 ---
@@ -103,7 +103,7 @@ Use this prompt when setting up ThaiGeo Studio from scratch on a new machine or 
 Help me set up and verify **ThaiGeo Studio** (`https://github.com/pimsert/geocanvas-2d.git`) on this fresh machine following `docs/AI_HANDOFF.md`:
 
 1. Verify installed Git, Node.js (`22.x` LTS per `.nvmrc`), and npm versions.
-2. Clone the repository (or verify the existing clone) and check out `main` at the latest stable release tag.
+2. Clone the repository (or verify the existing clone) and check out the latest `main` baseline (noting the immutable latest release tag separately, as post-release docs or approved commits may legitimately follow a release tag).
 3. Install dependencies strictly from `package-lock.json` using `npm ci` (or `npm.cmd ci` on Windows PowerShell).
 4. Install Playwright Chromium browser (`npx playwright install chromium` or `npx.cmd playwright install chromium`).
 5. Run `lint`, `typecheck`, `test`, and `build` to verify the environment.
