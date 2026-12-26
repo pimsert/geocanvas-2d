@@ -71,6 +71,8 @@ This roadmap defines the 9-phase delivery plan for **ThaiGeo Studio v1.0**. Each
 - **Phase A5.1**: Dynamic 5-point conic (`ConicThrough5`), 4-point rotated parabola (`ParabolaThrough4`), transformed-object interoperability, 12-category grouped toolbar with search, and shared square Cartesian grid.
 - **Phase A6**: Independent QA hardening (`ab7a1d4`), 8-viewport rendered SVG grid verification, 35/35 XeLaTeX recompilation, and `1.1.0-rc.1` Release Candidate preparation.
 
-## Updated post-v1.2 delivery plan
-- **v1.3**: Safe, editable GeoGebra .ggb import; start with 2D core constructions and explicit partial-import reporting.
-- **v1.4**: In-app help center (deferred).
+## Post-v1.2 Delivery Status & Upcoming Phases
+- **v1.3.0 — Phase A7 (Completed, `2026-12-25`)**: Safe, editable GeoGebra `.ggb` import, Dual Workspaces (Geometry Studio & Lesson Deck Studio), Desktop Save/Save As, Presentation View Consistency, Polygon Edge Operations, and Native Arc/Sector/Compass/Angle tools. Merged to `main` (`2bf3cc777bda94b9c1bfb23c433cc2ee6d4b92f1`), tagged `v1.3.0`, and deployed to Production.
+- **Phase A7.1 (Current — Documentation Only)**: **AI Handoff & Project Continuity** — provider-independent handoff guide (`docs/AI_HANDOFF.md`), reusable recovery prompts (`docs/AI_SESSION_PROMPTS.md`), updated `AGENTS.md`, environment/fixture recovery guidance, and aligned roadmap/status docs.
+- **Phase A8 (Next Planned Phase)**: **Thai/English Online User Manual & Learning Examples** — comprehensive Thai/English online user documentation and interactive learning examples. *(Note: This replaces the previously deferred generic in-app Help Center entry; no in-app Help Center has been implemented yet.)*
+- **v1.4+ (Deferred)**: **Advanced Geometry Tools** — Polygon × Conic intersections, dynamic slider `n` for Regular Polygons, Locus, Circle Inversion, Rigid/Vector Polygon, Polyline, Attach/Detach Point, Vector from Point shortcut, and embeddable interactive widget (see `docs/GEOMETRY_TOOL_COVERAGE_MATRIX.md`).
