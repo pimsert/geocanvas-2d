@@ -538,7 +538,7 @@ export function App() {
         {libraryOpen && <ProjectLibraryModal onResetViewport={handleResetViewport} />}
         {deckModalOpen && <LessonDeckModal />}
         {exportDialogOpen && <ExportFigureModal />}
-        {helpOpen && <QuickHelpModal />}
+        {helpOpen && !presentationMode && <QuickHelpModal />}
         {unifiedSaveOpen && <UnifiedSaveModal />}
         {batchImportOpen && <BatchImportModal />}
       </Suspense>

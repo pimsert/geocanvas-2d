@@ -746,8 +746,8 @@ export function Header({ onResetViewport }: HeaderProps) {
           type="button"
           onClick={() => setHelpOpen(!helpOpen)}
           className={iconBtnClass(helpOpen)}
-          title={isTh ? 'คู่มือใช้งานด่วนและคีย์ลัด' : 'Quick Help & Keyboard Shortcuts'}
-          aria-label={isTh ? 'คู่มือใช้งานด่วน' : 'Quick Help'}
+          title={isTh ? 'คู่มือการใช้งานออนไลน์และคีย์ลัด' : 'Online User Manual & Quick Help'}
+          aria-label={isTh ? 'คู่มือการใช้งานออนไลน์' : 'Online User Manual & Quick Help'}
           data-testid="btn-help"
         >
           <HelpCircle className="w-4 h-4" />
