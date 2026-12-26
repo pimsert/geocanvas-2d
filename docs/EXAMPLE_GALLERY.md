@@ -1,30 +1,147 @@
-# ThaiGeo Studio — Interactive Demonstration Gallery (24 Built-in Projects)
+# ThaiGeo Studio — Interactive Demonstration Gallery (`v1.3.0`, 79 Built-in Demos)
 
-All **24 interactive demonstrations** are editable live projects defined in `src/examples/demos.ts` and verified through hardened `.thaigeo` import/export round-trips.
+All **79 interactive demonstrations** below are live, editable `GeometryDocument` projects defined in `DEMO_PROJECTS` (`src/examples/demos.ts`). They can be opened directly from the Header **Demos / ตัวอย่าง** menu (with Unsaved Changes Guard protection when the active board has unsaved edits).
 
-| # | Demo ID | Category | Thai / English Focus |
-| :---: | :--- | :--- | :--- |
-| 1 | `demo-linear` | Basic Geometry | เส้นตรง ส่วนของเส้นตรง รังสี และเวกเตอร์ (Lines, Segments, Rays & Vectors) |
-| 2 | `demo-circle-constrained` | Basic Geometry | วงกลมและจุดผูกติดบนเส้นรอบวง (Circle & Constrained Point) |
-| 3 | `demo-triangle-circumcircle` | Basic Geometry | สามเหลี่ยมและวงกลมผ่าน 3 จุดพร้อมทดสอบ Degeneracy (3-Point Circumcircle) |
-| 4 | `demo-pentagon` | Regular Polygons | รูปห้าเหลี่ยมด้านเท่ามุมเท่า (Regular Pentagon & Derived Vertices) |
-| 5 | `demo-hexagon` | Regular Polygons | รูปหกเหลี่ยมด้านเท่ามุมเท่า (Regular Hexagon) |
-| 6 | `demo-dependency-chain` | Dependencies | ห่วงโซ่ความสัมพันธ์หลายชั้น (Multi-Level Dependency Chain) |
-| 7 | `demo-line-intersections` | Intersections | จุดตัดของเส้นตรง (Line-Line Intersection) |
-| 8 | `demo-circle-intersections` | Intersections | จุดตัดวงกลมสองวงพร้อม Branch Identity (Circle-Circle Intersections) |
-| 9 | `demo-tangents` | Tangents | เส้นสัมผัสวงกลมจากจุดภายนอก (Circle Tangents) |
-| 10 | `demo-perp-bisectors` | Constructions | เส้นแบ่งครึ่งตั้งฉากและจุดศูนย์กลางวงกลมล้อมรอบ (Perpendicular Bisectors) |
-| 11 | `demo-triangle-centers` | Triangle Centers | จุดสำคัญทั้ง 4 ของสามเหลี่ยม $G, O, I, H$ (Four Triangle Centers) |
-| 12 | `demo-euler-line` | Classic Theorems | เส้นออยเลอร์ ($H = 3G - 2O$) (Euler Line) |
-| 13 | `demo-nine-point-circle` | Classic Theorems | วงกลมเก้าจุด (Nine-Point Circle) |
-| 14 | `demo-midpoint-theorem` | Classic Theorems | ทฤษฎีบทจุดกึ่งกลาง (Midpoint Theorem) |
-| 15 | `demo-p4-quadratic` | Functions & Sliders | พาราโบลาพลวัต $f(x)=ax^2+bx+c$ พร้อม Slider (Dynamic Quadratic) |
-| 16 | `demo-p4-transform-lab` | Transformations | ห้องทดลองการหมุนและการย่อขยาย (Rotation & Dilation Lab) |
-| 17 | `demo-p4-measure-chain` | Measurements | ห่วงโซ่การวัดระยะทาง → รัศมีวงกลม (Measurement-Driven Construction) |
-| 18 | `demo-p4-discontinuities` | Functions | ฟังก์ชันไม่ต่อเนื่อง $1/x$, $\tan x$ (Asymptote Discontinuity Handling) |
-| 19 | `demo-p4-parametric` | Parametric Curves | เส้นโค้งพาราเมตริก (Parametric Curve) |
-| 20 | `demo-p4-conics` | Conic Sections | พาราโบลา วงรี และไฮเพอร์โบลา (Conic Sections) |
-| 21 | `demo-p6-pythagorean` | Academic Markers | ทฤษฎีบทพีทาโกรัส + มุมฉาก + ป้าย LaTeX/ไทยพลวัต (Pythagorean Proof) |
-| 22 | `demo-p6-isosceles` | Academic Markers | สามเหลี่ยมหน้าจั่ว + ขีดเท่ากัน + ส่วนโค้งมุมเท่ากัน (Isosceles Markers) |
-| 23 | `demo-p6-parallel` | Academic Markers | เส้นขนาน + ลูกศรขนาน + ป้าย $l_1 \parallel l_2$ (Parallel Markers) |
-| 24 | `demo-p6-thai-worksheet` | Publication Figure | ใบงานเรขาคณิตภาษาไทยพร้อมส่งออก (Thai Geometry Worksheet) |
+> **Existing Demos vs. Future Curated Tutorials**: This gallery documents the **79 verified built-in demos** currently shipped in `v1.3.0`. Curated multi-step learning tutorials (and any new `v1.3` native-feature demos such as `demo-v13-arc-sector-angles`, `demo-v13-polygon-edge-ops`, and `demo-v13-parameter-constructions`) are planned for **Phase A8.3** (see [A8_MANUAL_CONTENT_SPEC.md](A8_MANUAL_CONTENT_SPEC.md)) and are **not** included in `DEMO_PROJECTS` yet. Private `.ggb` teaching fixtures are excluded from Git and this gallery.
+
+---
+
+## 1. Basic Geometry, Polygons & Core Dependencies (#1–#14)
+
+| # | Demo ID | Thai Title | English Title | Math Topic | Description & Learning Objective | Suggested Interaction & Expected Observation | Relevant Limitations |
+| :---: | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| 1 | `demo-linear` | 1. จุดและเส้นพื้นฐาน (Line, Segment, Ray, Vector) | 1. Basic Points & Linear Objects | Euclidean linear primitives | Compare infinite lines, finite segments, half-infinite rays, and directed vectors. | Drag endpoint points; observe finite vs. infinite extent and live vector direction. | Coincident defining points mark linear object `undefined`. |
+| 2 | `demo-circle-constrained` | 2. วงกลมและจุดผูกมัดบนเส้นรอบวง | 2. Circle & Constrained Points | Circle & `point_on_object` | Learn how constrained points remain locked to a parent circle during drag. | Drag the constrained point and circle radius point; point stays on circumference. | Zero-radius circle hides constrained point safely. |
+| 3 | `demo-triangle-circumcircle` | 3. สามเหลี่ยมพร้อมวงกลมล้อมรอบ (3 จุด) | 3. Triangle with 3-Point Circumcircle | 3-point circle & degeneracy | Observe dynamic circumcircle construction and collinear degeneracy recovery. | Drag vertex `A` onto line `BC` to trigger safe `undefined`, then drag off to recover. | Collinear vertices yield `undefined` circumcircle. |
+| 4 | `demo-pentagon` | 4. รูปห้าเหลี่ยมด้านเท่า (Regular Pentagon) | 4. Regular Pentagon | Regular $n$-gon ($n=5$) | Explore derived regular polygon vertices from two base points. | Drag either base vertex; all 5 sides and $108^\circ$ interior angles scale isotropically. | Fixed integer $3 \le n \le 24$. |
+| 5 | `demo-hexagon` | 5. รูปหกเหลี่ยมด้านเท่า (Regular Hexagon) | 5. Regular Hexagon | Regular $n$-gon ($n=6$) | Verify equal side lengths and $120^\circ$ interior angles in a regular hexagon. | Drag base vertices; hexagon rotates and scales dynamically. | Fixed integer $3 \le n \le 24$. |
+| 6 | `demo-dependency-chain` | 6. สายโซ่การพึ่งพาหลายระดับ (Multi-Level Recovery) | 6. Multi-Level Dependency Recovery | DAG topological evaluation | Demonstrate multi-level downstream propagation of `undefined` and automatic recovery. | Move parents into a degenerate state and back; all descendants recover with stable IDs. | Derived points cannot be dragged directly. |
+| 7 | `demo-line-intersections` | 7. จุดตัดเส้นตรงแบบพลวัต (Dynamic Line Intersections) | 7. Dynamic Line Intersections | Line-line intersection | Observe dynamic intersection tracking and parallel-line degeneracy. | Drag lines nearly parallel; intersection moves away and becomes `undefined` when parallel. | Parallel/coincident lines have no unique intersection. |
+| 8 | `demo-circle-intersections` | 8. จุดตัดวงกลมสองวง (Dynamic Circle Intersections) | 8. Dynamic Circle Intersections | Circle-circle intersection | Understand stable branch identity (`branchIndex` 0 and 1) for two-circle intersections. | Drag one center apart until circles separate (`undefined`) and back together. | Disjoint or concentric circles yield `undefined`. |
+| 9 | `demo-tangents` | 9. เส้นสัมผัสวงกลมจากจุดภายนอก (Circle Tangents) | 9. Tangent Construction to Circle | Point-to-circle tangents | Explore the two tangent lines from an external point to a circle. | Drag external point inside the circle (tangents disappear safely) and back outside. | Strictly interior points have no real tangents. |
+| 10 | `demo-perp-bisectors` | 10. เส้นแบ่งครึ่งตั้งฉากของสามเหลี่ยม (Perpendicular Bisectors) | 10. Concurrency of Perpendicular Bisectors | Circumcenter concurrency | Verify that all three perpendicular bisectors meet at the circumcenter $O$. | Drag any vertex; all three bisectors remain concurrent at $O$. | Collinear vertices make bisectors parallel. |
+| 11 | `demo-triangle-centers` | 11. จุดศูนย์กลางสามเหลี่ยมทั้ง 4 (G, O, I, H) + วงกลมแนบใน/ล้อมรอบ | 11. Four Triangle Centers (G, O, I, H) | Classical triangle centers | Compare Centroid $G$, Circumcenter $O$, Incenter $I$, Orthocenter $H$, incircle, and circumcircle. | Drag vertices from acute to obtuse; observe $O$ and $H$ moving outside the triangle. | Collinear vertices mark centers `undefined`. |
+| 12 | `demo-euler-line` | 12. เส้นออยเลอร์ (Euler Line: O – G – H, GH = 2·OG) | 12. Euler Line (O – G – H) | Euler line theorem | Verify collinearity of $O, G, H$ and exact ratio $GH = 2 \cdot OG$. | Drag vertices and compare live distances $OG$ and $GH$. | In an equilateral triangle $O=G=H$, so the Euler line is degenerate (`undefined`). |
+| 13 | `demo-nine-point-circle` | 13. วงกลมเก้าจุด (Nine-Point Circle) | 13. Nine-Point Circle | Nine-point circle theorem | Observe the circle passing through side midpoints, altitude feet, and Euler midpoints. | Drag triangle vertices; all 9 points remain dynamically on the circle. | Degenerates when vertices are collinear. |
+| 14 | `demo-midpoint-theorem` | 14. ทฤษฎีบทจุดกึ่งกลางสามเหลี่ยม (Midpoint Theorem) | 14. Triangle Midpoint Theorem | Midsegment parallelism & ratio | Verify that the midsegment is parallel to the base and exactly half its length. | Drag triangle vertices and compare segment lengths and slopes. | Degenerates when vertices are collinear. |
+
+---
+
+## 2. Functions, Sliders, Transformations, Parametric & Basic Conics (#15–#20)
+
+| # | Demo ID | Thai Title | English Title | Math Topic | Description & Learning Objective | Suggested Interaction & Expected Observation | Relevant Limitations |
+| :---: | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| 15 | `demo-p4-quadratic` | 15. พาราโบลาพลวัต f(x) = ax² + bx + c พร้อม Slider | 15. Dynamic Quadratic Function with Sliders | Parametric function plot | Explore how sliders $a, b, c$ control opening direction, vertex, and intercept. | Drag or animate sliders $a, b, c$; parabola updates smoothly in real time. | When $a = 0$, graph becomes a straight line. |
+| 16 | `demo-p4-transform-lab` | 16. การหมุนและย่อขยายสามเหลี่ยมด้วย Slider (θ, k) | 16. Dynamic Rotation & Dilation Lab | Affine transformations | Explore dynamic rotation by angle $\theta$ and dilation by scale factor $k$ about a center. | Drag sliders $\theta, k$ and vertices; transformed polygon tracks exact affine invariants. | $k = 0$ collapses dilation safely (`undefined`). |
+| 17 | `demo-p4-measure-chain` | 17. การวัดระยะทางเชื่อมโยงรัศมีวงกลม (d → r = d/2 → Circle) | 17. Dynamic Measurement-to-Circle Chain | Measurement-driven DAG | Use a live distance measurement $d$ inside a numeric expression $r = d/2$ to drive a circle radius. | Drag points $A, B$; measured $d$, computed $r$, and circle update together. | Zero distance produces zero-radius `undefined`. |
+| 18 | `demo-p4-discontinuities` | 18. ฟังก์ชันไม่ต่อเนื่องและเส้นกำกับ (1/x, tan(x), sqrt(x)) | 18. Discontinuities & Asymptotes (1/x, tan, sqrt) | Discontinuity & domain handling | Observe automatic branch splitting at vertical asymptotes and domain boundaries (`sqrt(x)` for $x \ge 0$). | Zoom and pan near $x = 0$ and $x = \pi/2$; no spurious vertical connector lines appear. | Numerical sampling; extreme oscillations may alias. |
+| 19 | `demo-p4-parametric` | 19. เส้นโค้งพาราเมตริก (Lissajous Curve & Circle) | 19. Parametric Curves (Lissajous & Circle) | Parametric equations | Plot $(x(t), y(t))$ curves over finite parameter intervals. | Zoom/pan and inspect equations in Object Explorer. | Requires finite $[t_{\min}, t_{\max}]$. |
+| 20 | `demo-p4-conics` | 20. ภาคตัดกรวยพลวัต (Parabola, Ellipse, Hyperbola) | 20. Dynamic Conic Sections | Focus-directrix / bifocal conics | Drag foci and directrix to explore parabola, ellipse, and hyperbola definitions. | Drag focus points; conic shape updates dynamically. | Degenerates if focus lies on directrix or $2a \le |F_1 F_2|$ (ellipse). |
+
+---
+
+## 3. Academic Markers & Publication Worksheets (#21–#24)
+
+| # | Demo ID | Thai Title | English Title | Math Topic | Description & Learning Objective | Suggested Interaction & Expected Observation | Relevant Limitations |
+| :---: | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| 21 | `demo-p6-pythagorean` | 21. สามเหลี่ยมมุมฉากและทฤษฎีบทพีทาโกรัส (LaTeX + Right-Angle) | 21. Right Triangle with Pythagorean Notation | Right-angle marker & `{{expr}}` | Combine right-angle marker with dynamic KaTeX/Thai `{{expr}}` annotation. | Drag triangle legs; hypotenuse value in the label updates automatically. | Pure Vector ASCII PDF omits Thai/LaTeX; use Hybrid PDF or TikZ. |
+| 22 | `demo-p6-isosceles` | 22. สามเหลี่ยมหน้าจั่วพร้อมสัญลักษณ์ความเท่ากัน (Ticks & Arcs) | 22. Isosceles Triangle with Congruence Markers | Equal-length & equal-angle markers | Place textbook tick marks and angle arcs on congruent sides/angles. | Drag apex or base; congruence markers follow segments and angles. | Visual markers are annotation overlays. |
+| 23 | `demo-p6-parallel` | 23. เส้นขนานและมุมสมนัย (Parallel Markers) | 23. Parallel Lines & Corresponding Angles | Parallel chevron markers | Annotate parallel lines ($l_1 \parallel l_2$) and transversal corresponding angles. | Drag transversal points; parallel chevrons and angle values stay synchronized. | Pure Vector ASCII PDF omits LaTeX symbols. |
+| 24 | `demo-p6-thai-worksheet` | 24. ภาพประกอบใบงานคณิตศาสตร์ภาษาไทย (Thai Worksheet) | 24. Thai-Language Geometry Worksheet Illustration | Bilingual academic export | Ready-to-export Thai textbook figure combining geometry, markers, and Thai/KaTeX text. | Open Export Figure and preview SVG, Hybrid PDF, and TikZ/XeLaTeX output. | Searchable vector Thai PDF requires TikZ + `xelatex`. |
+
+---
+
+## 4. General Rotated Conics (#25–#28)
+
+| # | Demo ID | Thai Title | English Title | Math Topic | Description & Learning Objective | Suggested Interaction & Expected Observation | Relevant Limitations |
+| :---: | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| 25 | `demo-a1-rotated-ellipse` | 25. วงรีหมุนเอียงและแกนหลัก (5x² + 6xy + 5y² = 8) | 25. Rotated Ellipse & Principal Axes (5x² + 6xy + 5y² = 8) | General quadratic ($B \ne 0$) | Inspect rotated ellipse classification, principal axes, foci, and vertices via `ConicFeature`. | Open Properties Inspector → Conic Analysis; verify eccentricity and axes. | Analytical classification uses scale-aware tolerances. |
+| 26 | `demo-a1-rotated-hyperbola` | 26. ไฮเพอร์โบลาหมุนเอียงและเส้นกำกับ (xy = 1) | 26. Rotated Hyperbola & Asymptotes (xy = 1) | Rotated hyperbola | Visualize $xy = 1$ with automatically extracted asymptotes and foci. | Zoom out to confirm both branches approach asymptotes cleanly. | Asymptotes are infinite lines. |
+| 27 | `demo-a1-rotated-parabola` | 27. พาราโบลาหมุนเอียงพร้อมโฟกัสและไดเรกตริกซ์ | 27. Rotated Parabola with Focus & Directrix | Rotated parabola ($B^2 - 4AC = 0$) | Examine rotated parabola focus, vertex, axis, and directrix extraction. | Inspect `ConicFeature` linked objects; verify smooth curve near vertex. | Parabolas have no finite center. |
+| 28 | `demo-a1-dynamic-conic` | 28. ภาคตัดกรวยพลวัตเปลี่ยนชนิดด้วยตัวเลื่อน k (x² + kxy + y² = 4) | 28. Dynamic Conic Family with Slider k (x² + kxy + y² = 4) | Discriminant transitions | Watch a conic transition across ellipse ($|k|<2$), parallel lines ($|k|=2$), and hyperbola ($|k|>2$). | Drag slider $k$ across $-2$ and $+2$; observe live classification updates. | At $|k|=2$, conic degenerates to parallel lines. |
+
+---
+
+## 5. Polar Coordinate Curves (#29–#40)
+
+| # | Demo ID | Thai Title | English Title | Math Topic | Description & Learning Objective | Suggested Interaction & Expected Observation | Relevant Limitations |
+| :---: | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| 29 | `demo-a2-circle-origin` | 29. วงกลมพิกัดเชิงขั้วจุดศูนย์กลางที่กำเนิด (r = 3) | 29. Polar Circle Centered at Origin (r = 3) | Constant polar radius | Compare polar $r = 3$ with Cartesian circle $x^2 + y^2 = 9$ on polar grid. | Inspect polar grid and radius in Polar Curve inspector. | Finite $\theta$ range. |
+| 30 | `demo-a2-circle-through-origin` | 30. วงกลมผ่านจุดกำเนิด (r = 4 cos θ, θ ∈ [0, π]) | 30. Polar Circle Through Origin (r = 4 cos θ, θ ∈ [0, π]) | Shifted polar circle | Understand why $\theta \in [0, \pi]$ traces the full circle once. | Inspect $\theta$ bounds; extending to $[0, 2\pi]$ traverses twice. | Polar area warns on repeated traversal. |
+| 31 | `demo-a2-cardioid` | 31. คาร์ดิออยด์ (Cardioid: r = 2(1 + cos θ)) | 31. Cardioid (r = 2(1 + cos θ)) | Cardioid ($a = b$) | Explore cusp at origin where $r(\pi) = 0$. | Zoom near origin to observe cusp smoothly. | Sampling resolution bounded by `POLAR_LIMITS`. |
+| 32 | `demo-a2-limacon-no-loop` | 32. ลีมาซองไม่มีวงใน (r = 2.5 + 1.5 cos θ) | 32. Limaçon without Inner Loop (r = 2.5 + 1.5 cos θ) | Dimpled limaçon ($a > b$) | Observe dimpled limaçon where $r(\theta) > 0$ everywhere. | Compare shape against cardioid (#31) and inner-loop limaçon (#33). | Fixed expression unless edited. |
+| 33 | `demo-a2-limacon-loop` | 33. ลีมาซองมีวงในพร้อมเน้นรัศมีติดลบ (r = 1 + 2 cos θ) | 33. Limaçon with Inner Loop & Negative Radius (r = 1 + 2 cos θ) | Negative polar radius ($a < b$) | Visualize how $r(\theta) < 0$ plots opposite rays to form the inner loop. | Observe highlighted negative-radius segment on the inner loop. | Negative-$r$ styling is visual aid. |
+| 34 | `demo-a2-rose-odd` | 34. กราฟกลีบกุหลาบ 5 กลีบ (Odd n=5: r = 3 cos 5θ, θ ∈ [0, π]) | 34. 5-Petal Rose Curve (Odd n=5: r = 3 cos 5θ, θ ∈ [0, π]) | Odd-petal rose | Verify odd $n$ produces $n$ petals over $[0, \pi]$. | Count 5 symmetric petals; verify polar symmetry. | Finite sampling budget. |
+| 35 | `demo-a2-rose-even` | 35. กราฟกลีบกุหลาบ 8 กลีบ (Even n=4: r = 3 sin 4θ, θ ∈ [0, 2π]) | 35. 8-Petal Rose Curve (Even n=4: r = 3 sin 4θ, θ ∈ [0, 2π]) | Even-petal rose | Verify even $n$ produces $2n$ petals over $[0, 2\pi]$. | Count 8 symmetric petals over full $[0, 2\pi]$ period. | Finite sampling budget. |
+| 36 | `demo-a2-lemniscate` | 36. เลมนิสเคต (Lemniscate: r² = 9 cos 2θ) | 36. Lemniscate of Bernoulli (r² = 9 cos 2θ) | `PolarSquared` ($r^2 = g(\theta)$) | Observe domain skipping where $\cos 2\theta < 0$ and dual $\pm\sqrt{g(\theta)}$ branches. | Inspect how both symmetric loops close cleanly at the origin. | Regions with $g(\theta) < 0$ have no real points. |
+| 37 | `demo-a2-archimedean-spiral` | 37. เกลียวอาร์คิมีดีส (Archimedean Spiral: r = 0.25θ) | 37. Archimedean Spiral (r = 0.25θ, θ ∈ [0, 6π]) | Multi-turn polar spiral | Observe constant radial spacing between consecutive turns over $[0, 6\pi]$. | Zoom out to verify uniform radial gap $0.5\pi$ per turn. | Bounded to specified $\theta$ interval. |
+| 38 | `demo-a2-log-spiral` | 38. เกลียวลอการิทึม (Logarithmic Spiral: r = 0.35 e^{0.2θ}) | 38. Logarithmic Spiral (r = 0.35 exp(0.2θ)) | Exponential spiral | Observe self-similar exponential growth in polar coordinates. | Zoom in/out to observe constant tangent angle property. | Large $\theta$ grows rapidly outside viewport. |
+| 39 | `demo-a2-discontinuous-sec` | 39. เส้นโค้งเชิงขั้วไม่ต่อเนื่อง (r = 1 / cos θ = sec θ) | 39. Discontinuous Polar Curve (r = 1 / cos θ = sec θ) | Polar asymptotes | Verify $r = \sec\theta$ plots the vertical line $x = 1$ without pole jump artifacts at $\theta = \pm\pi/2$. | Inspect vertical line $x = 1$ across viewport zoom. | Clipped cleanly at viewport bounds. |
+| 40 | `demo-a2-slider-rose` | 40. กราฟเชิงขั้วพลวัตด้วยตัวเลื่อน (r = a cos(nθ) + จุดพลวัต) | 40. Slider-Driven Polar Curve (r = a cos(nθ) + PolarPoint) | Slider + `PolarPoint` | Combine sliders $a, n, \theta_0$ with a dynamic `PolarPoint` moving along the rose. | Drag sliders $a, n, \theta_0$; curve and dependent `PolarPoint` update live. | Non-integer $n$ may require wider $\theta$ range to close. |
+
+---
+
+## 6. General Implicit Curves (#41–#52)
+
+| # | Demo ID | Thai Title | English Title | Math Topic | Description & Learning Objective | Suggested Interaction & Expected Observation | Relevant Limitations |
+| :---: | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| 41 | `demo-a3-unit-circle` | 41. วงกลมหนึ่งหน่วยแบบสมการโดยนัย (x² + y² = 1) | 41. Implicit Unit Circle (x² + y² = 1) | Implicit circle | Baseline verification of Marching Squares contour extraction. | Zoom/pan to verify viewport-aware contour re-extraction. | Numerical contour approximation. |
+| 42 | `demo-a3-rotated-ellipse` | 42. วงรีหมุนเอียงแบบโดยนัยเทียบภาคตัดกรวย (5x² + 6xy + 5y² = 8) | 42. Implicit Rotated Ellipse (5x² + 6xy + 5y² = 8) | Implicit vs. analytic conic | Compare Marching Squares implicit contour against analytic conic #25. | Zoom in and compare smoothness across quality levels (`draft`/`standard`/`high`). | Analytic `Conic` is exact; `Implicit` is numerical. |
+| 43 | `demo-a3-folium` | 43. โฟเลียมของเดการ์ต (Folium of Descartes: x³ + y³ = 3xy) | 43. Folium of Descartes (x³ + y³ = 3xy) | Self-intersecting algebraic curve | Verify saddle stitching closes the Q1 loop cleanly at the origin node. | Zoom and pan around $(0,0)$ and Q1 loop; loop stays closed without gaps. | Numerical bisection refinement. |
+| 44 | `demo-a3-cusp` | 44. พาราโบลากึ่งกำลังสามพร้อมจุดแหลม (Cusp: y² = x³) | 44. Semicubical Parabola Cusp (y² = x³) | Algebraic cusp singularity | Observe sharp cusp behavior at $(0, 0)$ for $x \ge 0$. | Zoom into origin to inspect cusp convergence. | Derivative undefined at cusp $(0,0)$. |
+| 45 | `demo-a3-lemniscate` | 45. เลมนิสเคตของแบร์นูลลีแบบคาร์ทีเซียน ((x²+y²)² = 4(x²−y²)) | 45. Bernoulli Lemniscate ((x²+y²)² = 4(x²−y²)) | Quartic self-intersection | Verify saddle crossing at the origin in Cartesian implicit form. | Compare with polar lemniscate (#36); both lobes meet cleanly at $(0,0)$. | Numerical Marching Squares extraction. |
+| 46 | `demo-a3-cassini` | 46. วงรีคาสสินีเปลี่ยนโทโพโลยีด้วยตัวเลื่อน b (Cassini Ovals) | 46. Cassini Ovals with Slider-Driven Topology (b < a, b = a, b > a) | Topology bifurcation | Watch two disconnected ovals pinch at $b = a$ and merge into one oval for $b > a$. | Drag slider $b$ across $a$; observe smooth topology transition. | Near exact $b = a$, saddle resolution depends on grid density. |
+| 47 | `demo-a3-heart` | 47. เส้นโค้งหัวใจพีชคณิต ((x²+y²−1)³ = x²y³) | 47. Algebraic Heart Curve ((x²+y²−1)³ = x²y³) | Degree-6 algebraic curve | Showcase smooth high-degree implicit contour rendering. | Switch quality to `high` and zoom to verify clean top/bottom cusps. | Higher quality increases cell sampling cost. |
+| 48 | `demo-a3-trig-grid` | 48. เส้นโค้งตรีโกณมิติโดยนัย (sin(x) + cos(y) = 0) | 48. Trigonometric Implicit Curve (sin(x) + cos(y) = 0) | Periodic implicit grid | Observe diagonal periodic zero sets across the active viewport. | Pan across the canvas; contours dynamically re-extract for the new viewport. | Very wide zoom-out may under-sample dense periods. |
+| 49 | `demo-a3-disconnected` | 49. เส้นโค้งพีชคณิตสององค์ประกอบแยกกัน (Elliptic Curve: y² = x³ − 4x) | 49. Disconnected Elliptic Curve (y² = x³ − 4x) | Elliptic curve components | Observe both the bounded oval ($[-2, 0]$) and unbounded branch ($[2, \infty)$). | Pan horizontally to inspect both separate components. | Numerical contour clipped to viewport. |
+| 50 | `demo-a3-singular-cross` | 50. เส้นโค้งจุดเอกฐานตัดกัน (x² − y² = 0) | 50. Singular Intersecting Curve (x² − y² = 0) | Reducible crossing lines | Verify $x^2 - y^2 = (x-y)(x+y) = 0$ crosses cleanly at $(0,0)$. | Zoom near origin to inspect saddle crossing. | Non-sign-changing curves like $x^2+y^2=0$ cannot be extracted. |
+| 51 | `demo-a3-domain-restricted` | 51. เส้นโค้งโดยนัยจำกัดโดเมน (ln(x) − y = 0) | 51. Domain-Restricted Implicit Curve (ln(x) − y = 0) | Implicit domain boundary | Verify `ln(x)` skips $x \le 0$ safely without NaN crashes. | Pan across $x = 0$; no invalid segments appear for $x \le 0$. | Clipped at viewport boundary. |
+| 52 | `demo-a3-slider-family` | 52. ตระกูลเส้นโค้งโดยนัยพลวัต (x⁴ + y⁴ = c) | 52. Dynamic Superellipse Family (x⁴ + y⁴ = c) | Slider-driven implicit level set | Explore superellipse level sets controlled by slider $c$. | Drag slider $c$ to $0$ (empty/isolated point) and positive values. | At $c = 0$, isolated point cannot be extracted (`possible_unresolved_zero_set`). |
+
+---
+
+## 7. 2D Inequality Regions & Publication LaTeX Labels (#53–#66)
+
+| # | Demo ID | Thai Title | English Title | Math Topic | Description & Learning Objective | Suggested Interaction & Expected Observation | Relevant Limitations |
+| :---: | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| 53 | `demo-a4-disk` | 53. แผ่นวงกลมปิด (x² + y² ≤ 4) | 53. Closed Disk (x² + y² ≤ 4) | Closed inequality (`<=`) | Solid boundary and interior shading for non-strict inequality. | Inspect region fill and solid boundary styling in Inspector. | Area measurement is numerical (`RegionArea`). |
+| 54 | `demo-a4-exterior` | 54. อาณาบริเวณภายนอกวงกลม (x² + y² ≥ 4) | 54. Exterior Region (x² + y² ≥ 4) | Unbounded exterior region | Observe unbounded region shaded to viewport boundary with circular hole. | Pan/zoom; shading extends across the active viewport. | Unbounded region area discloses viewport clipping. |
+| 55 | `demo-a4-halfplane` | 55. ครึ่งระนาบปิด (2x + 3y ≤ 6) | 55. Closed Half-Plane (2x + 3y ≤ 6) | Linear half-plane | Visualize linear inequality boundary and shaded half-plane. | Pan/zoom to verify crisp boundary line. | Unbounded area clipped to viewport. |
+| 56 | `demo-a4-strict-parabola` | 56. อสมการแบบเข้มขอบเส้นประ (y > x² − 1) | 56. Strict Inequality Dashed Boundary (y > x² − 1) | Strict inequality (`>`) | Distinguish dashed boundary (`>`, `<`) from solid boundary (`>=`, `<=`). | Verify dashed parabolic boundary and shaded interior. | Boundary points excluded mathematically. |
+| 57 | `demo-a4-parabola-line` | 57. อาณาบริเวณระหว่างพาราโบลาและเส้นตรง (x² ≤ y ≤ 4) | 57. Chained Inequality Between Parabola and Line (x² ≤ y ≤ 4) | Chained inequality | Express bounded regions cleanly with `a <= expr <= b` syntax. | Inspect intersection corners at $(\pm 2, 4)$. | Exact area is $32/3$; `RegionArea` computes numerically. |
+| 58 | `demo-a4-annulus` | 58. วงแหวนที่มีรูตรงกลาง (1 ≤ x² + y² ≤ 4) | 58. Annulus Region with Hole (1 ≤ x² + y² ≤ 4) | Doubly-connected region | Verify proper hole rendering for annular regions. | Inspect inner and outer boundaries and hollow center. | Exact area is $3\pi$. |
+| 59 | `demo-a4-two-disks-and` | 59. อินเตอร์เซกชันของสองวงกลม (AND) | 59. Intersection of Two Disks (AND) | Boolean `intersection` | Construct lens region using `Region("intersection", ...)`. | Verify only overlapping lens is shaded. | Boundary intersections are numerical. |
+| 60 | `demo-a4-union-overlap` | 60. ยูเนียนของสองวงกลมซ้อนทับ (OR) | 60. Overlapping Union of Two Disks (OR) | Boolean `union` | Combine overlapping disks cleanly without double-opacity artifacts. | Verify uniform fill opacity across the union. | Numerical raster/cell boundary resolution. |
+| 61 | `demo-a4-union-disconnected` | 61. ยูเนียนแบบไม่เชื่อมต่อกัน (Disconnected OR) | 61. Disconnected Union of Two Disks (OR) | Disjoint Boolean `union` | Render multiple disjoint shaded components in one `Region`. | Pan/zoom to inspect both separate disks. | Numerical evaluation per viewport. |
+| 62 | `demo-a4-feasible-lp` | 62. ระบบอสมการกำหนดการเชิงเส้น (Feasible Region) | 62. Linear Programming Feasible System | Linear Programming (LP) | Visualize polygonal feasible region from multiple linear constraints. | Inspect vertices of the feasible polygon. | Corner coordinates are not auto-solved as symbolic LP optima. |
+| 63 | `demo-a4-slider-annulus` | 63. วงแหวนพลวัตควบคุมด้วยตัวเลื่อน (a ≤ x² + y² ≤ b) | 63. Slider-Dependent Dynamic Annulus | Parametric inequality | Control inner and outer squared radii dynamically via sliders $a, b$. | Drag sliders $a, b$; when $a > b$ region becomes empty safely. | Empty region renders nothing without error. |
+| 64 | `demo-a4-domain-log` | 64. อสมการจำกัดโดเมนลอการิทึม (ln(x) − y ≤ 0) | 64. Domain-Restricted Inequality (ln(x) − y ≤ 0) | Domain-restricted region | Respect natural domain $x > 0$ of $\ln(x)$ inside shaded inequalities. | Verify $x \le 0$ remains unshaded safely. | Clipped to viewport. |
+| 65 | `demo-a4-crosshatch-mixed-boundary` | 65. ลายแรเงาตารางเฉียงขอบผสมทึบ-ประ | 65. Crosshatched Mixed Solid/Dashed Boundary Region | Hatch patterns & mixed bounds | Combine crosshatch fill with both strict (dashed) and non-strict (solid) edges. | Preview SVG/PDF export to verify hatch pattern fidelity. | Hatch density scales with export resolution. |
+| 66 | `demo-a4-publication-latex-labels` | 66. ภาพเผยแพร่วิชาการพร้อมป้าย LaTeX ลากย้ายได้ ($a_1$, เศษส่วน, ภาษาไทย) | 66. Publication Figure with Draggable LaTeX & Mixed Thai Labels | Publication typography | Drag LaTeX/Thai labels and test MathJax SVG, Hybrid PDF, and TikZ export. | Drag labels on canvas, then preview SVG/Hybrid PDF/TikZ export. | Pure Vector ASCII PDF omits Thai/LaTeX labels. |
+
+---
+
+## 8. Numerical Calculus & Advanced Intersections (#67–#76)
+
+| # | Demo ID | Thai Title | English Title | Math Topic | Description & Learning Objective | Suggested Interaction & Expected Observation | Relevant Limitations |
+| :---: | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| 67 | `demo-a5-definite-integral` | 67. ปริพันธ์จำกัดเขตและวิธีสี่เหลี่ยมคางหมู (∫ x² dx) | 67. Definite Integral & Trapezoid Method (∫ x² dx) | Numerical integration | Compare trapezoid approximation with exact $\int_0^3 x^2\,dx = 9$ and switch methods/subintervals. | Open Numerical Method Inspector; change `n` or switch `midpoint`/`trapezoid`/`simpson`/`adaptive_simpson`. | Finite-budget numerical approximation. |
+| 68 | `demo-a5-signed-vs-area` | 68. เปรียบเทียบปริพันธ์มีเครื่องหมายกับพื้นที่เรขาคณิต (f(x) = x) | 68. Signed Integral vs Geometric Area (f(x) = x) | Signed integral vs. unsigned area | Contrast signed $\int_{-2}^{2} x\,dx = 0$ with geometric area $\int_{-2}^{2} |x|\,dx = 4$. | Compare `Integral` and `AreaBetween` values in Object Explorer. | Numerical quadrature tolerance. |
+| 69 | `demo-a5-area-between` | 69. พื้นที่ระหว่างพาราโบลาและเส้นตรง (y = x² และ y = 4) | 69. Area Between Parabola and Line (y = x² and y = 4) | `AreaBetween` | Measure unsigned geometric area between $y = x^2$ and $y = 4$ over $[-2, 2]$ ($\approx 32/3$). | Inspect shaded region and numerical value (`10.6667`). | Numerical approximation with crossing detection. |
+| 70 | `demo-a5-polar-cardioid-area` | 70. พื้นที่กราฟเชิงขั้วรูปหัวใจ (Cardioid r = 2(1 + cos θ)) | 70. Polar Cardioid Swept Area (r = 2(1 + cos θ)) | `PolarArea` ($\frac{1}{2}\int r^2\,d\theta$) | Verify swept area of $r = 2(1+\cos\theta)$ over $[0, 2\pi]$ equals $6\pi \approx 18.8496$. | Inspect polar sector shading and numerical area readout. | Warns if $[\alpha, \beta]$ exceeds one traversal period. |
+| 71 | `demo-a5-annulus-area` | 71. วัดพื้นที่วงแหวนที่มีรูตรงกลาง (1 ≤ x² + y² ≤ 4) | 71. Numerical Area of Annulus with Hole (1 ≤ x² + y² ≤ 4) | `RegionArea` | Measure bounded region with hole via adaptive boundary-cell subdivision ($\approx 3\pi \approx 9.4248$). | Inspect adaptive area readout and precision note. | Adaptive cell approximation; clipped if outside viewport. |
+| 72 | `demo-a5-lens-area` | 72. พื้นที่อินเตอร์เซกชันของสองวงกลม (Two-Disk Lens) | 72. Numerical Area of Two-Disk Intersection Lens | `RegionArea` on Boolean region | Measure numerical area of a two-disk Boolean intersection lens. | Inspect adaptive area estimate in Explorer/Inspector. | Finite subdivision budget. |
+| 73 | `demo-a5-arc-length-parametric` | 73. ความยาวส่วนโค้งพาราเมตริก (วงกลมรัศมี 3) | 73. Parametric Arc Length (Circle r = 3, L = 6π) | `ArcLength` (curve) | Verify parametric circle arc length $L = 6\pi \approx 18.8496$. | Compare numerical polyline length with exact $2\pi r$. | Polyline numerical approximation for general curves (exact `rθ` for `circular_arc`). |
+| 74 | `demo-a5-tangent-normal` | 74. เส้นสัมผัสและเส้นตั้งฉากของฟังก์ชัน (Tangent & Normal) | 74. Tangent and Normal Lines to y = 0.5x² − 1 | `DerivativeAt`, `TangentAt`, `NormalAt` | Drag $x_0$ slider to watch tangent slope $f'(x_0) = x_0$ and orthogonal normal line update live. | Drag slider $x_0$; verify tangent and normal remain perpendicular. | Numerical Richardson derivative; corners/singularities flagged. |
+| 75 | `demo-a5-advanced-intersections` | 75. จุดตัดเชิงตัวเลขระหว่างวงกลมและพาราโบลา (Advanced Intersections) | 75. Numerical Intersections: Circle & Parabola | `NumericalIntersect` | Find residual-verified numerical intersections between a circle and parabola. | Inspect intersection coordinates and residual check in Explorer. | Slot-based numerical root finder; tangential roots have higher sensitivity. |
+| 76 | `demo-a5-slider-integral` | 76. ปริพันธ์พลวัตควบคุมด้วยตัวเลื่อน (∫₀ᵇ sin(x) dx) | 76. Slider-Driven Dynamic Integral (∫₀ᵇ sin(x) dx) | Dynamic upper-limit integral | Drag upper bound slider $b$ to verify Fundamental Theorem behavior $\int_0^b \sin(x)\,dx = 1 - \cos(b)$. | Drag slider $b$ across $\pi$ and $2\pi$; watch signed value oscillate between $0$ and $2$. | Numerical quadrature approximation. |
+
+---
+
+## 9. Advanced Dynamic Conics & Transformed-Object Interoperability (#77–#79)
+
+| # | Demo ID | Thai Title | English Title | Math Topic | Description & Learning Objective | Suggested Interaction & Expected Observation | Relevant Limitations |
+| :---: | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| 77 | `demo-conic-5-points` | 77. ภาคตัดกรวยผ่านจุด 5 จุดแบบพลวัต (5-Point General Conic) | 77. Dynamic General Conic Through 5 Points | `ConicThrough5` (Hartley SVD) | Drag any of the 5 defining points to watch the unique conic transition smoothly between ellipse, parabola, and hyperbola. | Drag one point across the parabolic boundary; curve stays smooth and updates classification. | Degenerate collinearity of ≥3 points handled safely. |
+| 78 | `demo-parabola-4-points` | 78. พาราโบลาเอียงผ่านจุด 4 จุด (2 สาขา) | 78. Rotated Parabolas Through 4 Points (2 Branches) | `ParabolaThrough4` (Branches 0 & 1) | Visualize both rotated parabolas passing through 4 points in convex position. | Drag any of the 4 points; switch Branch 0/1 in Inspector. | Branches sorted by axis angle in $[0, \pi)$; branch indices may swap across $0/\pi$ (warning disclosed). |
+| 79 | `demo-dilated-circle-intersect` | 79. จุดตัดของวงกลมย่อขยายกับเส้นตรงและวงกลม | 79. Dilated Circle Intersected with Line & Circle | Transformed-object interoperability | Confirm that a dilated circle acts as a first-class circle in downstream `Intersect` and measurements via `resolveEffectiveShapeKind`. | Drag dilation factor slider $k$ or center; intersection points track the dilated circle dynamically. | Disjoint configurations transition cleanly to `undefined`. |
