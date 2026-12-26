@@ -85,8 +85,11 @@ Full governance rules are in [AGENTS.md](../AGENTS.md). Every change MUST preser
 
 - **Completed**:
   - **Phase A7 — Official Production Release (`v1.3.0`)**: Merged into `main` (`2bf3cc777bda94b9c1bfb23c433cc2ee6d4b92f1`), tagged `v1.3.0`, published on GitHub Releases, and deployed to production (`https://geocanvas-2d.vercel.app/`).
-  - **Phase A7.1 — AI Handoff & Project Continuity**: Completed (documentation-only; no application source code, dependencies, schemas, or release tags modified).
-- **Next Planned Phase**: **Phase A8 — Thai/English Online User Manual & Learning Examples** (do not start until explicitly authorized by the Product Owner).
+  - **Phase A7.1 — AI Handoff & Project Continuity**: Completed (`13669bc8111e455f63e395d79c0591023a7978a0`, PR #19 merged).
+  - **Phase A8.0 — Manual Preflight & Architecture Audit**: Completed.
+  - **Phase A8.1 — Authoritative Thai/English Manual & Reference Modernization**: Product Owner Accepted (UAT 5/5 PASS), merged via PR #20 (`4ffd77d881e08683831cb35a46474aa62848a2fc`), post-merge CI `51928615718` green, and closed.
+- **Current Phase**: **Phase A8.2 — Integrated Online Manual UI** (`feat/phase-a8.2-online-manual`, in progress — awaiting external Architect review and Draft PR authorization).
+- **Planned Next Phases**: **Phase A8.3** (Curated Learning Tutorials & 3 `v1.3` Demos) and **Phase A8.4** (Final Integration & Cross-Browser QA).
 
 ---
 
@@ -103,10 +106,10 @@ See [docs/PHASE_STATUS.md](PHASE_STATUS.md) and [CHANGELOG.md](../CHANGELOG.md) 
 
 ## 9. Pending Phases & Recommended Next Action
 
-- **Phase A8 (Next)**: **Thai/English Online User Manual & Learning Examples** — modernizing user documentation and interactive learning examples (superseding the previously deferred generic in-app Help Center entry in `ROADMAP.md`; do not implement an in-app Help Center before Phase A8 scope is approved).
+- **Phase A8 (In Progress — A8.0 & A8.1 Complete, A8.2 In Progress, A8.3–A8.4 Planned)**: **Thai/English Online User Manual & Learning Examples** — A8.1 modernized canonical TH/EN manuals and references (`main` @ `4ffd77d`, PR #20); A8.2 implements the integrated lazy-loaded Online Manual UI; A8.3 and A8.4 remain planned.
 - **`v1.4+` (Deferred)**: Advanced Geometry Tools — Polygon × Conic intersections, dynamic slider `n` for Regular Polygons, Locus, Circle Inversion, Rigid/Vector Polygon, Polyline, Attach/Detach Point, Vector from Point shortcut, and embeddable interactive widget (see [docs/GEOMETRY_TOOL_COVERAGE_MATRIX.md](GEOMETRY_TOOL_COVERAGE_MATRIX.md) and [ROADMAP.md](../ROADMAP.md)).
 - **`v2.0+` (Future Vision)**: 3D Geometry (separate app), CAS, Automatic Geometry Theorem Proving, AI-assisted construction.
-- **Recommended Next Action**: Branch from the latest synchronized `main` baseline for **Phase A8 — Thai/English Online User Manual & Learning Examples** once explicitly authorized by the Product Owner.
+- **Recommended Next Action**: Complete external Architect review and Product Owner UAT for **Phase A8.2** before opening/merging its PR or starting **Phase A8.3**.
 
 ---
 

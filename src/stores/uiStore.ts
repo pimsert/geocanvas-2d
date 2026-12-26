@@ -431,11 +431,13 @@ export const useUIStore = create<UIStoreState>((set) => ({
   setBatchImportOpen: (batchImportOpen) => set({ batchImportOpen }),
   setProtocolOpen: (protocolOpen) => set({ protocolOpen }),
   setExportDialogOpen: (exportDialogOpen) => set({ exportDialogOpen }),
-  setHelpOpen: (helpOpen) => set({ helpOpen }),
+  setHelpOpen: (helpOpen) =>
+    set((s) => ({ helpOpen: s.presentationMode ? false : helpOpen })),
   setPresentationMode: (presentationMode) =>
     set((s) => ({
       presentationMode,
       contextMenu: presentationMode ? null : s.contextMenu,
+      helpOpen: presentationMode ? false : s.helpOpen,
     })),
   setHideAuxiliaryInPresentation: (hideAuxiliaryInPresentation) => set({ hideAuxiliaryInPresentation }),
   setPlaybackVisibleIds: (playbackVisibleIds) => set({ playbackVisibleIds }),
