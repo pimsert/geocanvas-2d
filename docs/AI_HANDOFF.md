@@ -88,8 +88,8 @@ Full governance rules are in [AGENTS.md](../AGENTS.md). Every change MUST preser
   - **Phase A7.1 — AI Handoff & Project Continuity**: Completed (`13669bc8111e455f63e395d79c0591023a7978a0`, PR #19 merged).
   - **Phase A8.0 — Manual Preflight & Architecture Audit**: Completed.
   - **Phase A8.1 — Authoritative Thai/English Manual & Reference Modernization**: Product Owner Accepted (UAT 5/5 PASS), merged via PR #20 (`4ffd77d881e08683831cb35a46474aa62848a2fc`), post-merge CI `51928615718` green, and closed.
-- **Current Phase**: **Phase A8.2 — Integrated Online Manual UI** (`feat/phase-a8.2-online-manual`, in progress — awaiting external Architect review and Draft PR authorization).
-- **Planned Next Phases**: **Phase A8.3** (Curated Learning Tutorials & 3 `v1.3` Demos) and **Phase A8.4** (Final Integration & Cross-Browser QA).
+  - **Phase A8.2 — Integrated Online Manual UI**: Product Owner Accepted (UAT **14/14 PASS**), merged via PR #21 (`a40c076b22d3a83209c68724289b5e90927c3b66`), `52/52` Vitest files (`222/222` tests), `60/60` Chromium, post-merge Cross-Browser CI `51947196238` green, and closed.
+- **Next Planned Phases**: **Phase A8.3** (Curated Learning Tutorials & 3 `v1.3` Demos — Not Started) and **Phase A8.4** (Final Integration & Cross-Browser QA — Planned).
 
 ---
 
@@ -106,10 +106,12 @@ See [docs/PHASE_STATUS.md](PHASE_STATUS.md) and [CHANGELOG.md](../CHANGELOG.md) 
 
 ## 9. Pending Phases & Recommended Next Action
 
-- **Phase A8 (In Progress — A8.0 & A8.1 Complete, A8.2 In Progress, A8.3–A8.4 Planned)**: **Thai/English Online User Manual & Learning Examples** — A8.1 modernized canonical TH/EN manuals and references (`main` @ `4ffd77d`, PR #20); A8.2 implements the integrated lazy-loaded Online Manual UI; A8.3 and A8.4 remain planned.
-- **`v1.4+` (Deferred)**: Advanced Geometry Tools — Polygon × Conic intersections, dynamic slider `n` for Regular Polygons, Locus, Circle Inversion, Rigid/Vector Polygon, Polyline, Attach/Detach Point, Vector from Point shortcut, and embeddable interactive widget (see [docs/GEOMETRY_TOOL_COVERAGE_MATRIX.md](GEOMETRY_TOOL_COVERAGE_MATRIX.md) and [ROADMAP.md](../ROADMAP.md)).
+- **Phase A8 (A8.0–A8.2 Complete; A8.3–A8.4 Planned)**: **Thai/English Online User Manual & Learning Examples** — A8.1 (`main` @ `4ffd77d`, PR #20) and A8.2 (`main` @ `a40c076`, PR #21) are complete and closed; **A8.3** (Next Planned Phase — Not Started) and **A8.4** remain planned.
+- **`v1.4+` (Deferred / Future Backlog)**:
+  - **Advanced Geometry Tools**: Polygon × Conic intersections, dynamic slider `n` for Regular Polygons, Locus, Circle Inversion, Rigid/Vector Polygon, Polyline, Attach/Detach Point, Vector from Point shortcut, and embeddable interactive widget (see [docs/GEOMETRY_TOOL_COVERAGE_MATRIX.md](GEOMETRY_TOOL_COVERAGE_MATRIX.md) and [ROADMAP.md](../ROADMAP.md)).
+  - **`FR-GRID-01` — Adaptive Grid Snapping** *(Proposed / Not Started — Post-A8 / v1.4+ Geometry UX Enhancement, High Priority within Geometry UX)*: Current snapping uses `doc.viewport.gridStep || 1` independently of visible adaptive square-grid spacing (`src/tools/toolController.ts`, `src/geometry/adapters/jsxgraph/JSXGraphAdapter.ts`, `src/geometry/validation/gridMetrics.ts`). Proposed modes: `Off`, `Integer`, and `Adaptive` (snapping consistently across point creation and dragging to visible square-grid spacing without moving existing geometry on zoom and preserving exact Command Bar input; floating-point cleanup, negative-coordinate rounding policy, and legacy document/preference precedence require architecture review before implementation).
 - **`v2.0+` (Future Vision)**: 3D Geometry (separate app), CAS, Automatic Geometry Theorem Proving, AI-assisted construction.
-- **Recommended Next Action**: Complete external Architect review and Product Owner UAT for **Phase A8.2** before opening/merging its PR or starting **Phase A8.3**.
+- **Recommended Next Action**: Await external Software Architect's **Phase A8.3 Planning Specification** and explicit Product Owner authorization before starting A8.3.
 
 ---
 
