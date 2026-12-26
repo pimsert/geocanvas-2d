@@ -25,8 +25,15 @@ npm run test:e2e:all # Playwright Chromium, Firefox & WebKit E2E
 ## Documentation
 - **User Manuals**: [คู่มือภาษาไทย](docs/USER_MANUAL_TH.md) · [English User Manual](docs/USER_MANUAL_EN.md)
 - **Quick Start**: [เริ่มต้นใช้งานด่วน (TH)](docs/QUICK_START_TH.md) · [Quick Start (EN)](docs/QUICK_START_EN.md)
-- **Reference**: [Command Reference](docs/COMMAND_REFERENCE.md) · [24-Demo Gallery](docs/EXAMPLE_GALLERY.md)
-- **Release & Operations**: [CHANGELOG](CHANGELOG.md) · [Integration Strategy](docs/INTEGRATION_STRATEGY.md) · [Production Deployment](docs/PRODUCTION_DEPLOYMENT.md) · [Rollback Plan](docs/ROLLBACK_PLAN.md) · [Third-Party Notices](THIRD_PARTY_NOTICES.md)
+- **Reference**: [Command Reference](docs/COMMAND_REFERENCE.md) · [24-Demo Gallery](docs/EXAMPLE_GALLERY.md) · [Tool Coverage Matrix](docs/GEOMETRY_TOOL_COVERAGE_MATRIX.md)
+- **AI Handoff & Continuity**: [AI Handoff Guide](docs/AI_HANDOFF.md) · [AI Session Prompts](docs/AI_SESSION_PROMPTS.md) · [Engineering Rules (AGENTS.md)](AGENTS.md)
+- **Release & Operations**: [CHANGELOG](CHANGELOG.md) · [Phase Status](docs/PHASE_STATUS.md) · [Roadmap](ROADMAP.md) · [Production Deployment](docs/PRODUCTION_DEPLOYMENT.md) · [Rollback Plan](docs/ROLLBACK_PLAN.md) · [Third-Party Notices](THIRD_PARTY_NOTICES.md)
+
+## Project Status & Roadmap Summary
+- **Phase A7 (Completed)**: Official Production Release **`v1.3.0`** (immutable release commit `2bf3cc7`, tag `v1.3.0`, deployed at https://geocanvas-2d.vercel.app/).
+- **Phase A7.1 (Completed)**: AI Handoff & Project Continuity (documentation-only; advances `main` development baseline ahead of the immutable `v1.3.0` release commit without changing application version or code).
+- **Phase A8 (Next Planned Phase)**: Thai/English Online User Manual & Learning Examples.
+- **`v1.4+` (Deferred)**: Advanced Geometry Tools (see [ROADMAP.md](ROADMAP.md) and [Tool Coverage Matrix](docs/GEOMETRY_TOOL_COVERAGE_MATRIX.md)).
 
 ## License & Attribution
 - **Project-Owned Code**: No open-source license has been granted for project-owned source code (repository visibility preserved as configured by the owner).

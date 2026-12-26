@@ -1,6 +1,19 @@
 # AGENTS.md — Engineering Rules & Governance for ThaiGeo Studio
 
-This document is the authoritative engineering contract for all AI agents and human contributors working on **ThaiGeo Studio** (hosted in repository `pimsert/geocanvas-2d`). Every agent MUST read this file, `ROADMAP.md`, and relevant `docs/*.md` files before modifying code.
+This document is the authoritative engineering contract for all AI agents and human contributors working on **ThaiGeo Studio** (hosted in repository `pimsert/geocanvas-2d`). Every agent MUST read this file, `docs/AI_HANDOFF.md`, `docs/PHASE_STATUS.md`, `ROADMAP.md`, `CHANGELOG.md`, and relevant `docs/*.md` files before modifying code.
+
+---
+
+## 0. Mandatory Session Initialization & AI Continuity Protocol
+At the beginning of every new AI session (regardless of AI provider, tool, or machine):
+1. **Read Authoritative Docs First**: Read `AGENTS.md`, `docs/AI_HANDOFF.md`, `docs/PHASE_STATUS.md`, `ROADMAP.md`, and `CHANGELOG.md`.
+2. **Verify Live Repository State**: Inspect the current Git branch (`git branch --show-current`), commit (`git rev-parse HEAD`), working tree (`git status`), and worktrees before proposing or making any changes.
+3. **Identify Approved Scope**: Confirm the exact authorized development phase or task scope before editing any file.
+4. **No Memory Assumptions**: Never assume access to previous AI conversations or rely on unverified session memory.
+5. **Protect User Work**: Never overwrite, reset, or discard unrelated uncommitted changes.
+6. **Maintain Handoff Continuity**: Update `docs/PHASE_STATUS.md` and `docs/AI_HANDOFF.md` whenever a phase is completed or the project baseline changes.
+7. **Preserve Quality Gates & UAT**: Preserve all automated verification gates (`lint`, `typecheck`, `test`, `test:e2e`, `build`) and the Product Owner Manual UAT process.
+8. **Release Authorization Gate**: Never merge into `main`, bump application version, create/modify release tags, or deploy to production without explicit Product Owner authorization.
 
 ---
 
@@ -58,7 +71,7 @@ This document is the authoritative engineering contract for all AI agents and hu
 7. `docs/PHASE_STATUS.md` updated.
 
 
-## v1.1.0-rc.1 Baseline & Guardrails
-- Single authoritative version source: `package.json` → `src/version.ts` (`1.1.0-rc.1`).
-- Schema: `GeometryDocument` schema `v10` (deterministic migrations `v1–v9 → v10`); `.thaigeo` `fileFormatVersion 1`; IndexedDB `schemaVersion 1`.
+## v1.3.0 Baseline & Guardrails
+- Single authoritative version source: `package.json` → `src/version.ts` (`1.3.0`).
+- Schema & format versions (distinct from application version): `GeometryDocument` schema `v10` (deterministic migrations `v1–v9 → v10`); `.thaigeo` `fileFormatVersion: 1`; `.thaigeodeck` `fileFormatVersion: 1`; IndexedDB `ThaiGeoStudioDB` `schemaVersion: 2`.
 - Mandatory invariants: square Cartesian grid (`computeSharedSquareGridStep` / `syncSquareGrid`), recursive `resolveEffectiveShapeKind` for transformed-object interoperability, Hartley-normalized conic analysis in `conicThroughPoints.ts`, zero `eval`/`Function`, and preserved `THIRD_PARTY_NOTICES.md`.
