@@ -1,18 +1,20 @@
 import { expect, test } from '@playwright/test';
 
 test.describe('Phase A8.2 — Integrated Online Manual UI', () => {
-  test('desktop: deferred loading, 13-section navigation, TH/EN switch, search, KaTeX math, keyboard & Escape', async ({
+  test('desktop: V01/V02 deferred & positive lazy loading, 13-section navigation, TH/EN switch, search, KaTeX math, keyboard & Escape', async ({
     page,
   }) => {
     const initialAssetUrls: string[] = [];
     const postOpenAssetUrls: string[] = [];
-    let manualOpened = false;
+    const postSwitchEnAssetUrls: string[] = [];
+    let phase: 'initial' | 'open' | 'switch-en' = 'initial';
 
     page.on('request', (req) => {
       const url = req.url();
       if (url.includes('/assets/') && url.endsWith('.js')) {
-        if (manualOpened) postOpenAssetUrls.push(url);
-        else initialAssetUrls.push(url);
+        if (phase === 'initial') initialAssetUrls.push(url);
+        else if (phase === 'open') postOpenAssetUrls.push(url);
+        else postSwitchEnAssetUrls.push(url);
       }
     });
 
@@ -20,11 +22,19 @@ test.describe('Phase A8.2 — Integrated Online Manual UI', () => {
     await page.goto('/');
     await page.waitForSelector('[data-testid="btn-help"]');
 
-    // Verify manual chunks are NOT eagerly requested on initial page load
-    expect(initialAssetUrls.some((u) => u.includes('USER_MANUAL') || u.includes('OnlineManualModal'))).toBe(false);
+    // V01 — Verify NO manual modal or prose chunks are eagerly requested on initial page load
+    expect(
+      initialAssetUrls.some(
+        (u) =>
+          u.includes('QuickHelpModal') ||
+          u.includes('OnlineManualModal') ||
+          u.includes('USER_MANUAL_TH') ||
+          u.includes('USER_MANUAL_EN')
+      )
+    ).toBe(false);
 
     // Open Online Manual via Help button
-    manualOpened = true;
+    phase = 'open';
     await page.getByTestId('btn-help').click();
     const dialog = page.getByTestId('quick-help-modal');
     await expect(dialog).toBeVisible();
@@ -34,16 +44,30 @@ test.describe('Phase A8.2 — Integrated Online Manual UI', () => {
     // Wait for canonical section 1 to load
     await expect(page.getByTestId('manual-section-sec-getting-started')).toBeVisible();
 
+    // V02 — Positive network loading assertions when running against built production assets
+    if (initialAssetUrls.length > 0) {
+      expect(postOpenAssetUrls.some((u) => u.includes('QuickHelpModal'))).toBe(true);
+      expect(postOpenAssetUrls.some((u) => u.includes('USER_MANUAL_TH'))).toBe(true);
+      expect(postOpenAssetUrls.some((u) => u.includes('USER_MANUAL_EN'))).toBe(false);
+    }
+
     // Navigate to Section 4 (Advanced Native Geometry Tools with KaTeX math)
     await page.getByTestId('manual-toc-sec-advanced-tools').click();
     await expect(page.getByTestId('manual-section-sec-advanced-tools')).toBeVisible();
     await expect(page.locator('[data-testid="manual-math-inline"] .katex').first()).toBeVisible();
 
     // Switch manual language to English -> preserves sec-advanced-tools without altering global Thai UI
+    phase = 'switch-en';
     await page.getByTestId('btn-manual-lang-en').click();
-    await expect(page.getByTestId('manual-section-sec-advanced-tools')).toContainText('Advanced Native Geometry Tools');
-    // Global app header remains Thai (default locale)
+    await expect(page.getByTestId('manual-section-sec-advanced-tools')).toContainText(
+      'Advanced Native Geometry Tools'
+    );
     await expect(page.locator('html')).toHaveAttribute('lang', 'th');
+
+    // V02 — Positive network assertion for deferred English manual chunk
+    if (initialAssetUrls.length > 0) {
+      expect(postSwitchEnAssetUrls.some((u) => u.includes('USER_MANUAL_EN'))).toBe(true);
+    }
 
     // Search in English & navigate to matching section
     const searchInput = page.getByTestId('manual-search-input');
@@ -87,21 +111,22 @@ test.describe('Phase A8.2 — Integrated Online Manual UI', () => {
     await expect(page.getByTestId('quick-help-modal')).toBeHidden();
   });
 
-  test('preserves unsaved geometry and works safely in Lesson Deck Studio without mounting in Presentation Mode', async ({
+  test('V03/V04/V05: preserves geometry workspace (viewport/undo/redo), unsaved Lesson Deck edits, and excludes Presentation Mode', async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/');
     await expect(page.getByTestId('geometry-board')).toBeVisible();
 
-    // Create a point via Command Bar so workspace has unsaved geometry
+    // V03 — Create unsaved geometry in Geometry Studio and record state
     const cmdInput = page.getByTestId('command-input');
     await cmdInput.fill('A = Point(2, 3)');
     await cmdInput.press('Enter');
     await expect(page.getByTestId('status-objects')).toContainText('1');
     const historyBefore = await page.getByTestId('status-history').textContent();
+    const zoomBefore = await page.getByTestId('status-zoom').textContent();
 
-    // Open manual, browse, search, switch language, and close
+    // Open manual, navigate, switch language, search, and close
     await page.getByTestId('btn-help').click();
     await expect(page.getByTestId('manual-section-sec-getting-started')).toBeVisible();
     await page.getByTestId('btn-manual-next').click();
@@ -110,22 +135,46 @@ test.describe('Phase A8.2 — Integrated Online Manual UI', () => {
     await page.keyboard.press('Escape');
     await expect(page.getByTestId('quick-help-modal')).toBeHidden();
 
-    // Confirm point A and Undo history are completely untouched
+    // Verify GeometryDocument, Undo history, and Zoom are preserved and Undo/Redo still operate
     await expect(page.getByTestId('status-objects')).toContainText('1');
     expect(await page.getByTestId('status-history').textContent()).toBe(historyBefore);
+    expect(await page.getByTestId('status-zoom').textContent()).toBe(zoomBefore);
+    await page.keyboard.press('Control+z');
+    await expect(page.getByTestId('status-objects')).toContainText('0');
+    await page.keyboard.press('Control+y');
+    await expect(page.getByTestId('status-objects')).toContainText('1');
 
-    // Switch to Lesson Deck Studio and confirm manual opens/closes safely
+    // V04 — Switch to Lesson Deck Studio, create a 2-slide deck with unsaved geometry on Slide 2
     await page.getByTestId('workspace-tab-deck').click();
+    await expect(page.getByTestId('deck-workspace-empty')).toBeVisible();
+    await page.getByTestId('deck-empty-open-manager').click();
+    await page.getByTestId('new-deck-title-input').fill('UAT Deck A8.2');
+    await page.getByTestId('btn-create-deck').click();
+    await expect(page.getByTestId('deck-slide-item-0')).toBeVisible();
+
+    await page.getByTestId('btn-add-blank-slide').click();
+    await expect(page.getByTestId('deck-slide-item-1')).toBeVisible();
+    await cmdInput.fill('B = Point(4, 1)');
+    await cmdInput.press('Enter');
+    await expect(page.getByTestId('status-objects')).toContainText('1');
+
+    // Open manual in Lesson Deck Studio, browse, switch language, close -> deck & active slide intact
     await page.getByTestId('btn-help').click();
     await expect(page.getByTestId('manual-section-sec-getting-started')).toBeVisible();
+    await page.getByTestId('btn-manual-lang-en').click();
     await page.keyboard.press('Escape');
     await expect(page.getByTestId('quick-help-modal')).toBeHidden();
+    await expect(page.getByTestId('deck-slide-item-0')).toBeVisible();
+    await expect(page.getByTestId('deck-slide-item-1')).toBeVisible();
+    await expect(page.getByTestId('status-objects')).toContainText('1');
 
-    // Switch back to Geometry Studio and enter Presentation Mode -> Help modal cannot mount
+    // V05 — Presentation Mode exclusion & no unexpected reopen on exit
     await page.getByTestId('workspace-tab-geometry').click();
     await page.getByTestId('btn-presentation-mode').click();
     await expect(page.getByTestId('presentation-bar')).toBeVisible();
     await expect(page.getByTestId('quick-help-modal')).toHaveCount(0);
     await page.getByTestId('btn-exit-presentation').click();
+    await expect(page.getByTestId('presentation-bar')).toBeHidden();
+    await expect(page.getByTestId('quick-help-modal')).toHaveCount(0);
   });
 });
