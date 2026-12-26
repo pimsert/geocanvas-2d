@@ -82,6 +82,7 @@ Recounted directly from live source registries (correcting stale counts in `READ
 | :--- | :---: | :--- | :--- |
 | **Toolbar Groups** | **12** | `src/components/Toolbar.tsx` (`TOOL_GROUPS`) | Matches A8.0 (`12`) |
 | **Active Toolbar Tools** | **61** | `src/components/Toolbar.tsx` (`TOOL_GROUPS[].tools`) | Older `README.md` listed `52` (missed 9 tools added in A5.1/A5.2: `angle_given_size`, `segment_given_length`, `compass`, `semicircle`, `circular_arc`, `circumcircular_arc`, `circular_sector`, `circumcircular_sector`, `perimeter`) |
+| **Document Object Kinds** | **54** | `src/geometry/model/document.ts` (`GeoObjectDefinitionSchema`) | Older `README.md` / `AI_HANDOFF.md` listed `52` (missed `circular_arc` and `circular_sector` added in `v1.3`) |
 | **Command Catalog Entries** | **66** (**64** distinct + **2** aliases) | `src/mathematics/commandRegistry.ts` (`COMMAND_CATALOG`, `switch (cmdName)`) | Older `README.md` listed `55` & `COMMAND_REFERENCE.md` header listed `36` (missed 11 entries added in A5.2: `ReflexAngle`, `DirectedAngle`, `InteriorAngles`, `Semicircle`, `CircularArc`, `CircleArc`, `CircumcircularArc`, `CircularSector`, `CircleSector`, `CircumcircularSector`, `Compass`) |
 | **Built-in Interactive Demos** | **79** | `src/examples/demos.ts` (`DEMO_PROJECTS`) | Matches A8.0 (`79`); `EXAMPLE_GALLERY.md` previously documented only `24` |
 | **Persistence Formats** | **4** | `src/persistence/database.ts` (IndexedDB `v2`), `projectFileFormat.ts` (`.thaigeo` `v1`), `lessonDeckFormat.ts` (`.thaigeodeck` `v1`), `document.ts` (`GeometryDocument` `v10`) | Application version (`1.3.0`) kept strictly distinct from schema/format versions |
@@ -107,44 +108,71 @@ Recounted directly from live source registries (correcting stale counts in `READ
 
 ---
 
-## 6. Future Phase A8.2 Content Integration Constraints & Sync Strategy
+## 6. Phase A8.2 Architecture Decision Record (ADR) & Integration Constraints
 
-*(For external Software Architect review before A8.2; NOT implemented in A8.1.)*
+*(Approved in principle for A8.2 specification review; NOT implemented in A8.1.)*
 
-1. **Architecture**: Option A — lazy-loaded in-app Online Manual (`React.lazy()`) triggered from the Header Help button (`helpOpen` in `uiStore.ts`), preserving existing `QuickHelpModal` test selectors or upgrading cleanly with `0 kB` impact on the initial entry bundle.
-2. **Zero New Runtime Dependencies**: Must NOT add `react-router-dom`, Markdown-to-HTML runtime parsers with raw HTML injection, or external search libraries.
-3. **Content Synchronization Strategy (Proposed for A8.2)**:
-   - Store canonical prose in `docs/USER_MANUAL_TH.md` and `docs/USER_MANUAL_EN.md` segmented by the stable `sec-*` IDs defined in Section 2.
-   - In A8.2, consume those canonical Markdown files directly via Vite static `?raw` imports (zero new dependencies, zero duplicate prose) parsed by a small, strict, allowlisted subset renderer (headings, paragraphs, lists, tables, code spans, and `$...$` math routed through existing `latexSafety.ts` + KaTeX with `trust: false` — zero raw HTML).
-   - Pair with an automated Vitest parity test (`A8.4`) verifying that every `sec-*` ID in `USER_MANUAL_TH.md` matches `USER_MANUAL_EN.md`, every `DEMO_PROJECTS` ID in `src/examples/demos.ts` appears in `EXAMPLE_GALLERY.md`, and every `COMMAND_CATALOG` entry appears in `COMMAND_REFERENCE.md`.
-4. **Safety & Isolation**: Never mount the manual viewer during Presentation Mode; respect `Escape` modal dismissal order in `App.tsx`; preserve Unsaved Changes Guard before launching any example into the canvas.
+### 6.1 Approved-in-Principle Architectural Constraints
+1. **Single Canonical Prose Source**: `docs/USER_MANUAL_TH.md` and `docs/USER_MANUAL_EN.md` remain the single canonical source of user manual prose—no duplicated manual prose in TypeScript.
+2. **Preferred Content Consumption**: Lazy-loaded Vite `?raw` imports of the canonical Markdown files (`React.lazy()` triggered from the existing Help entry `helpOpen` in `uiStore.ts`).
+3. **Safe React Element Rendering**: Render supported Markdown constructs (headings, paragraphs, lists, tables, code spans/blocks, and links) into safe React elements.
+4. **Zero Arbitrary Raw HTML**: Do **not** inject arbitrary raw HTML (`dangerouslySetInnerHTML` for Markdown prose is prohibited).
+5. **Explicit Anchor Allowlist**: Recognize only explicitly supported stable section anchors (`<a id="sec-..."></a>` matching Section 2) and ignore/diagnose any unrecognized HTML tags.
+6. **Safe Mathematical Rendering**: Route `$...$` mathematical expressions exclusively through the existing `latexSafety.ts` allowlist + KaTeX (`trust: false`).
+7. **Unsupported Syntax Diagnostics**: Report unsupported Markdown/HTML syntax explicitly via test/dev diagnostics rather than silently dropping content.
+8. **Zero Unapproved Runtime Dependencies**: Do not add new runtime dependencies (e.g., `react-router-dom`, runtime Markdown/HTML sanitizers, external search libraries) without separate approval.
+9. **Zero Unapproved Routing / Deep-Links**: Do not add client-side routing, `vercel.json` rewrites, or URL deep-links without separate approval.
+10. **Workspace & Modal Safety**: Never mount the manual viewer during Presentation Mode; preserve `Escape` modal dismissal ordering in `App.tsx`; route any future example-launch action through the Unsaved Changes Guard.
+
+### 6.2 Measurable Performance Acceptance Criteria (A8.2)
+Instead of assuming an unverified `0 kB` initial bundle delta, Phase A8.2 MUST verify performance empirically:
+- **Before/After Production Build Comparison**: Record exact `npm run build` output before and after A8.2 changes.
+- **Raw & Gzip Initial JS Sizes**: Report exact raw and gzip sizes of the initial entry chunk (`index-*.js`) and vendor chunks.
+- **Chunk Composition & Dependency Analysis**: Verify manual prose and renderer code emit into a separate lazy chunk and do not pull unexpected dependencies into the entry bundle.
+- **Deferred Download Confirmation**: Confirm manual content is not eagerly downloaded on initial application load (loaded only when the user opens the Online Manual).
+- **No Material Regression**: Confirm no material, unexplained initial-load regression.
+
+### 6.3 Mandatory Automated Validation & Tests in Phase A8.2
+Phase **A8.2** MUST ship with its own automated unit/component test suite (Phase **A8.4** remains the final integration, cross-browser, and regression QA phase—not the first testing phase):
+- **TH/EN Section ID Parity**: Automated test asserting exact 1:1 matching `sec-*` IDs and section hierarchy across `USER_MANUAL_TH.md` and `USER_MANUAL_EN.md`.
+- **Anchor Integrity**: Automated detection of duplicate, missing, or invalid section anchors.
+- **Supported Markdown Syntax Validation**: Verify all constructs used in canonical manuals parse cleanly without silent drops.
+- **Safe Relative Link Handling**: Verify internal section links and relative doc links resolve safely (blocking `javascript:` and unsafe schemes).
+- **Safe Mathematical Rendering**: Verify every `$...$` expression in both manuals passes `latexSafety.ts` validation and KaTeX rendering (`trust: false`).
+- **Unsupported Syntax Diagnostics**: Verify unrecognized HTML/Markdown syntax triggers explicit diagnostics instead of silent omission.
+- **Renderer Security Tests**: XSS payload tests confirming raw `<script>`, `<img onerror=...>`, `<svg onload=...>`, and unsafe links are never executed or injected.
+- **Search & Navigation Tests**: Unit/component tests verifying TH/EN search filtering, section jumping, keyboard navigation, and `Escape` dismissal.
 
 ---
 
 ## 7. Learning Tutorial Metadata Specification (for Phase A8.3)
 
-*(Specification only — no new demos or tutorial TypeScript modules are created in A8.1.)*
+*(Specification only — no new demos or tutorial TypeScript modules are created in A8.1. All user-facing fields MUST maintain Thai/English semantic parity.)*
 
 In Phase A8.3, curated learning tutorials (T1–T8, reusing existing demos from `DEMO_PROJECTS` plus 3 targeted `v1.3` demos: `demo-v13-arc-sector-angles`, `demo-v13-polygon-edge-ops`, `demo-v13-parameter-constructions`) shall conform to:
 
 ```ts
+export interface BilingualText {
+  th: string;
+  en: string;
+}
+
 export interface LearningTutorialMeta {
-  id: string;                     // Stable ID, e.g., 'tutorial-arc-sector-angles'
-  sectionId: string;              // Maps to canonical manual section ID (sec-*)
-  titleTh: string;
-  titleEn: string;
+  id: string;                              // Stable ID, e.g., 'tutorial-arc-sector-angles'
+  sectionId: string;                       // Maps to canonical manual section ID (sec-*)
+  title: BilingualText;                    // Thai & English tutorial title
   level: 'beginner' | 'intermediate' | 'advanced';
-  demoIds: string[];              // Verified IDs in DEMO_PROJECTS (empty for workflow-only guides)
-  objectivesTh: string[];
-  objectivesEn: string[];
-  mathPrereqsTh: string;
-  mathPrereqsEn: string;
-  stepsTh: string[];
-  stepsEn: string[];
-  expectedObservationTh: string;
-  expectedObservationEn: string;
-  limitationsTh?: string;
-  limitationsEn?: string;
-  requiresUnsavedGuard: boolean;  // true whenever loading replaces active canvas
+  demoIds: string[];                       // Verified IDs in DEMO_PROJECTS (empty for workflow-only guides)
+  objectives: BilingualText[];             // Learning objectives (TH/EN parity)
+  mathPrerequisites: BilingualText[];      // Required mathematical background
+  toolPrerequisites: BilingualText[];      // Required ThaiGeo Studio tools / workspace features
+  constructionSteps: BilingualText[];      // Step-by-step construction or setup actions
+  explorationTasks: BilingualText[];       // Interactive dragging / slider exploration prompts
+  expectedMathResults: BilingualText[];    // Exact invariants or expected numerical bounds
+  expectedObservations: BilingualText[];   // What the learner should observe on canvas/inspector
+  challengeQuestions: BilingualText[];     // Extension or conceptual verification questions
+  knownLimitations: BilingualText[];       // Explicit mathematical/tool limitations for this tutorial
+  dataPreservationNote: BilingualText;     // Explicit backup / unsaved-work preservation guidance
+  requiresUnsavedGuard: boolean;           // true whenever launching replaces active canvas
 }
 ```
