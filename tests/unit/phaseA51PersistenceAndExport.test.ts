@@ -94,8 +94,8 @@ describe('Phase A5.1 — Commands, Migration v10, Persistence & Academic Export'
     expect(evals.get(i1.id)?.status).toBe('defined');
   });
 
-  it('migrates schema v9 to v10 and round-trips all 79 demos cleanly through .thaigeo format', () => {
-    expect(DEMO_PROJECTS.length).toBe(79);
+  it('migrates schema v9 to v10 and round-trips all 82 demos cleanly through .thaigeo format', () => {
+    expect(DEMO_PROJECTS.length).toBe(82);
 
     const v9Sample = {
       ...makeEmptyDoc(),
@@ -104,7 +104,7 @@ describe('Phase A5.1 — Commands, Migration v10, Persistence & Academic Export'
     const migrated = parseDocument(JSON.stringify(v9Sample));
     expect(migrated.schemaVersion).toBe(10);
 
-    for (const demo of DEMO_PROJECTS.slice(-3)) {
+    for (const demo of DEMO_PROJECTS) {
       const doc = demo.build();
       expect(doc.schemaVersion).toBe(10);
       const json = serializeProjectFile(doc, {

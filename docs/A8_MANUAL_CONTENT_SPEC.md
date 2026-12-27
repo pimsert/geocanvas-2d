@@ -84,7 +84,7 @@ Recounted directly from live source registries (correcting stale counts in `READ
 | **Active Toolbar Tools** | **61** | `src/components/Toolbar.tsx` (`TOOL_GROUPS[].tools`) | Older `README.md` listed `52` (missed 9 tools added in A5.1/A5.2: `angle_given_size`, `segment_given_length`, `compass`, `semicircle`, `circular_arc`, `circumcircular_arc`, `circular_sector`, `circumcircular_sector`, `perimeter`) |
 | **Document Object Kinds** | **54** | `src/geometry/model/document.ts` (`GeoObjectDefinitionSchema`) | Older `README.md` / `AI_HANDOFF.md` listed `52` (missed `circular_arc` and `circular_sector` added in `v1.3`) |
 | **Command Catalog Entries** | **66** (**64** distinct + **2** aliases) | `src/mathematics/commandRegistry.ts` (`COMMAND_CATALOG`, `switch (cmdName)`) | Older `README.md` listed `55` & `COMMAND_REFERENCE.md` header listed `36` (missed 11 entries added in A5.2: `ReflexAngle`, `DirectedAngle`, `InteriorAngles`, `Semicircle`, `CircularArc`, `CircleArc`, `CircumcircularArc`, `CircularSector`, `CircleSector`, `CircumcircularSector`, `Compass`) |
-| **Built-in Interactive Demos** | **79** | `src/examples/demos.ts` (`DEMO_PROJECTS`) | Matches A8.0 (`79`); `EXAMPLE_GALLERY.md` previously documented only `24` |
+| **Built-in Interactive Demos** | **82** *(79 in immutable `v1.3.0` tag + 3 added in Phase A8.3b)* | `src/examples/demos.ts` (`DEMO_PROJECTS`) | Synchronized to `82` across live current-version docs; historical `v1.3.0` release records preserve `79` |
 | **Persistence Formats** | **4** | `src/persistence/database.ts` (IndexedDB `v2`), `projectFileFormat.ts` (`.thaigeo` `v1`), `lessonDeckFormat.ts` (`.thaigeodeck` `v1`), `document.ts` (`GeometryDocument` `v10`) | Application version (`1.3.0`) kept strictly distinct from schema/format versions |
 
 ---
@@ -95,7 +95,7 @@ Recounted directly from live source registries (correcting stale counts in `READ
 | :--- | :--- | :--- | :--- |
 | Workspaces & Layout | `workspaceManager.ts`, `Header.tsx`, `Toolbar.tsx`, `ObjectExplorer.tsx`, `PropertiesInspector.tsx` | `sec-workspaces` | `QUICK_START_*.md` |
 | Core Primitives & DAG | `toolController.ts`, `dependencyGraph.ts`, `evaluator.ts` | `sec-basic-geometry` | `EXAMPLE_GALLERY.md` (#1–14) |
-| Native `v1.3` Tools & Parameters | `ToolParameterDialog.tsx`, `parameterConstructions.ts`, `intersections.ts` | `sec-advanced-tools` | `COMMAND_REFERENCE.md`, `GEOMETRY_TOOL_COVERAGE_MATRIX.md` |
+| Native `v1.3` Tools & Parameters | `ToolParameterDialog.tsx`, `parameterConstructions.ts`, `intersections.ts` | `sec-advanced-tools` | `COMMAND_REFERENCE.md`, `GEOMETRY_TOOL_COVERAGE_MATRIX.md`, `EXAMPLE_GALLERY.md` (#80–82) |
 | Context Menus, Labels & Selection | `ObjectContextMenu.tsx`, `MathematicalLabelEditor.tsx`, `DraggableLabelsOverlay.tsx`, `JSXGraphAdapter.ts` | `sec-labels-selection` | `KEYBOARD_SHORTCUTS.md` |
 | Conics, Polar, Implicit, Inequalities, Calculus | `src/mathematics/*`, `ConicAnalysisSection.tsx`, `PolarCurveSection.tsx`, `ImplicitCurveSection.tsx`, `InequalityRegionSection.tsx`, `NumericalMethodInspector.tsx` | `sec-graphing-calculus` | `COMMAND_REFERENCE.md`, `EXAMPLE_GALLERY.md` (#15–20, #25–79) |
 | Lesson Deck Studio | `deckStore.ts`, `DeckSlideRail.tsx`, `LessonDeckModal.tsx`, `lessonDeckFormat.ts` | `sec-lesson-deck` | `QUICK_START_*.md` |
