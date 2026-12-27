@@ -9,7 +9,7 @@
 
 - **Purpose**: **ThaiGeo Studio** is an independently developed, 100% client-side browser application for interactive 2D dynamic geometry, analytic conics, polar and implicit graphing, Boolean inequality regions, numerical calculus, interactive Lesson Decks, GeoGebra `.ggb` import, and publication-grade academic export—designed for mathematics teachers, university lecturers, students, and researchers (Thai & English).
 - **Browser Requirements**: Any modern browser supporting ES2022, SVG, Canvas 2D, Pointer Events, and IndexedDB (Chromium/Chrome/Edge, Firefox, WebKit/Safari). No account sign-in, backend server, or external upload is required.
-- **`v1.3.0` Scope**: **61 active tools** across **12 categorized groups**, **64 distinct named commands (+2 aliases = 66 catalog entries)**, and **79 built-in interactive demos** (`DEMO_PROJECTS`), all rendered on a strictly **1:1 square Cartesian grid** (`gridStepX === gridStepY`) across zoom, pan, resize, panel toggles, and exports.
+- **`v1.3.0` & Current `main` Scope**: **61 active tools** across **12 categorized groups**, **64 distinct named commands (+2 aliases = 66 catalog entries)**, and **82 built-in interactive demos** (`DEMO_PROJECTS`, expanded from 79 demos in the immutable `v1.3.0` release tag), all rendered on a strictly **1:1 square Cartesian grid** (`gridStepX === gridStepY`) across zoom, pan, resize, panel toggles, and exports.
 - **Quick Start**: See the [English Quick Start Guide](QUICK_START_EN.md) for 6 concise five-minute workflows.
 
 ---
@@ -20,7 +20,7 @@
 - **Purpose**: Separate single-figure authoring (`.thaigeo`) from multi-slide classroom decks (`.thaigeodeck`) while sharing the same Geometry Engine and Persistence Layer.
 - **Access**: Use the **Workspace Switcher** in the top Header to switch between **Geometry Studio** and **Lesson Deck Studio**.
 - **Interface Overview**:
-  - **Header**: Workspace Switcher, workspace-contextual File menu, 79-Demo menu, Undo/Redo, Light/Dark theme, TH/EN locale switch, Export Figure button (in Geometry Studio), Construction Protocol, History panel, and Quick Help (`?`).
+  - **Header**: Workspace Switcher, workspace-contextual File menu, 82-Demo menu, Undo/Redo, Light/Dark theme, TH/EN locale switch, Export Figure button (in Geometry Studio), Construction Protocol, History panel, and Quick Help (`?`).
   - **12-Group Toolbar**: Remembers the last-used tool per group and includes Thai/English tool search across `select`, `points`, `lines`, `constructions`, `circles`, `polygons`, `centers`, `conics`, `graphs`, `transform`, `measure`, and `annotate`.
   - **Object Explorer**: Real-time coordinates, lengths, angles, areas, equations, and interactive sliders, with in-header collapse and subtle canvas-edge reopen buttons.
   - **Geometry Board**: Isotropic 1:1 coordinate canvas with a floating bottom-right canvas toolbar (Zoom In/Out, Reset View, Axes/Grid, Snap) automatically hidden in Presentation Mode and exports.

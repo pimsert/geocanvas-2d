@@ -197,8 +197,8 @@ describe('Subphases 3A-A4, 3B, 3C, 3D: Schema v3 Migrations, Intersections, Tang
     expect(inside.classification).toBe('none');
   });
 
-  it('validates all 76 demonstration projects cleanly', () => {
-    expect(DEMO_PROJECTS).toHaveLength(79);
+  it('validates all 82 demonstration projects cleanly', () => {
+    expect(DEMO_PROJECTS).toHaveLength(82);
     for (const demo of DEMO_PROJECTS) {
       const doc = demo.build();
       expect(doc.schemaVersion).toBe(10);
