@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useRef } from 'react';
+import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { CommandBar } from '../components/CommandBar';
 import { DeckPresentationBar } from '../components/DeckPresentationBar';
 import { DeckSlideRail } from '../components/DeckSlideRail';
@@ -51,6 +51,9 @@ const BatchImportModal = lazy(() =>
 export function App() {
   const engineRef = useRef<GeometryEngine | null>(null);
   const toolControllerRef = useRef<ToolController>(new ToolController());
+  const guardDialogRef = useRef<HTMLDivElement | null>(null);
+  const guardPrevFocusRef = useRef<HTMLElement | null>(null);
+  const [guardActionBusy, setGuardActionBusy] = useState(false);
 
   const theme = useUIStore((s) => s.theme);
   const locale = useUIStore((s) => s.locale);
@@ -175,6 +178,24 @@ export function App() {
     return () => window.clearTimeout(id);
   }, [explorerOpen, inspectorOpen, historyOpen, protocolOpen, presentationMode, activeDeck, deckRailOpen]);
 
+  // H07: Focus management & restoration for Unsaved Changes Guard dialog
+  useEffect(() => {
+    if (!pendingGuardAction) {
+      return;
+    }
+    guardPrevFocusRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const frame = window.requestAnimationFrame(() => {
+      guardDialogRef.current?.focus();
+    });
+    return () => {
+      window.cancelAnimationFrame(frame);
+      if (guardPrevFocusRef.current && guardPrevFocusRef.current.isConnected) {
+        guardPrevFocusRef.current.focus();
+      }
+    };
+  }, [pendingGuardAction]);
+
   // Global keyboard shortcuts (capture phase so Ctrl+S / Ctrl+Shift+S are intercepted BEFORE browser Save Webpage!)
   useEffect(() => {
     let saveInFlight = false;
@@ -209,6 +230,14 @@ export function App() {
       if (e.key === 'Escape') {
         const ui = useUIStore.getState();
         if (ui.presentationMode) return;
+        if (ui.pendingGuardAction) {
+          e.preventDefault();
+          e.stopPropagation();
+          const cancel = ui.pendingGuardAction.onCancel;
+          ui.setPendingGuardAction(null);
+          cancel?.();
+          return;
+        }
         if (ui.pendingDeleteId || ui.pendingDeleteIds) {
           ui.setPendingDeleteId(null);
           ui.setPendingDeleteIds(null);
@@ -234,6 +263,30 @@ export function App() {
           ui.clearSelection();
         }
         return;
+      }
+
+      // H07: Block background destructive keyboard actions while Unsaved Changes Guard or Save Modal is active
+      {
+        const ui = useUIStore.getState();
+        if (ui.pendingGuardAction || ui.unifiedSaveOpen) {
+          if (e.key === 'Tab' && ui.pendingGuardAction && guardDialogRef.current) {
+            const buttons = Array.from(
+              guardDialogRef.current.querySelectorAll<HTMLElement>('button:not([disabled])')
+            );
+            if (buttons.length > 0) {
+              const first = buttons[0]!;
+              const last = buttons[buttons.length - 1]!;
+              if (e.shiftKey && (document.activeElement === first || document.activeElement === guardDialogRef.current)) {
+                e.preventDefault();
+                last.focus();
+              } else if (!e.shiftKey && document.activeElement === last) {
+                e.preventDefault();
+                first.focus();
+              }
+            }
+          }
+          return;
+        }
       }
 
       if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'a') {
@@ -543,52 +596,76 @@ export function App() {
         {batchImportOpen && <BatchImportModal />}
       </Suspense>
 
-      {/* Phase A4.2: Unsaved Changes Guard (Save / Discard / Cancel) */}
+      {/* Phase A4.2 / A8.3a: Unsaved Changes Guard (Save / Discard / Cancel) */}
       {pendingGuardAction && (
         <div
           role="dialog"
           aria-modal="true"
+          aria-labelledby="unsaved-guard-title"
           data-testid="unsaved-guard-modal"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-xs p-4"
+          data-target-scope={pendingGuardAction.targetScope ?? 'active'}
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/50 backdrop-blur-xs p-4"
         >
-          <div className="w-full max-w-sm rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-xl p-5 space-y-4 text-xs">
-            <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+          <div
+            ref={guardDialogRef}
+            tabIndex={-1}
+            className="w-full max-w-sm rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-xl p-5 space-y-4 text-xs focus:outline-none"
+          >
+            <h3 id="unsaved-guard-title" className="text-sm font-bold text-slate-900 dark:text-slate-100">
               {locale === 'th' ? 'มีการเปลี่ยนแปลงที่ยังไม่ได้บันทึก' : 'Unsaved Changes'}
             </h3>
             <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
-              {locale === 'th'
-                ? `คุณต้องการบันทึกงานก่อนดำเนินการ "${pendingGuardAction.label}" หรือไม่?`
-                : `Do you want to save your changes before "${pendingGuardAction.label}"?`}
+              {pendingGuardAction.detail ??
+                (locale === 'th'
+                  ? `คุณต้องการบันทึกงานก่อนดำเนินการ "${pendingGuardAction.label}" หรือไม่?`
+                  : `Do you want to save your changes before "${pendingGuardAction.label}"?`)}
             </p>
             <div className="flex items-center justify-end gap-2">
               <button
                 type="button"
+                disabled={guardActionBusy}
                 data-testid="unsaved-guard-cancel"
-                onClick={() => setPendingGuardAction(null)}
-                className="px-3 py-1.5 rounded-lg font-medium border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                onClick={() => {
+                  if (guardActionBusy) return;
+                  const cancel = pendingGuardAction.onCancel;
+                  setPendingGuardAction(null);
+                  cancel?.();
+                }}
+                className="px-3 py-1.5 rounded-lg font-medium border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50 cursor-pointer"
               >
                 {locale === 'th' ? 'ยกเลิก' : 'Cancel'}
               </button>
               <button
                 type="button"
+                disabled={guardActionBusy}
                 data-testid="unsaved-guard-discard"
                 onClick={() => {
+                  if (guardActionBusy) return;
                   const discard = pendingGuardAction.onDiscard;
                   setPendingGuardAction(null);
                   discard();
                 }}
-                className="px-3 py-1.5 rounded-lg font-medium border border-rose-300 dark:border-rose-800 text-rose-600 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/50 cursor-pointer"
+                className="px-3 py-1.5 rounded-lg font-medium border border-rose-300 dark:border-rose-800 text-rose-600 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/50 disabled:opacity-50 cursor-pointer"
               >
                 {locale === 'th' ? 'ไม่บันทึก' : 'Discard'}
               </button>
               <button
                 type="button"
+                disabled={guardActionBusy}
                 data-testid="unsaved-guard-save"
                 onClick={() => {
-                  setPendingGuardAction(null);
-                  void triggerSmartSave('save');
+                  if (guardActionBusy) return;
+                  if (pendingGuardAction.onSave) {
+                    setGuardActionBusy(true);
+                    void Promise.resolve(pendingGuardAction.onSave()).finally(() => {
+                      setGuardActionBusy(false);
+                    });
+                  } else {
+                    setPendingGuardAction(null);
+                    void triggerSmartSave('save');
+                  }
                 }}
-                className="px-3 py-1.5 rounded-lg font-semibold bg-indigo-600 hover:bg-indigo-700 text-white cursor-pointer"
+                className="px-3 py-1.5 rounded-lg font-semibold bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white cursor-pointer"
               >
                 {locale === 'th' ? 'บันทึก' : 'Save'}
               </button>

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { CheckCircle2, FolderDown, HardDrive, Save, X, AlertCircle, Ban } from 'lucide-react';
+import { defaultProjectRepository } from '../persistence/projectRepository';
 import {
   executeUnifiedDeckSave,
   executeUnifiedProjectSave,
@@ -7,17 +8,29 @@ import {
 } from '../persistence/unifiedSave';
 import { useDeckStore } from '../stores/deckStore';
 import { useDocumentStore } from '../stores/documentStore';
-import { useProjectStore } from '../stores/projectStore';
+import {
+  abortLaunchTransaction,
+  confirmDownloadAndContinue,
+  notifyTransactionSaveCompleted,
+} from '../stores/exampleLauncher';
+import { broadcastProjectSaved, useProjectStore } from '../stores/projectStore';
 import {
   deckSaveKey,
   projectSaveKey,
   useSaveDestinationStore,
 } from '../stores/saveDestinationStore';
+import { evaluateSaveVerification } from '../stores/saveWorkflow';
 import { useUIStore } from '../stores/uiStore';
+import {
+  getSavedGeometrySnapshot,
+  updateSavedGeometrySnapshotAfterSave,
+} from '../stores/workspaceManager';
 
 export function UnifiedSaveModal() {
   const open = useUIStore((s) => s.unifiedSaveOpen);
   const mode = useUIStore((s) => s.unifiedSaveMode);
+  const targetScope = useUIStore((s) => s.unifiedSaveTargetScope);
+  const requestId = useUIStore((s) => s.unifiedSaveRequestId);
   const setOpen = useUIStore((s) => s.setUnifiedSaveOpen);
   const locale = useUIStore((s) => s.locale);
   const activeWorkspace = useUIStore((s) => s.activeWorkspace);
@@ -38,34 +51,53 @@ export function UnifiedSaveModal() {
   const saveNotice = useSaveDestinationStore((s) => s.notice);
   const setSaveNotice = useSaveDestinationStore((s) => s.setNotice);
 
-  const isDeckMode = activeWorkspace === 'deck' && activeDeck !== null;
+  const isSnapshotMode = targetScope === 'geometry_snapshot';
+  const snapshot = isSnapshotMode ? getSavedGeometrySnapshot() : null;
+  const isDeckMode = !isSnapshotMode && activeWorkspace === 'deck' && activeDeck !== null;
   const ext = isDeckMode ? '.thaigeodeck' : '.thaigeo';
-  const targetKey = isDeckMode && activeDeck ? deckSaveKey(activeDeck.deckId) : projectSaveKey(projectId);
+  const effectiveProjectId = isSnapshotMode && snapshot ? snapshot.projectId : projectId;
+  const effectiveProjectTitle = isSnapshotMode && snapshot ? snapshot.title : projectTitle;
+  const targetKey =
+    isDeckMode && activeDeck ? deckSaveKey(activeDeck.deckId) : projectSaveKey(effectiveProjectId);
   const remembered = useSaveDestinationStore((s) => s.targets[targetKey]);
 
   const defaultName =
     mode === 'save_as'
-      ? `${isDeckMode && activeDeck ? activeDeck.title : projectTitle} (Copy)`
-      : remembered?.filename || (isDeckMode && activeDeck ? activeDeck.title : projectTitle);
+      ? `${isDeckMode && activeDeck ? activeDeck.title : effectiveProjectTitle} (Copy)`
+      : remembered?.filename || (isDeckMode && activeDeck ? activeDeck.title : effectiveProjectTitle);
 
   const [filename, setFilename] = useState(defaultName);
   const [saveToFile, setSaveToFile] = useState(() => (remembered ? remembered.saveToFile : true));
   const [saveToLibrary, setSaveToLibrary] = useState(() => (remembered ? remembered.saveToLibrary : true));
   const [saving, setSaving] = useState(false);
   const [result, setResult] = useState<UnifiedSaveResult | null>(null);
+  const [downloadConfirmNeeded, setDownloadConfirmNeeded] = useState(false);
+
+  const handleDismiss = () => {
+    if (requestId !== null) {
+      abortLaunchTransaction(requestId);
+    }
+    setDownloadConfirmNeeded(false);
+    setSaveNotice(null);
+    setOpen(false);
+  };
 
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !saving) {
         e.preventDefault();
+        if (requestId !== null) {
+          abortLaunchTransaction(requestId);
+        }
+        setDownloadConfirmNeeded(false);
         setSaveNotice(null);
         setOpen(false);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open, saving, setOpen, setSaveNotice]);
+  }, [open, saving, requestId, setOpen, setSaveNotice]);
 
   if (!open) return null;
 
@@ -114,14 +146,91 @@ export function UnifiedSaveModal() {
           error: outcome.file.message ?? outcome.library.message,
         });
         setResult(outcome);
+      } else if (isSnapshotMode && snapshot) {
+        const capturedProjectId = snapshot.projectId;
+        const capturedRevision = snapshot.currentRevision;
+        let savedDbRevision = snapshot.dbRevision;
+        const snapDoc = structuredClone(snapshot.document);
+
+        const outcome = await executeUnifiedProjectSave({
+          filename,
+          document: snapDoc,
+          projectId: capturedProjectId,
+          createdAt: snapshot.createdAt,
+          saveToFile,
+          saveToLibrary,
+          saveToLibraryFn: async (cleanTitle) => {
+            const res = await defaultProjectRepository.saveProject({
+              projectId: capturedProjectId,
+              title: cleanTitle,
+              description: '',
+              document: {
+                ...snapDoc,
+                metadata: { ...snapDoc.metadata, title: cleanTitle },
+              },
+              expectedRevision: snapshot.dbRevision > 0 ? snapshot.dbRevision : undefined,
+            });
+            if (!res.ok) return false;
+            savedDbRevision = res.data.revision;
+            broadcastProjectSaved(capturedProjectId, res.data.revision);
+            await useProjectStore.getState().refreshProjects('updatedAt');
+            return true;
+          },
+        });
+
+        const requested = { saveToFile, saveToLibrary };
+        const verification = evaluateSaveVerification(outcome, requested);
+
+        // S03 / H02: Only update snapshot & destination metadata if snapshot identity still matches
+        const latestSnap = getSavedGeometrySnapshot();
+        if (latestSnap && latestSnap.projectId === capturedProjectId) {
+          const newerSnapEdit = latestSnap.currentRevision > capturedRevision;
+          useSaveDestinationStore.getState().recordSave(projectSaveKey(capturedProjectId), {
+            filename: filename.trim(),
+            saveToFile,
+            saveToLibrary,
+            fileHandle: outcome.file.fileHandle ?? null,
+            fileStatus: outcome.file.status,
+            libraryStatus: outcome.library.status,
+            fileName: outcome.file.filename,
+            error: outcome.file.message ?? outcome.library.message,
+          });
+          if (newerSnapEdit) {
+            useSaveDestinationStore.getState().markTargetDirty(projectSaveKey(capturedProjectId));
+          }
+          if (verification.verified) {
+            updateSavedGeometrySnapshotAfterSave(capturedProjectId, capturedRevision, {
+              title: filename.trim(),
+              dbRevision: savedDbRevision,
+              lastSavedRevision: capturedRevision,
+            });
+          }
+        }
+        setResult(outcome);
+
+        if (requestId !== null) {
+          const cont = notifyTransactionSaveCompleted({
+            requestId,
+            targetProjectId: capturedProjectId,
+            savedRevision: capturedRevision,
+            verification,
+            result: outcome,
+            requested,
+          });
+          if (!cont.continued && cont.reason === 'download_confirmation_required') {
+            setDownloadConfirmNeeded(true);
+          }
+        }
       } else {
         const doc = useDocumentStore.getState().document;
-        let resultingProjectId = projectId;
+        const capturedProjectId = projectId;
+        const capturedRevision = useProjectStore.getState().currentRevision;
+        let resultingProjectId = capturedProjectId;
 
         const outcome = await executeUnifiedProjectSave({
           filename,
           document: doc,
-          projectId,
+          projectId: capturedProjectId,
           createdAt: projectCreatedAt,
           saveToFile,
           saveToLibrary,
@@ -136,7 +245,10 @@ export function UnifiedSaveModal() {
               }
               return ok;
             }
-            if (cleanTitle !== projectTitle) {
+            if (useProjectStore.getState().projectId !== capturedProjectId) {
+              return false;
+            }
+            if (cleanTitle !== useProjectStore.getState().title) {
               useProjectStore.setState({ title: cleanTitle });
             }
             return saveCurrentProject({
@@ -146,17 +258,44 @@ export function UnifiedSaveModal() {
           },
         });
 
-        useSaveDestinationStore.getState().recordSave(projectSaveKey(resultingProjectId), {
-          filename: filename.trim(),
-          saveToFile,
-          saveToLibrary,
-          fileHandle: outcome.file.fileHandle ?? null,
-          fileStatus: outcome.file.status,
-          libraryStatus: outcome.library.status,
-          fileName: outcome.file.filename,
-          error: outcome.file.message ?? outcome.library.message,
-        });
+        const requested = { saveToFile, saveToLibrary };
+        const verification = evaluateSaveVerification(outcome, requested);
+
+        // S03 / H02: Only record destination if active project identity matches;
+        // preserve dirty file status if newer edits occurred during async write.
+        const latestProj = useProjectStore.getState();
+        if (latestProj.projectId === resultingProjectId) {
+          const newerEdit =
+            mode !== 'save_as' && latestProj.currentRevision > capturedRevision;
+          useSaveDestinationStore.getState().recordSave(projectSaveKey(resultingProjectId), {
+            filename: filename.trim(),
+            saveToFile,
+            saveToLibrary,
+            fileHandle: outcome.file.fileHandle ?? null,
+            fileStatus: outcome.file.status,
+            libraryStatus: outcome.library.status,
+            fileName: outcome.file.filename,
+            error: outcome.file.message ?? outcome.library.message,
+          });
+          if (newerEdit) {
+            useSaveDestinationStore.getState().markTargetDirty(projectSaveKey(resultingProjectId));
+          }
+        }
         setResult(outcome);
+
+        if (requestId !== null) {
+          const cont = notifyTransactionSaveCompleted({
+            requestId,
+            targetProjectId: capturedProjectId,
+            savedRevision: capturedRevision,
+            verification,
+            result: outcome,
+            requested,
+          });
+          if (!cont.continued && cont.reason === 'download_confirmation_required') {
+            setDownloadConfirmNeeded(true);
+          }
+        }
       }
     } finally {
       setSaving(false);
@@ -213,12 +352,13 @@ export function UnifiedSaveModal() {
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-[1px] flex items-center justify-center p-4"
+      className="fixed inset-0 z-[60] bg-slate-950/50 backdrop-blur-[1px] flex items-center justify-center p-4"
       role="dialog"
       aria-modal="true"
       aria-label={mode === 'save_as' ? (isTh ? 'บันทึกเป็นสำเนาใหม่ (Save As)' : 'Save As') : isTh ? 'บันทึกงาน' : 'Save'}
       data-testid="unified-save-modal"
       data-mode={mode}
+      data-target-scope={targetScope}
     >
       <div className="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl overflow-hidden">
         <div className="flex items-center justify-between px-4 py-3 border-b border-slate-200 dark:border-slate-800">
@@ -230,27 +370,32 @@ export function UnifiedSaveModal() {
                   ? isTh
                     ? 'บันทึกเป็น (Save As)'
                     : 'Save As (New Copy)'
-                  : isTh
-                    ? 'บันทึกงาน (Unified Save)'
-                    : 'Save Work'}
+                  : isSnapshotMode
+                    ? isTh
+                      ? 'บันทึกงาน Geometry Studio ที่พักไว้'
+                      : 'Save Paused Geometry Studio Project'
+                    : isTh
+                      ? 'บันทึกงาน (Unified Save)'
+                      : 'Save Work'}
               </h2>
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
                 {isDeckMode
                   ? isTh
                     ? 'Lesson Deck Studio — บันทึก Deck ทั้งชุด (.thaigeodeck)'
                     : 'Lesson Deck Studio — Saves entire Deck (.thaigeodeck)'
-                  : isTh
-                    ? 'Geometry Studio — รูปแบบไฟล์ .thaigeo'
-                    : 'Geometry Studio — .thaigeo format'}
+                  : isSnapshotMode
+                    ? isTh
+                      ? 'Geometry Studio (งานที่พักไว้) — .thaigeo (ไม่กระทบ Lesson Deck)'
+                      : 'Geometry Studio (Paused) — .thaigeo (Lesson Deck stays intact)'
+                    : isTh
+                      ? 'Geometry Studio — รูปแบบไฟล์ .thaigeo'
+                      : 'Geometry Studio — .thaigeo format'}
               </p>
             </div>
           </div>
           <button
             type="button"
-            onClick={() => {
-              setSaveNotice(null);
-              setOpen(false);
-            }}
+            onClick={handleDismiss}
             disabled={saving}
             data-testid="unified-save-close"
             className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
@@ -376,15 +521,35 @@ export function UnifiedSaveModal() {
               )}
             </div>
           )}
+          {downloadConfirmNeeded && requestId !== null && (
+            <div
+              data-testid="unified-save-download-confirm-banner"
+              className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200 space-y-2"
+            >
+              <p className="leading-relaxed">
+                {isTh
+                  ? 'เบราว์เซอร์ได้เริ่มการดาวน์โหลดไฟล์แล้ว แต่ไม่สามารถตรวจสอบได้โดยอัตโนมัติว่าไฟล์ถูกบันทึกลงดิสก์สำเร็จ กรุณาตรวจสอบไฟล์ที่ดาวน์โหลดก่อนยืนยันเปิดตัวอย่าง (หรือเลือกบันทึกใน Local Library ร่วมด้วย)'
+                  : 'Your browser initiated a file download, but cannot independently verify that the file was written to disk. Confirm your downloaded file is saved before continuing (or also enable Local Library).'}
+              </p>
+              <button
+                type="button"
+                data-testid="unified-save-confirm-download-continue"
+                onClick={() => {
+                  setDownloadConfirmNeeded(false);
+                  confirmDownloadAndContinue(requestId);
+                }}
+                className="h-8 px-3 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold cursor-pointer"
+              >
+                {isTh ? 'ยืนยันว่าบันทึกไฟล์แล้วและเปิดตัวอย่าง' : 'Confirm File Saved & Open Example'}
+              </button>
+            </div>
+          )}
         </div>
 
         <div className="flex items-center justify-end gap-2 px-4 py-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60">
           <button
             type="button"
-            onClick={() => {
-              setSaveNotice(null);
-              setOpen(false);
-            }}
+            onClick={handleDismiss}
             disabled={saving}
             data-testid="unified-save-cancel"
             className="h-8 px-3 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"

@@ -10,6 +10,7 @@ import {
   X,
 } from 'lucide-react';
 import { DEMO_PROJECTS } from '../examples/demos';
+import { requestExampleLaunch } from '../stores/exampleLauncher';
 import {
   createEmptyDocument,
   generateObjectId,
@@ -135,28 +136,17 @@ export function ProjectLibraryModal({ onResetViewport }: ProjectLibraryModalProp
   };
 
   const handleOpenTemplate = async (demoId: string) => {
-    const demo = DEMO_PROJECTS.find((d) => d.id === demoId);
-    if (!demo) return;
-    const doc = demo.build();
-    doc.id = generateObjectId('doc');
-    const title = isTh ? demo.titleTh : demo.titleEn;
-    doc.metadata.title = title;
-
-    const now = new Date().toISOString();
-    loadDocument(doc);
-    setActiveProjectState({
-      projectId: generateObjectId('proj'),
-      title,
-      description: `Template: ${demo.id}`,
-      createdAt: now,
-      updatedAt: now,
-      dbRevision: 0,
-      saved: false,
+    const res = requestExampleLaunch(demoId, {
+      source: 'library_template',
+      onResetViewport,
+      onLoaded: () => {
+        setFeedback(null);
+        setLibraryOpen(false);
+      },
     });
-    setSelectedId(null);
-    setActiveTool('select');
-    onResetViewport();
-    setLibraryOpen(false);
+    if (res.status === 'invalid_demo' || res.status === 'invalid_document' || res.status === 'busy' || res.status === 'blocked_presentation') {
+      setFeedback({ kind: 'error', text: res.message });
+    }
   };
 
   const handleRenameSubmit = async (projectId: string) => {

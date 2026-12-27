@@ -67,6 +67,19 @@ export type ActiveTool =
 
 export type ThemeMode = 'light' | 'dark';
 export type WorkspaceMode = 'geometry' | 'deck';
+export type UnifiedSaveTargetScope = 'active' | 'geometry_snapshot';
+export type GuardTargetScope = 'active_geometry' | 'active_deck' | 'geometry_snapshot';
+
+export interface PendingGuardAction {
+  label: string;
+  detail?: string;
+  requestId?: number;
+  targetScope?: GuardTargetScope;
+  onDiscard: () => void;
+  onCancel?: () => void;
+  /** Optional transactional save handler (e.g. ExampleLauncher). Legacy callers omit this. */
+  onSave?: () => Promise<void> | void;
+}
 
 export interface ObjectContextMenuState {
   objectId: ObjectId;
@@ -195,7 +208,9 @@ export interface UIStoreState {
   activeWorkspace: WorkspaceMode;
   unifiedSaveOpen: boolean;
   unifiedSaveMode: 'save' | 'save_as';
-  pendingGuardAction: { label: string; onDiscard: () => void } | null;
+  unifiedSaveTargetScope: UnifiedSaveTargetScope;
+  unifiedSaveRequestId: number | null;
+  pendingGuardAction: PendingGuardAction | null;
   batchImportOpen: boolean;
   protocolOpen: boolean;
   exportDialogOpen: boolean;
@@ -237,8 +252,11 @@ export interface UIStoreState {
   setDilateFactorInput: (expr: string) => void;
   setActiveWorkspace: (ws: WorkspaceMode) => void;
   setUnifiedSaveOpen: (open: boolean) => void;
-  openUnifiedSave: (mode?: 'save' | 'save_as') => void;
-  setPendingGuardAction: (action: { label: string; onDiscard: () => void } | null) => void;
+  openUnifiedSave: (
+    mode?: 'save' | 'save_as',
+    opts?: { targetScope?: UnifiedSaveTargetScope; requestId?: number | null }
+  ) => void;
+  setPendingGuardAction: (action: PendingGuardAction | null) => void;
   setBatchImportOpen: (open: boolean) => void;
   setProtocolOpen: (open: boolean) => void;
   setExportDialogOpen: (open: boolean) => void;
@@ -297,6 +315,8 @@ export const useUIStore = create<UIStoreState>((set) => ({
   activeWorkspace: 'geometry',
   unifiedSaveOpen: false,
   unifiedSaveMode: 'save',
+  unifiedSaveTargetScope: 'active',
+  unifiedSaveRequestId: null,
   pendingGuardAction: null,
   batchImportOpen: false,
   protocolOpen: false,
@@ -425,8 +445,22 @@ export const useUIStore = create<UIStoreState>((set) => ({
   pickingCircleRadiusForCenter: null,
       };
     }),
-  setUnifiedSaveOpen: (unifiedSaveOpen) => set({ unifiedSaveOpen }),
-  openUnifiedSave: (mode = 'save') => set({ unifiedSaveOpen: true, unifiedSaveMode: mode }),
+  setUnifiedSaveOpen: (unifiedSaveOpen) =>
+    set((s) => ({
+      unifiedSaveOpen,
+      ...(unifiedSaveOpen
+        ? {}
+        : { unifiedSaveTargetScope: 'active' as UnifiedSaveTargetScope, unifiedSaveRequestId: null }),
+      // Keep mode intact until next open
+      unifiedSaveMode: s.unifiedSaveMode,
+    })),
+  openUnifiedSave: (mode = 'save', opts) =>
+    set({
+      unifiedSaveOpen: true,
+      unifiedSaveMode: mode,
+      unifiedSaveTargetScope: opts?.targetScope ?? 'active',
+      unifiedSaveRequestId: opts?.requestId ?? null,
+    }),
   setPendingGuardAction: (pendingGuardAction) => set({ pendingGuardAction }),
   setBatchImportOpen: (batchImportOpen) => set({ batchImportOpen }),
   setProtocolOpen: (protocolOpen) => set({ protocolOpen }),
