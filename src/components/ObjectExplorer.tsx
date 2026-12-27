@@ -282,6 +282,7 @@ export function ObjectExplorer() {
   const evaluations = useRuntimeStore((s) => s.evaluations);
 
   const sliderDragStartRef = useRef<Record<string, number>>({});
+  const sliderPointerActiveRef = useRef<Record<string, boolean>>({});
   const animDirectionRef = useRef<Record<string, 1 | -1>>({});
 
   // Bounded animation loop for active numeric sliders; cleans up on unmount or pause
@@ -686,25 +687,47 @@ export function ObjectExplorer() {
                           disabled={obj.locked}
                           value={transientOverrides[id]?.value ?? obj.value}
                           onPointerDown={() => {
+                            sliderPointerActiveRef.current[id] = true;
                             if (sliderDragStartRef.current[id] === undefined) {
                               sliderDragStartRef.current[id] = obj.value;
                             }
                           }}
                           onChange={(e) => {
                             const nextVal = Number(e.target.value);
-                            if (sliderDragStartRef.current[id] === undefined) {
-                              sliderDragStartRef.current[id] = obj.value;
+                            if (sliderPointerActiveRef.current[id]) {
+                              if (sliderDragStartRef.current[id] === undefined) {
+                                sliderDragStartRef.current[id] = obj.value;
+                              }
+                              setTransientSliderValue(id, nextVal);
+                            } else {
+                              const startVal = sliderDragStartRef.current[id] ?? obj.value;
+                              delete sliderDragStartRef.current[id];
+                              commitSliderValue(id, startVal, nextVal);
+                              clearTransientSliderValue(id);
                             }
-                            setTransientSliderValue(id, nextVal);
                           }}
                           onPointerUp={(e) => {
-                            const startVal = sliderDragStartRef.current[id] ?? obj.value;
-                            delete sliderDragStartRef.current[id];
-                            const endVal = Number(e.currentTarget.value);
-                            commitSliderValue(id, startVal, endVal);
-                            clearTransientSliderValue(id);
+                            delete sliderPointerActiveRef.current[id];
+                            const startVal = sliderDragStartRef.current[id];
+                            if (startVal !== undefined) {
+                              delete sliderDragStartRef.current[id];
+                              const endVal = Number(e.currentTarget.value);
+                              commitSliderValue(id, startVal, endVal);
+                              clearTransientSliderValue(id);
+                            }
+                          }}
+                          onPointerCancel={(e) => {
+                            delete sliderPointerActiveRef.current[id];
+                            const startVal = sliderDragStartRef.current[id];
+                            if (startVal !== undefined) {
+                              delete sliderDragStartRef.current[id];
+                              const endVal = Number(e.currentTarget.value);
+                              commitSliderValue(id, startVal, endVal);
+                              clearTransientSliderValue(id);
+                            }
                           }}
                           onBlur={(e) => {
+                            delete sliderPointerActiveRef.current[id];
                             const startVal = sliderDragStartRef.current[id];
                             if (startVal !== undefined) {
                               delete sliderDragStartRef.current[id];

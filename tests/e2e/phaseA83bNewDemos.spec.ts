@@ -223,4 +223,137 @@ test.describe('Phase A8.3b — Three New v1.3 Native Interactive Demos (#80–#8
 
     expect(errors).toEqual([]);
   });
+
+  test('R-B01: preserves keyboard slider commits (ArrowRight/Home/End) across immediate canvas drag in Demo #16 and Demo #82, and enforces Unsaved Changes Guard', async ({
+    page,
+  }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (err) => errors.push(err.message));
+
+    await page.setViewportSize({ width: 1366, height: 900 });
+    await page.goto('/');
+    await expect(page.getByTestId('geometry-board')).toBeVisible();
+
+    // 1. Existing Demo #16: keyboard ArrowRight (45 -> 50) marks dirty, triggers Guard, and survives immediate canvas drag without blur
+    await page.getByTestId('btn-demos').click();
+    await page.getByTestId('demo-item-demo-p4-transform-lab').click();
+    await expect(page.getByTestId('save-status-badge')).toContainText(/ตัวอย่าง|Example/);
+
+    const thetaSlider = page.getByTestId('slider-input-sTheta');
+    await expect(thetaSlider).toHaveValue('45');
+    await thetaSlider.focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(thetaSlider).toHaveValue('50');
+    await expect(page.getByTestId('save-status-badge')).toContainText(/ยังไม่บันทึก|Unsaved/);
+
+    // Immediately drag free point B without blurring slider -> theta MUST stay 50 (not revert to 45)
+    await dragPointByLabel(page, 'B', 60, 0);
+    await expect(thetaSlider).toHaveValue('50');
+
+    // Home / End keys commit min/max (-180 / 180) cleanly
+    await thetaSlider.focus();
+    await page.keyboard.press('Home');
+    await expect(thetaSlider).toHaveValue('-180');
+    await page.keyboard.press('End');
+    await expect(thetaSlider).toHaveValue('180');
+
+    // Keyboard-adjusted example cannot bypass Unsaved Changes Guard
+    await page.getByTestId('btn-demos').click();
+    await page.getByTestId('demo-item-demo-v13-parameter-constructions').click();
+    await expect(page.getByTestId('unsaved-guard-modal')).toBeVisible();
+    await page.getByTestId('unsaved-guard-discard').click();
+
+    // 2. New Demo #82: pointer commit alpha = 210°, keyboard ArrowRight -> 225°, immediate drag B without blur -> alpha MUST remain 225°
+    const alphaSlider = page.getByTestId('slider-input-sl_alpha');
+    await setAndCommitSlider(page, 'slider-input-sl_alpha', '210');
+    await expect(page.getByTestId('explorer-item-angAlpha')).toContainText('210.00°');
+
+    await alphaSlider.focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(alphaSlider).toHaveValue('225');
+    await expect(page.getByTestId('explorer-item-angAlpha')).toContainText('225.00°');
+
+    // Drag free point B immediately without blurring slider
+    await dragPointByLabel(page, 'B', 75, 0);
+    await expect(alphaSlider).toHaveValue('225');
+    await expect(page.getByTestId('explorer-item-angAlpha')).toContainText('225.00°');
+
+    // Verify Undo reverts canvas drag first, then reverts keyboard slider 225 -> 210
+    await page.getByTestId('btn-undo').click();
+    await expect(alphaSlider).toHaveValue('225');
+    await page.getByTestId('btn-undo').click();
+    await expect(alphaSlider).toHaveValue('210');
+    await expect(page.getByTestId('explorer-item-angAlpha')).toContainText('210.00°');
+
+    expect(errors).toEqual([]);
+  });
+
+  test('R-B02: mobile 390x844 visual, locale (TH/EN), theme (Light/Dark), overflow, slider, and guard verification for Demos #80–#82', async ({
+    page,
+  }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (err) => errors.push(err.message));
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/');
+    await expect(page.getByTestId('geometry-board')).toBeVisible();
+
+    const screenshotDir = process.env.A83B_SCREENSHOT_DIR;
+
+    async function assertNoHorizontalOverflow() {
+      const overflow = await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth
+      );
+      expect(overflow).toBeLessThanOrEqual(1);
+    }
+
+    // 1. Demo #80 on Mobile (TH, Light)
+    await page.getByTestId('btn-demos').click();
+    await page.getByTestId('demo-item-demo-v13-arc-sector-angles').click();
+    await expect(page.getByTestId('geometry-board')).toBeVisible();
+    await assertNoHorizontalOverflow();
+    if (screenshotDir) {
+      await page.screenshot({ path: `${screenshotDir}/a83b-mobile-demo80.png` });
+    }
+
+    // 2. Demo #81 on Mobile (EN, Light)
+    await page.getByTestId('btn-toggle-locale').click();
+    await page.getByTestId('btn-demos').click();
+    await page.getByTestId('demo-item-demo-v13-polygon-edge-ops').click();
+    await expect(page.getByTestId('geometry-board')).toBeVisible();
+    await assertNoHorizontalOverflow();
+    if (screenshotDir) {
+      await page.screenshot({ path: `${screenshotDir}/a83b-mobile-demo81.png` });
+    }
+
+    // 3. Demo #82 on Mobile (EN, Dark) + mobile Explorer slider + Unsaved Changes Guard
+    await page.getByTestId('btn-toggle-theme').click();
+    await page.getByTestId('btn-demos').click();
+    await page.getByTestId('demo-item-demo-v13-parameter-constructions').click();
+    await expect(page.getByTestId('geometry-board')).toBeVisible();
+    await assertNoHorizontalOverflow();
+    if (screenshotDir) {
+      await page.screenshot({ path: `${screenshotDir}/a83b-mobile-demo82.png` });
+    }
+
+    // Open mobile Object Explorer drawer (collapsed by default on narrow viewports) and interact with slider
+    if (!(await page.getByTestId('object-explorer').isVisible())) {
+      await page.getByTestId('btn-toggle-explorer').click();
+    }
+    const alphaSlider = page.getByTestId('slider-input-sl_alpha');
+    await expect(alphaSlider).toBeVisible();
+    await alphaSlider.focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(alphaSlider).toHaveValue('105');
+
+    // Safe example launch guard opens cleanly on mobile without overflow
+    await page.getByTestId('btn-demos').click();
+    await page.getByTestId('demo-item-demo-v13-arc-sector-angles').click();
+    await expect(page.getByTestId('unsaved-guard-modal')).toBeVisible();
+    await assertNoHorizontalOverflow();
+    await page.getByTestId('unsaved-guard-cancel').click();
+    await expect(page.getByTestId('unsaved-guard-modal')).toHaveCount(0);
+
+    expect(errors).toEqual([]);
+  });
 });
