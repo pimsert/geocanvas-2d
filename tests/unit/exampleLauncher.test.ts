@@ -6,6 +6,7 @@ import {
   type GeoObjectDefinition,
 } from '../../src/geometry/model/document';
 import { createLessonSlide, type LessonDeck } from '../../src/persistence/lessonDeckFormat';
+import type { ProjectRepository } from '../../src/persistence/projectRepository';
 import type { UnifiedSaveResult } from '../../src/persistence/unifiedSave';
 import { useDeckStore } from '../../src/stores/deckStore';
 import { useDocumentStore } from '../../src/stores/documentStore';
@@ -21,6 +22,8 @@ import { useProjectStore } from '../../src/stores/projectStore';
 import { projectSaveKey, useSaveDestinationStore } from '../../src/stores/saveDestinationStore';
 import {
   evaluateSaveVerification,
+  saveActiveGeometryForTransaction,
+  saveGeometrySnapshotForTransaction,
   type TargetSaveWorkflowOutcome,
 } from '../../src/stores/saveWorkflow';
 import { useUIStore } from '../../src/stores/uiStore';
@@ -906,6 +909,375 @@ describe('Phase A8.3a — Safe Example Launch Foundation', () => {
       expect(cont).toEqual({ continued: false, reason: 'precondition_failed' });
       expect(useUIStore.getState().activeWorkspace).toBe('deck');
       expect(useDocumentStore.getState().document.objects['p_slide1']).toBeDefined();
+    });
+  });
+
+  // ---------------------------------------------------------------------------
+  // V01–V03 Independent Source Review Follow-up Tests
+  // ---------------------------------------------------------------------------
+  describe('V01–V03 — Core Commit Atomicity, Target Document Identity & Real Save Mocks', () => {
+    it('V01: restores original Geometry document, project identity, history & save destination when a core mutation throws mid-commit', () => {
+      makeDirtyGeometry({ savedBefore: true });
+      const origDocId = useDocumentStore.getState().document.id;
+      const fakeCmd = {
+        description: 'add point',
+        execute: () => ({ ok: true }),
+        undo: () => ({ ok: true }),
+      };
+      useDocumentStore.setState({ undoStack: [fakeCmd as never], redoStack: [] });
+      useSaveDestinationStore.getState().recordSave(projectSaveKey('proj_user_work'), {
+        filename: 'UserWork',
+        saveToFile: false,
+        saveToLibrary: true,
+        fileHandle: null,
+        fileStatus: 'skipped',
+        libraryStatus: 'saved',
+      });
+
+      // Inject failure AFTER loadDocument has already mutated documentStore (during projectStore.setState)
+      const origSetState = useProjectStore.setState;
+      let throwOnce = true;
+      useProjectStore.setState = ((...args: Parameters<typeof origSetState>) => {
+        if (throwOnce) {
+          throwOnce = false;
+          throw new Error('simulated projectStore failure after loadDocument');
+        }
+        return origSetState(...args);
+      }) as typeof origSetState;
+
+      try {
+        const res = requestExampleLaunch('demo-euler-line', { source: 'header' });
+        expect(res.status).toBe('guard_opened');
+        const guard = useUIStore.getState().pendingGuardAction!;
+        useUIStore.getState().setPendingGuardAction(null);
+        guard.onDiscard();
+      } finally {
+        useProjectStore.setState = origSetState;
+      }
+
+      // Full V01 recovery verified: original doc, projectId, dirty state, undo history, workspace & save destination preserved!
+      expect(getActiveLaunchTransaction()).toBeNull();
+      expect(useUIStore.getState().activeWorkspace).toBe('geometry');
+      expect(useDocumentStore.getState().document.id).toBe(origDocId);
+      expect(useDocumentStore.getState().document.objects['p_user']).toBeDefined();
+      expect(useDocumentStore.getState().undoStack).toHaveLength(1);
+      expect(useProjectStore.getState().projectId).toBe('proj_user_work');
+      expect(useProjectStore.getState().saveStatus).toBe('unsaved');
+      expect(useSaveDestinationStore.getState().getTarget(projectSaveKey('proj_user_work'))).toBeDefined();
+    });
+
+    it('V01: restores Lesson Deck workspace, active Slide 2, and inactive Geometry snapshot when loadDocument fails after switchWorkspace', () => {
+      makeDirtyGeometry();
+      const origGeomDocId = useDocumentStore.getState().document.id;
+      const s1Doc = createEmptyDocument('en');
+      s1Doc.objects['p_s1'] = makePoint('p_s1', 'S1', 0, 0);
+      s1Doc.constructionOrder = ['p_s1'];
+      const s2Doc = createEmptyDocument('en');
+      s2Doc.objects['p_s2'] = makePoint('p_s2', 'S2', 4, -2);
+      s2Doc.constructionOrder = ['p_s2'];
+      const deck: LessonDeck = {
+        deckId: 'deck_v01',
+        title: 'V01 Deck',
+        description: '',
+        createdAt: '2026-12-26T00:00:00.000Z',
+        updatedAt: '2026-12-26T00:00:00.000Z',
+        revision: 1,
+        slides: [
+          createLessonSlide({ title: 'Slide 1', document: s1Doc }),
+          createLessonSlide({ title: 'Slide 2', document: s2Doc }),
+        ],
+      };
+      useDeckStore.setState({ activeDeck: deck, activeSlideIndex: 1, saveStatus: 'unsaved' });
+      switchWorkspace('deck');
+
+      const origLoad = useDocumentStore.getState().loadDocument;
+      useDocumentStore.setState({
+        loadDocument: () => {
+          throw new Error('simulated loadDocument failure after switchWorkspace');
+        },
+      });
+
+      try {
+        const res = requestExampleLaunch('demo-euler-line', { source: 'tutorial' });
+        expect(res.status).toBe('guard_opened');
+        const guard = useUIStore.getState().pendingGuardAction!;
+        useUIStore.getState().setPendingGuardAction(null);
+        guard.onDiscard();
+      } finally {
+        useDocumentStore.setState({ loadDocument: origLoad });
+      }
+
+      // User stays in Lesson Deck Studio on Slide 2, and paused Geometry snapshot is restored!
+      expect(getActiveLaunchTransaction()).toBeNull();
+      expect(useUIStore.getState().activeWorkspace).toBe('deck');
+      expect(useDeckStore.getState().activeSlideIndex).toBe(1);
+      expect(useDeckStore.getState().saveStatus).toBe('unsaved');
+      expect(useDocumentStore.getState().document.objects['p_s2']).toBeDefined();
+      expect(getSavedGeometrySnapshot()?.document.id).toBe(origGeomDocId);
+      expect(getSavedGeometrySnapshot()?.document.objects['p_user']).toBeDefined();
+    });
+
+    it('V02: rejects Discard, Save continuation, and Download confirmation when document.id changes with same projectId & revision', async () => {
+      // 1. Discard blocked if document.id changed while projectId & currentRevision unchanged
+      makeDirtyGeometry();
+      const resDiscard = requestExampleLaunch('demo-euler-line', { source: 'header' });
+      expect(resDiscard.status).toBe('guard_opened');
+      const replacedDoc = createEmptyDocument('en');
+      replacedDoc.id = 'doc_unrelated_replacement';
+      replacedDoc.objects['p_other'] = makePoint('p_other', 'O', 9, 9);
+      replacedDoc.constructionOrder = ['p_other'];
+      useDocumentStore.setState({ document: replacedDoc });
+
+      const gDiscard = useUIStore.getState().pendingGuardAction!;
+      useUIStore.getState().setPendingGuardAction(null);
+      gDiscard.onDiscard();
+      expect(useDocumentStore.getState().document.id).toBe('doc_unrelated_replacement');
+      expect(useDocumentStore.getState().document.objects['p_other']).toBeDefined();
+
+      // 2. Save continuation blocked if document.id changed while projectId & currentRevision unchanged
+      makeDirtyGeometry();
+      const resSave = requestExampleLaunch('demo-euler-line', {
+        source: 'header',
+        saveActiveGeometryFn: async () => ({ kind: 'dialog_opened' }),
+      });
+      if (resSave.status !== 'guard_opened') return;
+      await useUIStore.getState().pendingGuardAction!.onSave?.();
+      useDocumentStore.setState({ document: replacedDoc });
+
+      const contSave = notifyTransactionSaveCompleted({
+        requestId: resSave.requestId,
+        targetProjectId: 'proj_user_work',
+        savedRevision: 3,
+        verification: evaluateSaveVerification(
+          { file: { status: 'skipped' }, library: { status: 'saved' } },
+          { saveToFile: false, saveToLibrary: true }
+        ),
+        result: { file: { status: 'skipped' }, library: { status: 'saved' } },
+        requested: { saveToFile: false, saveToLibrary: true },
+      });
+      expect(contSave).toEqual({ continued: false, reason: 'precondition_failed' });
+      expect(useDocumentStore.getState().document.id).toBe('doc_unrelated_replacement');
+
+      // 3. Download confirmation blocked if document.id changed while projectId & currentRevision unchanged
+      makeDirtyGeometry();
+      const resDl = requestExampleLaunch('demo-euler-line', {
+        source: 'tutorial',
+        saveActiveGeometryFn: async () => ({ kind: 'dialog_opened' }),
+      });
+      if (resDl.status !== 'guard_opened') return;
+      await useUIStore.getState().pendingGuardAction!.onSave?.();
+      const dlResult: UnifiedSaveResult = {
+        file: { status: 'saved', method: 'download', filename: 'w.thaigeo' },
+        library: { status: 'skipped' },
+      };
+      notifyTransactionSaveCompleted({
+        requestId: resDl.requestId,
+        targetProjectId: 'proj_user_work',
+        savedRevision: 3,
+        verification: evaluateSaveVerification(dlResult, { saveToFile: true, saveToLibrary: false }),
+        result: dlResult,
+        requested: { saveToFile: true, saveToLibrary: false },
+      });
+      useDocumentStore.setState({ document: replacedDoc });
+      expect(confirmDownloadAndContinue(resDl.requestId)).toBe(false);
+      expect(useDocumentStore.getState().document.id).toBe('doc_unrelated_replacement');
+    });
+
+    it('V03 / H02: tests real saveActiveGeometryForTransaction & saveGeometrySnapshotForTransaction with deferred persistence mock and mid-save edits', async () => {
+      makeDirtyGeometry({ savedBefore: true });
+      useSaveDestinationStore.getState().recordSave(projectSaveKey('proj_user_work'), {
+        filename: 'ActiveGeom',
+        saveToFile: false,
+        saveToLibrary: true,
+        fileHandle: null,
+        fileStatus: 'skipped',
+        libraryStatus: 'saved',
+      });
+
+      let resolveRepoSave!: (v: unknown) => void;
+      const savedDocs: unknown[] = [];
+      const mockRepo = {
+        saveProject: vi.fn(
+          (input: { document: unknown }) =>
+            new Promise((resolve) => {
+              savedDocs.push(input.document);
+              resolveRepoSave = resolve;
+            })
+        ),
+        listProjects: vi.fn(async () => ({ ok: true, data: [] })),
+      } as unknown as ProjectRepository;
+
+      const res = requestExampleLaunch('demo-euler-line', {
+        source: 'header',
+        saveActiveGeometryFn: (reqId) => saveActiveGeometryForTransaction(reqId, mockRepo),
+      });
+      expect(res.status).toBe('guard_opened');
+      const savePromise = useUIStore.getState().pendingGuardAction!.onSave?.();
+
+      // Newer edit arrives while older save is in-flight (currentRevision: 3 -> 4)
+      useProjectStore.getState().markDirty();
+      expect(useProjectStore.getState().currentRevision).toBe(4);
+
+      resolveRepoSave({
+        ok: true,
+        data: {
+          projectId: 'proj_user_work',
+          title: 'ActiveGeom',
+          revision: 3,
+          updatedAt: '2026-12-27T00:00:00.000Z',
+        },
+      });
+      await savePromise;
+
+      // 1. Older revision persisted; 2. Newer edit stays 'unsaved'; 3. lastSavedRevision < currentRevision;
+      // 4. Destination marked dirty; 5. Example NOT loaded!
+      expect(savedDocs).toHaveLength(1);
+      expect(useProjectStore.getState().saveStatus).toBe('unsaved');
+      expect(useProjectStore.getState().lastSavedRevision).toBe(3);
+      expect(useProjectStore.getState().currentRevision).toBe(4);
+      expect(useDocumentStore.getState().document.objects['p_user']).toBeDefined();
+      expect(getActiveLaunchTransaction()).toBeNull();
+
+      // Now verify real saveGeometrySnapshotForTransaction persists Geometry doc without touching Deck
+      resetAllStores();
+      makeDirtyGeometry();
+      useSaveDestinationStore.getState().recordSave(projectSaveKey('proj_user_work'), {
+        filename: 'PausedGeom',
+        saveToFile: false,
+        saveToLibrary: true,
+        fileHandle: null,
+        fileStatus: 'skipped',
+        libraryStatus: 'saved',
+      });
+      attachActiveDeck(true);
+      switchWorkspace('deck');
+
+      const snapSavedDocs: Array<{ id: string; objects: Record<string, unknown> }> = [];
+      const snapRepo = {
+        saveProject: vi.fn(async (input: { document: { id: string; objects: Record<string, unknown> } }) => {
+          snapSavedDocs.push(input.document);
+          return {
+            ok: true as const,
+            data: {
+              projectId: 'proj_user_work',
+              title: 'PausedGeom',
+              revision: 1,
+              updatedAt: '2026-12-27T00:00:00.000Z',
+            },
+          };
+        }),
+        listProjects: vi.fn(async () => ({ ok: true as const, data: [] })),
+      } as unknown as ProjectRepository;
+
+      const rSnap = requestExampleLaunch('demo-euler-line', {
+        source: 'tutorial',
+        saveGeometrySnapshotFn: (snap, reqId) => saveGeometrySnapshotForTransaction(snap, reqId, snapRepo),
+      });
+      expect(rSnap.status).toBe('guard_opened');
+      await useUIStore.getState().pendingGuardAction!.onSave?.();
+
+      // Persisted actual Geometry Studio doc ('p_user'), NOT Lesson Deck ('p_slide1')!
+      expect(snapSavedDocs).toHaveLength(1);
+      expect(snapSavedDocs[0]!.objects['p_user']).toBeDefined();
+      expect(snapSavedDocs[0]!.objects['p_slide1']).toBeUndefined();
+      expect(useDeckStore.getState().saveStatus).toBe('unsaved');
+      expect(useUIStore.getState().activeWorkspace).toBe('geometry');
+    });
+
+    it('V03 / H04: direct double Save executes exactly one persistence operation and at-most-once launch', async () => {
+      makeDirtyGeometry();
+      const onLoaded = vi.fn();
+      let resolveSave!: (v: TargetSaveWorkflowOutcome) => void;
+      const saveSpy = vi.fn(
+        () =>
+          new Promise<TargetSaveWorkflowOutcome>((r) => {
+            resolveSave = r;
+          })
+      );
+
+      const res = requestExampleLaunch('demo-euler-line', {
+        source: 'header',
+        onLoaded,
+        saveActiveGeometryFn: saveSpy,
+      });
+      expect(res.status).toBe('guard_opened');
+      const guard = useUIStore.getState().pendingGuardAction!;
+
+      // Simulate double-click Save back-to-back
+      const p1 = guard.onSave?.();
+      const p2 = guard.onSave?.();
+      expect(saveSpy).toHaveBeenCalledTimes(1);
+
+      resolveSave({
+        kind: 'completed',
+        result: { file: { status: 'skipped' }, library: { status: 'saved' } },
+        requested: { saveToFile: false, saveToLibrary: true },
+        verification: evaluateSaveVerification(
+          { file: { status: 'skipped' }, library: { status: 'saved' } },
+          { saveToFile: false, saveToLibrary: true }
+        ),
+        targetProjectId: 'proj_user_work',
+        savedRevision: 3,
+      });
+      await Promise.all([p1, p2]);
+      expect(saveSpy).toHaveBeenCalledTimes(1);
+      expect(onLoaded).toHaveBeenCalledTimes(1);
+    });
+
+    it('V03 / H05: covers explicit Discard and undo/redo preservation when both workspaces are dirty on Slide 2', () => {
+      makeDirtyGeometry();
+      const fakeUndo = {
+        description: 'geom edit',
+        execute: () => ({ ok: true }),
+        undo: () => ({ ok: true }),
+      };
+      useDocumentStore.setState({ undoStack: [fakeUndo as never], redoStack: [] });
+
+      const s1Doc = createEmptyDocument('en');
+      s1Doc.objects['p_s1'] = makePoint('p_s1', 'S1', 0, 0);
+      s1Doc.constructionOrder = ['p_s1'];
+      const s2Doc = createEmptyDocument('en');
+      s2Doc.objects['p_s2'] = makePoint('p_s2', 'S2', 4, -2);
+      s2Doc.constructionOrder = ['p_s2'];
+      const deck: LessonDeck = {
+        deckId: 'deck_h05_discard',
+        title: 'H05 Discard Deck',
+        description: '',
+        createdAt: '2026-12-26T00:00:00.000Z',
+        updatedAt: '2026-12-26T00:00:00.000Z',
+        revision: 1,
+        slides: [
+          createLessonSlide({ title: 'Slide 1', document: s1Doc }),
+          createLessonSlide({ title: 'Slide 2', document: s2Doc }),
+        ],
+      };
+      useDeckStore.setState({ activeDeck: deck, activeSlideIndex: 1, saveStatus: 'unsaved' });
+      switchWorkspace('deck');
+
+      // 1. Aborted launch preserves Geometry snapshot undoStack
+      const rCancel = requestExampleLaunch('demo-euler-line', { source: 'tutorial' });
+      expect(rCancel.status).toBe('guard_opened');
+      const gCancel = useUIStore.getState().pendingGuardAction!;
+      useUIStore.getState().setPendingGuardAction(null);
+      gCancel.onCancel?.();
+      expect(getSavedGeometrySnapshot()?.undoStack).toHaveLength(1);
+      expect(useDeckStore.getState().activeSlideIndex).toBe(1);
+
+      // 2. Explicit Discard replaces only Geometry Studio; Slide 2 & unsaved Deck remain intact
+      const rDiscard = requestExampleLaunch('demo-euler-line', { source: 'tutorial' });
+      expect(rDiscard.status).toBe('guard_opened');
+      const gDiscard = useUIStore.getState().pendingGuardAction!;
+      useUIStore.getState().setPendingGuardAction(null);
+      gDiscard.onDiscard();
+
+      expect(useUIStore.getState().activeWorkspace).toBe('geometry');
+      expect(useDocumentStore.getState().document.objects['p_user']).toBeUndefined();
+      expect(useDeckStore.getState().saveStatus).toBe('unsaved');
+
+      switchWorkspace('deck');
+      expect(useDeckStore.getState().activeSlideIndex).toBe(1);
+      expect(useDocumentStore.getState().document.objects['p_s2']).toBeDefined();
+      expect(useDeckStore.getState().saveStatus).toBe('unsaved');
     });
   });
 });

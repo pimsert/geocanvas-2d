@@ -5,6 +5,7 @@ import {
   type GeometryDocument,
 } from '../geometry/model/document';
 import type { UnifiedSaveResult } from '../persistence/unifiedSave';
+import { useDeckStore } from './deckStore';
 import { useDocumentStore } from './documentStore';
 import { useProjectStore } from './projectStore';
 import { useRuntimeStore } from './runtimeStore';
@@ -21,7 +22,9 @@ import {
   getSavedGeometrySnapshot,
   hasUnsavedGeometryChanges,
   isSavedGeometrySnapshotDirty,
+  restoreSavedGeometrySnapshot,
   switchWorkspace,
+  type GeometryWorkspaceSnapshot,
 } from './workspaceManager';
 
 export type ExampleLaunchSource = 'header' | 'library_template' | 'tutorial';
@@ -44,6 +47,7 @@ export interface ExampleLaunchTransaction {
   readonly originWorkspace: WorkspaceMode;
   readonly guardScope: ExampleGuardScope;
   readonly targetProjectId: string;
+  readonly targetDocumentId: string;
   readonly capturedRevision: number;
   readonly validatedDoc: GeometryDocument;
   readonly onResetViewport?: () => void;
@@ -181,19 +185,27 @@ export function abortLaunchTransaction(requestId?: number, noticeText?: string):
 }
 
 /**
- * Mandatory S05 final commit preconditions + FR06/S04 clean example identity commit.
+ * Mandatory S05 / V01 / V02 final commit preconditions + atomic core commit with
+ * narrowly scoped pre-commit checkpoint recovery.
  * Executes at most once per authorized transaction.
  */
 function revalidateAndCommit(
   tx: ExampleLaunchTransaction,
   opts: {
+    allowedStates: readonly LaunchTransactionState[];
     requireRevisionMatch: boolean;
     savedProjectId?: string;
     savedRevision?: number;
   }
 ): boolean {
-  // 1. Request identity & at-most-once guard
-  if (activeTransaction !== tx || tx.executed || tx.state === 'aborted' || tx.state === 'completed') {
+  // 1. Request identity, allowed state & at-most-once guard
+  if (
+    activeTransaction !== tx ||
+    tx.executed ||
+    tx.state === 'aborted' ||
+    tx.state === 'completed' ||
+    !opts.allowedStates.includes(tx.state)
+  ) {
     return false;
   }
 
@@ -210,12 +222,16 @@ function revalidateAndCommit(
     return false;
   }
 
-  // 4. Target project identity & revision consistency
+  // 4. Target project identity, document identity (V02), and revision consistency
   if (tx.guardScope === 'active_geometry') {
     const ps = useProjectStore.getState();
+    const doc = useDocumentStore.getState().document;
+    if (ps.projectId !== tx.targetProjectId || doc.id !== tx.targetDocumentId) {
+      abortLaunchTransaction(tx.requestId);
+      return false;
+    }
     if (opts.requireRevisionMatch) {
       if (
-        ps.projectId !== tx.targetProjectId ||
         (opts.savedProjectId !== undefined && opts.savedProjectId !== tx.targetProjectId) ||
         ps.currentRevision !== tx.capturedRevision ||
         (opts.savedRevision !== undefined && opts.savedRevision !== tx.capturedRevision)
@@ -226,6 +242,12 @@ function revalidateAndCommit(
     }
   } else {
     const snap = getSavedGeometrySnapshot();
+    if (tx.targetDocumentId) {
+      if (!snap || snap.projectId !== tx.targetProjectId || snap.document.id !== tx.targetDocumentId) {
+        abortLaunchTransaction(tx.requestId);
+        return false;
+      }
+    }
     if (opts.requireRevisionMatch) {
       if (
         !snap ||
@@ -240,23 +262,51 @@ function revalidateAndCommit(
     }
   }
 
-  // 5. Revalidate candidate document right before destructive commit
+  // 5. Revalidate candidate document & prepare ALL potentially throwing values BEFORE any store mutation (V01)
   const parsed = GeometryDocumentV10Schema.safeParse(tx.validatedDoc);
   if (!parsed.success) {
     abortLaunchTransaction(tx.requestId);
     return false;
   }
 
-  // Acquire strict at-most-once execution lock before core commit
-  tx.executed = true;
+  let cleanDoc: GeometryDocument;
+  let newProjectId: string;
+  let title: string;
+  let now: string;
+  let checkpoint: {
+    workspace: WorkspaceMode;
+    doc: GeometryDocument;
+    undoStack: ReturnType<typeof useDocumentStore.getState>['undoStack'];
+    redoStack: ReturnType<typeof useDocumentStore.getState>['redoStack'];
+    project: Pick<
+      ReturnType<typeof useProjectStore.getState>,
+      | 'projectId'
+      | 'title'
+      | 'description'
+      | 'createdAt'
+      | 'updatedAt'
+      | 'dbRevision'
+      | 'currentRevision'
+      | 'lastSavedRevision'
+      | 'saveStatus'
+      | 'saveError'
+      | 'conflict'
+      | 'lastSavedAt'
+    >;
+    uiSelection: {
+      selectedId: ReturnType<typeof useUIStore.getState>['selectedId'];
+      selectedIds: ReturnType<typeof useUIStore.getState>['selectedIds'];
+      activeTool: ReturnType<typeof useUIStore.getState>['activeTool'];
+    };
+    deckSlideIndex: number;
+    geometrySnapshot: GeometryWorkspaceSnapshot | null;
+  };
 
-  // Core document & project identity commit (S04 / H01):
-  // Any exception here marks the transaction aborted rather than falsely completed.
   try {
     const isTh = ui.locale === 'th';
-    const title = isTh ? tx.titleTh : tx.titleEn;
-    const now = new Date().toISOString();
-    const cleanDoc: GeometryDocument = structuredClone(parsed.data);
+    title = isTh ? tx.titleTh : tx.titleEn;
+    now = new Date().toISOString();
+    cleanDoc = structuredClone(parsed.data);
     cleanDoc.id = generateObjectId('doc');
     cleanDoc.metadata = {
       ...cleanDoc.metadata,
@@ -265,9 +315,58 @@ function revalidateAndCommit(
       createdAt: now,
       updatedAt: now,
     };
+    newProjectId = generateObjectId('proj');
 
-    // If launched from Lesson Deck Studio, switch cleanly to Geometry Studio AFTER authorization.
-    // switchWorkspace('geometry') syncs the active slide into deckStore so the deck stays intact.
+    const docState = useDocumentStore.getState();
+    const psState = useProjectStore.getState();
+    const rawSnap = getSavedGeometrySnapshot();
+    checkpoint = {
+      workspace: ui.activeWorkspace,
+      doc: structuredClone(docState.document),
+      undoStack: [...docState.undoStack],
+      redoStack: [...docState.redoStack],
+      project: {
+        projectId: psState.projectId,
+        title: psState.title,
+        description: psState.description,
+        createdAt: psState.createdAt,
+        updatedAt: psState.updatedAt,
+        dbRevision: psState.dbRevision,
+        currentRevision: psState.currentRevision,
+        lastSavedRevision: psState.lastSavedRevision,
+        saveStatus: psState.saveStatus,
+        saveError: psState.saveError,
+        conflict: psState.conflict,
+        lastSavedAt: psState.lastSavedAt,
+      },
+      uiSelection: {
+        selectedId: ui.selectedId,
+        selectedIds: [...ui.selectedIds],
+        activeTool: ui.activeTool,
+      },
+      deckSlideIndex: useDeckStore.getState().activeSlideIndex,
+      geometrySnapshot: rawSnap
+        ? {
+            ...rawSnap,
+            document: structuredClone(rawSnap.document),
+            undoStack: [...rawSnap.undoStack],
+            redoStack: [...rawSnap.redoStack],
+            selectedIds: [...rawSnap.selectedIds],
+          }
+        : null,
+    };
+  } catch {
+    abortLaunchTransaction(tx.requestId);
+    return false;
+  }
+
+  // Acquire strict at-most-once execution lock before core commit
+  tx.executed = true;
+
+  // Core document & project identity commit (S04 / H01 / V01):
+  // If any core mutation fails mid-transition, restore the pre-commit checkpoint
+  // so original Geometry and Lesson Deck state remain intact.
+  try {
     if (tx.originWorkspace === 'deck') {
       switchWorkspace('geometry');
     }
@@ -275,12 +374,8 @@ function revalidateAndCommit(
     resetTransientRuntime();
     useDocumentStore.getState().loadDocument(cleanDoc);
 
-    // Clean example baseline (S04):
-    // - Fresh projectId (no inherited saveDestinationStore target -> Ctrl+S opens first-time save)
-    // - dbRevision: 0 & lastSavedAt: null (never falsely claims IndexedDB persistence)
-    // - currentRevision: 0 & lastSavedRevision: 0 (clean baseline so unmodified example isn't dirty)
     useProjectStore.setState({
-      projectId: generateObjectId('proj'),
+      projectId: newProjectId,
       title,
       description: `Example: ${tx.demoId}`,
       createdAt: now,
@@ -308,6 +403,28 @@ function revalidateAndCommit(
     tx.state = 'completed';
     activeTransaction = null;
   } catch {
+    // V01 recovery: restore original document, project metadata, workspace, deck slide & snapshot
+    try {
+      restoreSavedGeometrySnapshot(checkpoint.geometrySnapshot);
+      useDocumentStore.setState({
+        document: checkpoint.doc,
+        undoStack: checkpoint.undoStack,
+        redoStack: checkpoint.redoStack,
+      });
+      useProjectStore.setState(checkpoint.project);
+      if (checkpoint.workspace === 'deck') {
+        useDeckStore.setState({ activeSlideIndex: checkpoint.deckSlideIndex });
+      }
+      useUIStore.setState({
+        activeWorkspace: checkpoint.workspace,
+        selectedId: checkpoint.uiSelection.selectedId,
+        selectedIds: checkpoint.uiSelection.selectedIds,
+        activeTool: checkpoint.uiSelection.activeTool,
+        pendingGuardAction: null,
+      });
+    } catch {
+      // Best-effort recovery safeguard
+    }
     tx.state = 'aborted';
     if (activeTransaction === tx) {
       activeTransaction = null;
@@ -350,6 +467,7 @@ export function notifyTransactionSaveCompleted(params: {
 
   if (params.verification.verified) {
     const ok = revalidateAndCommit(tx, {
+      allowedStates: ['saving_silent', 'awaiting_save_dialog'],
       requireRevisionMatch: true,
       savedProjectId: params.targetProjectId,
       savedRevision: params.savedRevision,
@@ -391,6 +509,7 @@ export function confirmDownloadAndContinue(requestId: number): boolean {
     return false;
   }
   return revalidateAndCommit(tx, {
+    allowedStates: ['awaiting_download_confirmation'],
     requireRevisionMatch: true,
     savedProjectId: tx.targetProjectId,
     savedRevision: tx.capturedRevision,
@@ -464,15 +583,17 @@ export function requestExampleLaunch(
   const guardScope: ExampleGuardScope =
     originWorkspace === 'deck' ? 'geometry_snapshot' : 'active_geometry';
 
-  // Inspect dirty state BEFORE any workspace transition (FR04 & S01)
+  // Inspect dirty state & capture target document identity BEFORE any workspace transition (FR04, S01, V02)
   let isDirty: boolean;
   let targetProjectId = '';
+  let targetDocumentId = '';
   let capturedRevision = 0;
 
   if (guardScope === 'active_geometry') {
     const ps = useProjectStore.getState();
     const doc = useDocumentStore.getState().document;
     targetProjectId = ps.projectId;
+    targetDocumentId = doc.id;
     capturedRevision = ps.currentRevision;
     isDirty = hasUnsavedGeometryChanges({
       currentRevision: ps.currentRevision,
@@ -484,6 +605,7 @@ export function requestExampleLaunch(
     const snap = getSavedGeometrySnapshot();
     if (snap) {
       targetProjectId = snap.projectId;
+      targetDocumentId = snap.document.id;
       capturedRevision = snap.currentRevision;
       isDirty = isSavedGeometrySnapshotDirty();
     } else {
@@ -501,6 +623,7 @@ export function requestExampleLaunch(
     originWorkspace,
     guardScope,
     targetProjectId,
+    targetDocumentId,
     capturedRevision,
     validatedDoc,
     onResetViewport: options.onResetViewport,
@@ -512,7 +635,10 @@ export function requestExampleLaunch(
   activeTransaction = tx;
 
   if (!isDirty) {
-    const loaded = revalidateAndCommit(tx, { requireRevisionMatch: false });
+    const loaded = revalidateAndCommit(tx, {
+      allowedStates: ['awaiting_guard_decision'],
+      requireRevisionMatch: false,
+    });
     if (loaded) {
       return { status: 'loaded', requestId, demoId: demo.id };
     }
@@ -538,10 +664,17 @@ export function requestExampleLaunch(
       abortLaunchTransaction(requestId);
     },
     onDiscard: () => {
-      revalidateAndCommit(tx, { requireRevisionMatch: false });
+      revalidateAndCommit(tx, {
+        allowedStates: ['awaiting_guard_decision'],
+        requireRevisionMatch: false,
+      });
     },
     onSave: async () => {
-      if (activeTransaction !== tx || tx.executed || tx.state === 'aborted') {
+      if (
+        activeTransaction !== tx ||
+        tx.executed ||
+        tx.state !== 'awaiting_guard_decision'
+      ) {
         return;
       }
       tx.state = 'saving_silent';

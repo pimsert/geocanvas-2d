@@ -91,6 +91,16 @@ export function clearSavedGeometrySnapshot(): void {
   savedGeometrySnapshot = null;
 }
 
+/**
+ * Narrowly scoped helper for V01 atomic commit recovery when a Deck-origin
+ * launch fails after switchWorkspace('geometry') has consumed the snapshot.
+ */
+export function restoreSavedGeometrySnapshot(
+  snapshot: GeometryWorkspaceSnapshot | null
+): void {
+  savedGeometrySnapshot = snapshot;
+}
+
 function resetTransientRuntime(): void {
   const rt = useRuntimeStore.getState();
   rt.setPreview(null);

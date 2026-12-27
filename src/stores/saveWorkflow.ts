@@ -274,7 +274,8 @@ export async function triggerSmartSave(
  * Never mutates destination metadata if the active projectId changed while saving.
  */
 export async function saveActiveGeometryForTransaction(
-  requestId: number
+  requestId: number,
+  repo: ProjectRepository = defaultProjectRepository
 ): Promise<TargetSaveWorkflowOutcome> {
   const ui = useUIStore.getState();
   const isTh = ui.locale === 'th';
@@ -314,10 +315,13 @@ export async function saveActiveGeometryForTransaction(
       if (cleanTitle !== useProjectStore.getState().title) {
         useProjectStore.setState({ title: cleanTitle });
       }
-      return useProjectStore.getState().saveCurrentProject({
-        ...doc,
-        metadata: { ...doc.metadata, title: cleanTitle },
-      });
+      return useProjectStore.getState().saveCurrentProject(
+        {
+          ...doc,
+          metadata: { ...doc.metadata, title: cleanTitle },
+        },
+        { repo }
+      );
     },
   });
 
