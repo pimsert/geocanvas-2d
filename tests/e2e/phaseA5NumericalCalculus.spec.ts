@@ -35,6 +35,8 @@ test.describe('Phase A5: Numerical Calculus, Area, Arc Length, Tangents & Advanc
     // Load Demo 68 (Signed vs Geometric Area) and confirm both objects evaluate cleanly
     await page.getByTestId('btn-demos').click();
     await page.getByTestId('demo-item-demo-a5-signed-vs-area').click();
+    await expect(page.getByTestId('unsaved-guard-modal')).toBeVisible();
+    await page.getByTestId('unsaved-guard-discard').click();
     await expect(page.getByTestId('object-explorer')).toContainText('I_signed');
     await expect(page.getByTestId('object-explorer')).toContainText('A_geom');
 

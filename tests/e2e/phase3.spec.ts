@@ -49,6 +49,8 @@ test.describe('ThaiGeo Studio — Phase 3 Dynamic Construction E2E Suite', () =>
     // 5–6. Load Circle-Circle Intersections demo, verify branch IDs ix0 & ix1
     await page.getByTestId('btn-demos').click();
     await page.getByTestId('demo-item-demo-circle-intersections').click();
+    await expect(page.getByTestId('unsaved-guard-modal')).toBeVisible();
+    await page.getByTestId('unsaved-guard-discard').click();
     await expect(page.getByTestId('explorer-count')).toHaveText('7');
     await expect(page.getByTestId('explorer-item-ix0')).toBeVisible();
     await expect(page.getByTestId('explorer-item-ix1')).toBeVisible();
@@ -113,6 +115,8 @@ test.describe('ThaiGeo Studio — Phase 3 Dynamic Construction E2E Suite', () =>
     // 11–12. Load Circle Tangents demo (external point P -> 2 tangent points + 2 tangent lines)
     await page.getByTestId('btn-demos').click();
     await page.getByTestId('demo-item-demo-tangents').click();
+    await expect(page.getByTestId('unsaved-guard-modal')).toBeVisible();
+    await page.getByTestId('unsaved-guard-discard').click();
     await expect(page.getByTestId('explorer-count')).toHaveText('7');
     await expect(page.getByTestId('explorer-item-tl0')).toBeVisible();
     await expect(page.getByTestId('explorer-item-tl1')).toBeVisible();

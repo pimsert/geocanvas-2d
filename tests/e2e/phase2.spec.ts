@@ -127,6 +127,8 @@ test.describe('ThaiGeo Studio — Phase 2 Core Geometry E2E Suite', () => {
     // 6–7. Load Triangle + 3-Point Circumcircle demo and verify clean rendering
     await page.getByTestId('btn-demos').click();
     await page.getByTestId('demo-item-demo-triangle-circumcircle').click();
+    await expect(page.getByTestId('unsaved-guard-modal')).toBeVisible();
+    await page.getByTestId('unsaved-guard-discard').click();
     await expect(page.getByTestId('explorer-count')).toHaveText('6');
 
     // Construct a fresh 3-point circle with real clicks (confirm unsaved guard if prompted)

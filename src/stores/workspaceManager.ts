@@ -2,7 +2,7 @@ import type { GeometryCommand } from '../commands/commandSystem';
 import type { GeometryDocument, ObjectId } from '../geometry/model/document';
 import { useDeckStore } from './deckStore';
 import { useDocumentStore } from './documentStore';
-import { useProjectStore } from './projectStore';
+import { registerGeometrySnapshotSync, useProjectStore } from './projectStore';
 import { useRuntimeStore } from './runtimeStore';
 import { useUIStore, type WorkspaceMode } from './uiStore';
 
@@ -22,12 +22,98 @@ export interface GeometryWorkspaceSnapshot {
 
 let savedGeometrySnapshot: GeometryWorkspaceSnapshot | null = null;
 
+/**
+ * Mandatory S01 dirty-state predicate:
+ * Never lets an empty object count suppress unsaved edits on a previously saved
+ * project (e.g. user deleted all objects) or a modified document.
+ * Fresh empty canvases (dbRevision === 0, currentRevision === 0, objectCount === 0)
+ * remain clean.
+ */
+export function hasUnsavedGeometryChanges(params: {
+  currentRevision: number;
+  lastSavedRevision: number;
+  dbRevision: number;
+  objectCount: number;
+}): boolean {
+  if (params.currentRevision <= params.lastSavedRevision) return false;
+  if (params.dbRevision > 0) return true;
+  if (params.objectCount > 0) return true;
+  return params.currentRevision > 0;
+}
+
 export function getSavedGeometrySnapshot(): GeometryWorkspaceSnapshot | null {
   return savedGeometrySnapshot;
 }
 
+export function isSavedGeometrySnapshotDirty(): boolean {
+  if (!savedGeometrySnapshot) return false;
+  return hasUnsavedGeometryChanges({
+    currentRevision: savedGeometrySnapshot.currentRevision,
+    lastSavedRevision: savedGeometrySnapshot.lastSavedRevision,
+    dbRevision: savedGeometrySnapshot.dbRevision,
+    objectCount: Object.keys(savedGeometrySnapshot.document.objects).length,
+  });
+}
+
+/**
+ * Mandatory S03 identity- and revision-guarded metadata update for an inactive
+ * Geometry snapshot saved while the user is in Lesson Deck Studio.
+ * Returns false if the snapshot no longer matches the expected projectId.
+ */
+export function updateSavedGeometrySnapshotAfterSave(
+  expectedProjectId: string,
+  savedRevision: number,
+  patch: {
+    projectId?: string;
+    title?: string;
+    dbRevision?: number;
+    lastSavedRevision?: number;
+    expectedDocumentId?: string;
+  }
+): boolean {
+  if (!savedGeometrySnapshot || savedGeometrySnapshot.projectId !== expectedProjectId) {
+    return false;
+  }
+  if (
+    patch.expectedDocumentId !== undefined &&
+    savedGeometrySnapshot.document.id !== patch.expectedDocumentId
+  ) {
+    return false;
+  }
+  const nextLastSaved =
+    patch.lastSavedRevision !== undefined
+      ? Math.max(savedGeometrySnapshot.lastSavedRevision, patch.lastSavedRevision)
+      : Math.max(savedGeometrySnapshot.lastSavedRevision, savedRevision);
+  savedGeometrySnapshot = {
+    ...savedGeometrySnapshot,
+    projectId: patch.projectId ?? savedGeometrySnapshot.projectId,
+    title: patch.title ?? savedGeometrySnapshot.title,
+    dbRevision: patch.dbRevision ?? savedGeometrySnapshot.dbRevision,
+    lastSavedRevision: nextLastSaved,
+  };
+  return true;
+}
+
+// F01: Wire synchronous snapshot sync at persistence-success boundary (before refreshProjects)
+registerGeometrySnapshotSync((expectedProjectId, expectedDocumentId, savedRevision, patch) =>
+  updateSavedGeometrySnapshotAfterSave(expectedProjectId, savedRevision, {
+    ...patch,
+    expectedDocumentId,
+  })
+);
+
 export function clearSavedGeometrySnapshot(): void {
   savedGeometrySnapshot = null;
+}
+
+/**
+ * Narrowly scoped helper for V01 atomic commit recovery when a Deck-origin
+ * launch fails after switchWorkspace('geometry') has consumed the snapshot.
+ */
+export function restoreSavedGeometrySnapshot(
+  snapshot: GeometryWorkspaceSnapshot | null
+): void {
+  savedGeometrySnapshot = snapshot;
 }
 
 function resetTransientRuntime(): void {

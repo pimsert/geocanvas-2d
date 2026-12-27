@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useRef } from 'react';
+import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { CommandBar } from '../components/CommandBar';
 import { DeckPresentationBar } from '../components/DeckPresentationBar';
 import { DeckSlideRail } from '../components/DeckSlideRail';
@@ -15,7 +15,7 @@ import { MESSAGES } from '../i18n/messages';
 import { defaultProjectRepository } from '../persistence/projectRepository';
 import { subscribeDeckCrossTabSync, useDeckStore } from '../stores/deckStore';
 import { useDocumentStore } from '../stores/documentStore';
-import { subscribeCrossTabSync, useProjectStore } from '../stores/projectStore';
+import { subscribeCrossTabSync, runBackgroundAutosave, useProjectStore } from '../stores/projectStore';
 import { useRuntimeStore } from '../stores/runtimeStore';
 import { useUIStore } from '../stores/uiStore';
 import { triggerSmartSave } from '../stores/saveWorkflow';
@@ -48,9 +48,49 @@ const BatchImportModal = lazy(() =>
   import('../components/BatchImportModal').then((m) => ({ default: m.BatchImportModal }))
 );
 
+function isVisibleFocusable(el: HTMLElement | null): el is HTMLElement {
+  if (!el || !el.isConnected || el === document.body) return false;
+  if (el.hasAttribute('disabled') || el.getAttribute('aria-disabled') === 'true') return false;
+  return el.offsetParent !== null || el.getClientRects().length > 0;
+}
+
+/**
+ * UAT-R02: Deterministic focus restoration that prefers the original invoker
+ * when still mounted, falls back to the caller-specified stable trigger or
+ * active modal control, and never leaves focus stranded on document.body.
+ */
+function restoreLogicalFocus(
+  primaryEl: HTMLElement | null,
+  primarySelector?: string | null,
+  fallbackSelector?: string | null
+): void {
+  if (isVisibleFocusable(primaryEl)) {
+    primaryEl.focus();
+    return;
+  }
+  const selectors: string[] = [];
+  if (primarySelector) selectors.push(primarySelector);
+  if (fallbackSelector) selectors.push(fallbackSelector);
+  if (useProjectStore.getState().libraryOpen) {
+    selectors.push('[data-testid="library-tab-templates"]', '[data-testid="btn-close-library"]');
+  } else {
+    selectors.push('[data-testid="btn-demos"]', '[data-testid="command-input"]');
+  }
+  for (const sel of selectors) {
+    const candidate = document.querySelector<HTMLElement>(sel);
+    if (isVisibleFocusable(candidate)) {
+      candidate.focus();
+      return;
+    }
+  }
+}
+
 export function App() {
   const engineRef = useRef<GeometryEngine | null>(null);
   const toolControllerRef = useRef<ToolController>(new ToolController());
+  const guardDialogRef = useRef<HTMLDivElement | null>(null);
+  const guardPrevFocusRef = useRef<HTMLElement | null>(null);
+  const [guardActionBusy, setGuardActionBusy] = useState(false);
 
   const theme = useUIStore((s) => s.theme);
   const locale = useUIStore((s) => s.locale);
@@ -73,6 +113,7 @@ export function App() {
   const helpOpen = useUIStore((s) => s.helpOpen);
   const activeWorkspace = useUIStore((s) => s.activeWorkspace);
   const unifiedSaveOpen = useUIStore((s) => s.unifiedSaveOpen);
+  const autosaveSuspended = useUIStore((s) => s.autosaveSuspended);
   const batchImportOpen = useUIStore((s) => s.batchImportOpen);
   const pendingGuardAction = useUIStore((s) => s.pendingGuardAction);
   const setPendingGuardAction = useUIStore((s) => s.setPendingGuardAction);
@@ -118,28 +159,44 @@ export function App() {
     };
   }, []);
 
-  // Debounced autosave + crash recovery draft snapshot (never fires on transient drags/animations or inside Deck Studio)
+  // Debounced autosave + crash recovery draft snapshot
+  // UAT-R01: Suspended while an Unsaved Changes Guard, Unified Save Modal, or
+  // example-launch transaction is active; releases and resumes cleanly on Cancel/Escape.
   useEffect(() => {
     if (activeWorkspace !== 'geometry') return;
     if (currentRevision <= lastSavedRevision) return;
+    if (autosaveSuspended || pendingGuardAction !== null || unifiedSaveOpen) return;
+
     const draftTimer = window.setTimeout(() => {
-      if (useUIStore.getState().activeWorkspace !== 'geometry') return;
+      const ui = useUIStore.getState();
+      if (
+        ui.activeWorkspace !== 'geometry' ||
+        ui.autosaveSuspended ||
+        ui.pendingGuardAction !== null ||
+        ui.unifiedSaveOpen
+      ) {
+        return;
+      }
       void useProjectStore.getState().saveDraftSnapshot(useDocumentStore.getState().document);
     }, 600);
 
     const autosaveTimer = window.setTimeout(() => {
-      if (useUIStore.getState().activeWorkspace !== 'geometry') return;
-      const ps = useProjectStore.getState();
-      if (ps.dbRevision > 0 && ps.currentRevision > ps.lastSavedRevision && !ps.conflict) {
-        void ps.saveCurrentProject(useDocumentStore.getState().document);
-      }
+      void runBackgroundAutosave(useDocumentStore.getState().document);
     }, 1800);
 
     return () => {
       window.clearTimeout(draftTimer);
       window.clearTimeout(autosaveTimer);
     };
-  }, [activeWorkspace, currentRevision, lastSavedRevision, dbRevision]);
+  }, [
+    activeWorkspace,
+    currentRevision,
+    lastSavedRevision,
+    dbRevision,
+    autosaveSuspended,
+    pendingGuardAction,
+    unifiedSaveOpen,
+  ]);
 
   // Warn before closing/reloading tab if Geometry Studio or active Lesson Deck has unsaved changes
   useEffect(() => {
@@ -175,6 +232,38 @@ export function App() {
     return () => window.clearTimeout(id);
   }, [explorerOpen, inspectorOpen, historyOpen, protocolOpen, presentationMode, activeDeck, deckRailOpen]);
 
+  // H07 / UAT-R02: Deterministic focus management & restoration for Unsaved Changes Guard dialog
+  useEffect(() => {
+    if (!pendingGuardAction) {
+      return;
+    }
+    const prevEl =
+      document.activeElement instanceof HTMLElement && document.activeElement !== document.body
+        ? document.activeElement
+        : null;
+    guardPrevFocusRef.current = prevEl;
+    const primarySelector = pendingGuardAction.returnFocusSelector ?? null;
+    const fallbackSelector = pendingGuardAction.returnFocusFallbackSelector ?? null;
+
+    const frame = window.requestAnimationFrame(() => {
+      guardDialogRef.current?.focus();
+    });
+    return () => {
+      window.cancelAnimationFrame(frame);
+      // UAT-R02.3: If Guard transitioned into UnifiedSaveModal, do not steal focus from it.
+      if (useUIStore.getState().unifiedSaveOpen) {
+        return;
+      }
+      window.requestAnimationFrame(() => {
+        const ui = useUIStore.getState();
+        if (ui.unifiedSaveOpen || ui.pendingGuardAction) {
+          return;
+        }
+        restoreLogicalFocus(guardPrevFocusRef.current, primarySelector, fallbackSelector);
+      });
+    };
+  }, [pendingGuardAction]);
+
   // Global keyboard shortcuts (capture phase so Ctrl+S / Ctrl+Shift+S are intercepted BEFORE browser Save Webpage!)
   useEffect(() => {
     let saveInFlight = false;
@@ -183,6 +272,16 @@ export function App() {
       if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key.toLowerCase() === 's' || e.code === 'KeyS')) {
         e.preventDefault();
         e.stopPropagation();
+        const ui = useUIStore.getState();
+        // V-R01: Never allow global Ctrl+S / Ctrl+Shift+S to bypass an active Guard,
+        // suspended Autosave transaction, or transaction-scoped UnifiedSaveModal.
+        if (
+          ui.pendingGuardAction !== null ||
+          ui.autosaveSuspended ||
+          ui.unifiedSaveRequestId !== null
+        ) {
+          return;
+        }
         if (e.repeat || saveInFlight) return;
         saveInFlight = true;
         const mode = e.shiftKey ? 'save_as' : 'save';
@@ -209,6 +308,14 @@ export function App() {
       if (e.key === 'Escape') {
         const ui = useUIStore.getState();
         if (ui.presentationMode) return;
+        if (ui.pendingGuardAction) {
+          e.preventDefault();
+          e.stopPropagation();
+          const cancel = ui.pendingGuardAction.onCancel;
+          ui.setPendingGuardAction(null);
+          cancel?.();
+          return;
+        }
         if (ui.pendingDeleteId || ui.pendingDeleteIds) {
           ui.setPendingDeleteId(null);
           ui.setPendingDeleteIds(null);
@@ -234,6 +341,30 @@ export function App() {
           ui.clearSelection();
         }
         return;
+      }
+
+      // H07: Block background destructive keyboard actions while Unsaved Changes Guard or Save Modal is active
+      {
+        const ui = useUIStore.getState();
+        if (ui.pendingGuardAction || ui.unifiedSaveOpen) {
+          if (e.key === 'Tab' && ui.pendingGuardAction && guardDialogRef.current) {
+            const buttons = Array.from(
+              guardDialogRef.current.querySelectorAll<HTMLElement>('button:not([disabled])')
+            );
+            if (buttons.length > 0) {
+              const first = buttons[0]!;
+              const last = buttons[buttons.length - 1]!;
+              if (e.shiftKey && (document.activeElement === first || document.activeElement === guardDialogRef.current)) {
+                e.preventDefault();
+                last.focus();
+              } else if (!e.shiftKey && document.activeElement === last) {
+                e.preventDefault();
+                first.focus();
+              }
+            }
+          }
+          return;
+        }
       }
 
       if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'a') {
@@ -543,52 +674,76 @@ export function App() {
         {batchImportOpen && <BatchImportModal />}
       </Suspense>
 
-      {/* Phase A4.2: Unsaved Changes Guard (Save / Discard / Cancel) */}
+      {/* Phase A4.2 / A8.3a: Unsaved Changes Guard (Save / Discard / Cancel) */}
       {pendingGuardAction && (
         <div
           role="dialog"
           aria-modal="true"
+          aria-labelledby="unsaved-guard-title"
           data-testid="unsaved-guard-modal"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-xs p-4"
+          data-target-scope={pendingGuardAction.targetScope ?? 'active'}
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/50 backdrop-blur-xs p-4"
         >
-          <div className="w-full max-w-sm rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-xl p-5 space-y-4 text-xs">
-            <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+          <div
+            ref={guardDialogRef}
+            tabIndex={-1}
+            className="w-full max-w-sm rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-xl p-5 space-y-4 text-xs focus:outline-none"
+          >
+            <h3 id="unsaved-guard-title" className="text-sm font-bold text-slate-900 dark:text-slate-100">
               {locale === 'th' ? 'มีการเปลี่ยนแปลงที่ยังไม่ได้บันทึก' : 'Unsaved Changes'}
             </h3>
             <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
-              {locale === 'th'
-                ? `คุณต้องการบันทึกงานก่อนดำเนินการ "${pendingGuardAction.label}" หรือไม่?`
-                : `Do you want to save your changes before "${pendingGuardAction.label}"?`}
+              {pendingGuardAction.detail ??
+                (locale === 'th'
+                  ? `คุณต้องการบันทึกงานก่อนดำเนินการ "${pendingGuardAction.label}" หรือไม่?`
+                  : `Do you want to save your changes before "${pendingGuardAction.label}"?`)}
             </p>
             <div className="flex items-center justify-end gap-2">
               <button
                 type="button"
+                disabled={guardActionBusy}
                 data-testid="unsaved-guard-cancel"
-                onClick={() => setPendingGuardAction(null)}
-                className="px-3 py-1.5 rounded-lg font-medium border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                onClick={() => {
+                  if (guardActionBusy) return;
+                  const cancel = pendingGuardAction.onCancel;
+                  setPendingGuardAction(null);
+                  cancel?.();
+                }}
+                className="px-3 py-1.5 rounded-lg font-medium border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50 cursor-pointer"
               >
                 {locale === 'th' ? 'ยกเลิก' : 'Cancel'}
               </button>
               <button
                 type="button"
+                disabled={guardActionBusy}
                 data-testid="unsaved-guard-discard"
                 onClick={() => {
+                  if (guardActionBusy) return;
                   const discard = pendingGuardAction.onDiscard;
                   setPendingGuardAction(null);
                   discard();
                 }}
-                className="px-3 py-1.5 rounded-lg font-medium border border-rose-300 dark:border-rose-800 text-rose-600 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/50 cursor-pointer"
+                className="px-3 py-1.5 rounded-lg font-medium border border-rose-300 dark:border-rose-800 text-rose-600 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/50 disabled:opacity-50 cursor-pointer"
               >
                 {locale === 'th' ? 'ไม่บันทึก' : 'Discard'}
               </button>
               <button
                 type="button"
+                disabled={guardActionBusy}
                 data-testid="unsaved-guard-save"
                 onClick={() => {
-                  setPendingGuardAction(null);
-                  void triggerSmartSave('save');
+                  if (guardActionBusy) return;
+                  if (pendingGuardAction.onSave) {
+                    setGuardActionBusy(true);
+                    void Promise.resolve(pendingGuardAction.onSave()).finally(() => {
+                      setGuardActionBusy(false);
+                    });
+                  } else {
+                    setPendingGuardAction(null);
+                    void triggerSmartSave('save');
+                  }
                 }}
-                className="px-3 py-1.5 rounded-lg font-semibold bg-indigo-600 hover:bg-indigo-700 text-white cursor-pointer"
+                className="px-3 py-1.5 rounded-lg font-semibold bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white cursor-pointer"
               >
                 {locale === 'th' ? 'บันทึก' : 'Save'}
               </button>

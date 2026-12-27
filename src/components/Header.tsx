@@ -30,7 +30,12 @@ import {
   useSaveDestinationStore,
 } from '../stores/saveDestinationStore';
 import { triggerSmartSave } from '../stores/saveWorkflow';
-import { addCurrentGeometryToDeck, switchWorkspace } from '../stores/workspaceManager';
+import { requestExampleLaunch } from '../stores/exampleLauncher';
+import {
+  addCurrentGeometryToDeck,
+  hasUnsavedGeometryChanges,
+  switchWorkspace,
+} from '../stores/workspaceManager';
 import { APP_VERSION } from '../version';
 
 interface HeaderProps {
@@ -52,7 +57,6 @@ export function Header({ onResetViewport }: HeaderProps) {
   const undo = useDocumentStore((s) => s.undo);
   const redo = useDocumentStore((s) => s.redo);
   const resetDocument = useDocumentStore((s) => s.resetDocument);
-  const loadDocument = useDocumentStore((s) => s.loadDocument);
 
   const [fileMenuOpen, setFileMenuOpen] = useState(false);
 
@@ -61,6 +65,8 @@ export function Header({ onResetViewport }: HeaderProps) {
   const saveStatus = useProjectStore((s) => s.saveStatus);
   const currentRevision = useProjectStore((s) => s.currentRevision);
   const lastSavedRevision = useProjectStore((s) => s.lastSavedRevision);
+  const dbRevision = useProjectStore((s) => s.dbRevision);
+  const lastSavedAt = useProjectStore((s) => s.lastSavedAt);
   const historyOpen = useProjectStore((s) => s.historyOpen);
   const setLibraryOpen = useProjectStore((s) => s.setLibraryOpen);
   const setHistoryOpen = useProjectStore((s) => s.setHistoryOpen);
@@ -117,6 +123,7 @@ export function Header({ onResetViewport }: HeaderProps) {
     if (ds.activeDeck && ds.saveStatus === 'unsaved') {
       setPendingGuardAction({
         label: isTh ? 'สร้างชุดสื่อการสอนใหม่' : 'Create New Lesson Deck',
+        returnFocusSelector: '[data-testid="btn-file-menu"]',
         onDiscard: createNew,
       });
     } else {
@@ -131,6 +138,7 @@ export function Header({ onResetViewport }: HeaderProps) {
     if (ds.saveStatus === 'unsaved') {
       setPendingGuardAction({
         label: isTh ? 'ปิดชุดสื่อการสอน' : 'Close Lesson Deck',
+        returnFocusSelector: '[data-testid="btn-file-menu"]',
         onDiscard: () => ds.closeDeck(),
       });
     } else {
@@ -150,8 +158,19 @@ export function Header({ onResetViewport }: HeaderProps) {
     setFileMenuOpen(false);
   };
 
-  const saveStatusLabel =
-    saveStatus === 'saved'
+  const isCleanExampleBaseline =
+    saveStatus === 'saved' &&
+    dbRevision === 0 &&
+    lastSavedAt === null &&
+    currentRevision === 0 &&
+    lastSavedRevision === 0 &&
+    Object.keys(currentDoc.objects).length > 0;
+
+  const saveStatusLabel = isCleanExampleBaseline
+    ? isTh
+      ? 'ตัวอย่าง'
+      : 'Example'
+    : saveStatus === 'saved'
       ? isTh
         ? 'บันทึกแล้ว'
         : 'Saved'
@@ -352,11 +371,16 @@ export function Header({ onResetViewport }: HeaderProps) {
                       onClick={() => {
                         setFileMenuOpen(false);
                         if (
-                          currentRevision > lastSavedRevision &&
-                          Object.keys(currentDoc.objects).length > 0
+                          hasUnsavedGeometryChanges({
+                            currentRevision,
+                            lastSavedRevision,
+                            dbRevision,
+                            objectCount: Object.keys(currentDoc.objects).length,
+                          })
                         ) {
                           setPendingGuardAction({
                             label: isTh ? 'สร้างโครงงานใหม่' : 'Create New Project',
+                            returnFocusSelector: '[data-testid="btn-file-menu"]',
                             onDiscard: handleNewCanvas,
                           });
                         } else {
@@ -512,11 +536,16 @@ export function Header({ onResetViewport }: HeaderProps) {
               if (activeWorkspace === 'deck') {
                 handleNewDeck();
               } else if (
-                currentRevision > lastSavedRevision &&
-                Object.keys(currentDoc.objects).length > 0
+                hasUnsavedGeometryChanges({
+                  currentRevision,
+                  lastSavedRevision,
+                  dbRevision,
+                  objectCount: Object.keys(currentDoc.objects).length,
+                })
               ) {
                 setPendingGuardAction({
                   label: isTh ? 'สร้างโครงงานใหม่' : 'Create New Project',
+                  returnFocusSelector: '[data-testid="btn-new-canvas"]',
                   onDiscard: handleNewCanvas,
                 });
               } else {
@@ -630,11 +659,12 @@ export function Header({ onResetViewport }: HeaderProps) {
                     type="button"
                     data-testid={`demo-item-${demo.id}`}
                     onClick={() => {
-                      loadDocument(demo.build());
-                      setSelectedId(null);
-                      setActiveTool('select');
-                      onResetViewport();
                       setDemoOpen(false);
+                      requestExampleLaunch(demo.id, {
+                        source: 'header',
+                        onResetViewport,
+                        returnFocusSelector: '[data-testid="btn-demos"]',
+                      });
                     }}
                     className="w-full text-left px-3 py-2 text-xs text-slate-700 dark:text-slate-200 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 cursor-pointer"
                   >
