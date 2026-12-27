@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { CheckCircle2, FolderDown, HardDrive, Save, X, AlertCircle, Ban } from 'lucide-react';
 import { defaultProjectRepository } from '../persistence/projectRepository';
 import {
@@ -31,7 +31,10 @@ export function UnifiedSaveModal() {
   const mode = useUIStore((s) => s.unifiedSaveMode);
   const targetScope = useUIStore((s) => s.unifiedSaveTargetScope);
   const requestId = useUIStore((s) => s.unifiedSaveRequestId);
+  const returnFocusSelector = useUIStore((s) => s.unifiedSaveReturnFocusSelector);
+  const returnFocusFallbackSelector = useUIStore((s) => s.unifiedSaveReturnFocusFallbackSelector);
   const setOpen = useUIStore((s) => s.setUnifiedSaveOpen);
+  const filenameInputRef = useRef<HTMLInputElement | null>(null);
   const locale = useUIStore((s) => s.locale);
   const activeWorkspace = useUIStore((s) => s.activeWorkspace);
   const isTh = locale === 'th';
@@ -73,31 +76,68 @@ export function UnifiedSaveModal() {
   const [result, setResult] = useState<UnifiedSaveResult | null>(null);
   const [downloadConfirmNeeded, setDownloadConfirmNeeded] = useState(false);
 
-  const handleDismiss = () => {
+  const restoreFocusOnClose = useCallback(
+    (primarySel: string | null, fallbackSel: string | null) => {
+      window.requestAnimationFrame(() => {
+        const selectors = [
+          ...(primarySel ? [primarySel] : []),
+          ...(fallbackSel ? [fallbackSel] : []),
+          ...(useProjectStore.getState().libraryOpen
+            ? ['[data-testid="library-tab-templates"]', '[data-testid="btn-close-library"]']
+            : ['[data-testid="btn-demos"]', '[data-testid="btn-quick-save"]']),
+        ];
+        for (const sel of selectors) {
+          const el = document.querySelector<HTMLElement>(sel);
+          if (el && el.isConnected && !el.hasAttribute('disabled') && el.getClientRects().length > 0) {
+            el.focus();
+            return;
+          }
+        }
+      });
+    },
+    []
+  );
+
+  const handleDismiss = useCallback(() => {
+    const primarySel = returnFocusSelector;
+    const fallbackSel = returnFocusFallbackSelector;
     if (requestId !== null) {
       abortLaunchTransaction(requestId);
     }
     setDownloadConfirmNeeded(false);
     setSaveNotice(null);
     setOpen(false);
-  };
+    restoreFocusOnClose(primarySel, fallbackSel);
+  }, [
+    requestId,
+    returnFocusSelector,
+    returnFocusFallbackSelector,
+    setOpen,
+    setSaveNotice,
+    restoreFocusOnClose,
+  ]);
+
+  // UAT-R02.3: Deterministically transfer focus into UnifiedSaveModal on mount
+  useEffect(() => {
+    if (!open) return;
+    const frame = window.requestAnimationFrame(() => {
+      filenameInputRef.current?.focus();
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !saving) {
         e.preventDefault();
-        if (requestId !== null) {
-          abortLaunchTransaction(requestId);
-        }
-        setDownloadConfirmNeeded(false);
-        setSaveNotice(null);
-        setOpen(false);
+        e.stopPropagation();
+        handleDismiss();
       }
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, saving, requestId, setOpen, setSaveNotice]);
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [open, saving, handleDismiss]);
 
   if (!open) return null;
 
@@ -359,6 +399,13 @@ export function UnifiedSaveModal() {
       data-testid="unified-save-modal"
       data-mode={mode}
       data-target-scope={targetScope}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape' && !saving) {
+          e.preventDefault();
+          e.stopPropagation();
+          handleDismiss();
+        }
+      }}
     >
       <div className="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl overflow-hidden">
         <div className="flex items-center justify-between px-4 py-3 border-b border-slate-200 dark:border-slate-800">
@@ -424,6 +471,8 @@ export function UnifiedSaveModal() {
             </label>
             <div className="flex items-center gap-1.5">
               <input
+                ref={filenameInputRef}
+                autoFocus
                 id="unified-save-filename-input"
                 type="text"
                 value={filename}

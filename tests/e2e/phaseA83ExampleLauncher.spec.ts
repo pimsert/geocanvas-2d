@@ -52,6 +52,17 @@ test.describe('Phase A8.3a — Safe Example Launch Foundation', () => {
 
     await expect(page.getByTestId('unified-save-modal')).toHaveCount(0);
     await expect(page.getByTestId('save-status-badge')).toContainText(/ตัวอย่าง|Example/);
+    // F03: Verified Save-and-Continue leaves focus on a logical visible connected control (not BODY)
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () =>
+            document.activeElement !== null &&
+            document.activeElement !== document.body &&
+            document.activeElement.isConnected
+        )
+      )
+      .toBe(true);
   });
 
   test('S01: Deleting all objects in a saved project still triggers Unsaved Changes Guard on example launch', async ({
@@ -70,7 +81,7 @@ test.describe('Phase A8.3a — Safe Example Launch Foundation', () => {
     await page.getByTestId('unified-save-cancel').click();
 
     // Select all and delete all objects (blur command input first so Ctrl+A selects canvas objects)
-    await page.getByTestId('geometry-board').click();
+    await page.getByTestId('geometry-board').click({ position: { x: 20, y: 20 } });
     await page.keyboard.press('Control+a');
     await page.keyboard.press('Delete');
     await expect(page.getByTestId('save-status-badge')).toContainText(/ยังไม่บันทึก|Unsaved/);
@@ -156,6 +167,17 @@ test.describe('Phase A8.3a — Safe Example Launch Foundation', () => {
     await page.getByTestId('unified-save-confirm-download-continue').click();
     await expect(page.getByTestId('unified-save-modal')).toHaveCount(0);
     await expect(page.getByTestId('save-status-badge')).toContainText(/ตัวอย่าง|Example/);
+    // F03: Download confirmation continuation leaves focus on a logical visible connected control
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () =>
+            document.activeElement !== null &&
+            document.activeElement !== document.body &&
+            document.activeElement.isConnected
+        )
+      )
+      .toBe(true);
   });
 
   test('FR01/FR10: Project Library Template launcher guards dirty edits and preserves Library on Cancel', async ({
@@ -218,5 +240,188 @@ test.describe('Phase A8.3a — Safe Example Launch Foundation', () => {
     await page.keyboard.press('Escape');
     await expect(page.getByTestId('unified-save-modal')).toHaveCount(0);
     await expect(page.getByTestId('save-status-badge')).toContainText(/ยังไม่บันทึก|Unsaved/);
+  });
+
+  test('UAT-R01: Autosave suspends while Guard is open (>1800ms), Discard preserves original persisted objects, and Cancel resumes Autosave', async ({
+    page,
+  }) => {
+    await page.goto('/');
+    await expect(page.getByTestId('geometry-board')).toBeVisible();
+
+    // 1. Load Euler Line demo (8 objects) and save to Local Library -> persisted at revision 1
+    await page.getByTestId('btn-demos').click();
+    await page.getByTestId('demo-item-demo-euler-line').click();
+    await expect(page.getByTestId('explorer-count')).toHaveText('8');
+
+    await page.getByTestId('btn-quick-save').click();
+    await expect(page.getByTestId('unified-save-modal')).toBeVisible();
+    await page.getByTestId('unified-save-filename').fill('UAT-R01-Saved-8Objs');
+    await page.getByTestId('unified-save-to-file').uncheck();
+    await page.getByTestId('unified-save-confirm').click();
+    await expect(page.getByTestId('unified-save-library-status')).toHaveAttribute('data-status', 'saved');
+    await page.getByTestId('unified-save-cancel').click();
+    await expect(page.getByTestId('save-status-badge')).toContainText(/บันทึกแล้ว|Saved/);
+
+    // 2. Delete all objects -> 0 objects, Unsaved status
+    await page.getByTestId('geometry-board').click({ position: { x: 20, y: 20 } });
+    await page.keyboard.press('Control+a');
+    await page.keyboard.press('Delete');
+    await expect(page.getByTestId('explorer-count')).toHaveText('0');
+    await expect(page.getByTestId('save-status-badge')).toContainText(/ยังไม่บันทึก|Unsaved/);
+
+    // 3. Immediately open another Demo -> Guard opens; press Ctrl+S & Ctrl+Shift+S (V-R01) and wait > 2200ms
+    await page.getByTestId('btn-demos').click();
+    await page.getByTestId('demo-item-demo-triangle-circumcircle').click();
+    await expect(page.getByTestId('unsaved-guard-modal')).toBeVisible();
+
+    // V-R01: Global Ctrl+S and Ctrl+Shift+S MUST NOT bypass Guard or open an unrelated Save dialog
+    await page.keyboard.press('Control+s');
+    await page.keyboard.press('Control+Shift+s');
+    await expect(page.getByTestId('unified-save-modal')).toHaveCount(0);
+    await expect(page.getByTestId('unsaved-guard-modal')).toBeVisible();
+
+    await page.waitForTimeout(2300);
+
+    // Autosave and Ctrl+S MUST NOT have marked the project Saved while Guard was open
+    await expect(page.getByTestId('save-status-badge')).toContainText(/ยังไม่บันทึก|Unsaved/);
+
+    // 4. Choose Discard -> Demo loads cleanly; original saved project in Library still has all 8 objects!
+    await page.getByTestId('unsaved-guard-discard').click();
+    await expect(page.getByTestId('unsaved-guard-modal')).toHaveCount(0);
+    await expect(page.getByTestId('save-status-badge')).toContainText(/ตัวอย่าง|Example/);
+
+    await page.getByTestId('btn-file-menu').click();
+    await page.getByTestId('menu-open-library').click();
+    await expect(page.getByTestId('project-library-modal')).toBeVisible();
+    const savedRow = page.locator('[data-testid^="project-row-"]', { hasText: 'UAT-R01-Saved-8Objs' }).first();
+    await expect(savedRow).toBeVisible();
+    await savedRow.locator('[data-testid^="open-project-"]').click();
+    await expect(page.getByTestId('project-library-modal')).toHaveCount(0);
+    await expect(page.getByTestId('explorer-count')).toHaveText('8');
+
+    // 5. Verify Cancel releases Autosave suspension and normal Autosave resumes
+    await createPointViaCommandBar(page, 'Z = Point(4, 4)');
+    await expect(page.getByTestId('save-status-badge')).toContainText(/ยังไม่บันทึก|Unsaved/);
+    await page.getByTestId('btn-demos').click();
+    await page.getByTestId('demo-item-demo-triangle-circumcircle').click();
+    await expect(page.getByTestId('unsaved-guard-modal')).toBeVisible();
+    await page.waitForTimeout(2100);
+    await expect(page.getByTestId('save-status-badge')).toContainText(/ยังไม่บันทึก|Unsaved/);
+    await page.getByTestId('unsaved-guard-cancel').click();
+    // Normal Autosave resumes and persists after ~1800ms
+    await expect(page.getByTestId('save-status-badge')).toContainText(/บันทึกแล้ว|Saved/, { timeout: 5000 });
+  });
+
+  test('UAT-R02: Restores logical keyboard focus on Cancel/Escape (Header & Library) and across Guard -> UnifiedSaveModal', async ({
+    page,
+  }) => {
+    await page.goto('/');
+    await expect(page.getByTestId('geometry-board')).toBeVisible();
+    await createPointViaCommandBar(page, 'F = Point(2, 2)');
+    // V-R04: Explicitly select point F before opening Guard so background Delete protection is genuinely exercised
+    await page.locator('[data-testid^="explorer-item-"]').first().click();
+
+    // M: Header Demo Guard Cancel returns focus to btn-demos (never BODY)
+    await page.getByTestId('btn-demos').click();
+    await page.getByTestId('demo-item-demo-euler-line').click();
+    await expect(page.getByTestId('unsaved-guard-modal')).toBeVisible();
+
+    // P & Q: Tab / Shift+Tab stay trapped inside Guard and Delete does not delete selected background point F
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Delete');
+    const inGuard = await page.evaluate(() =>
+      Boolean(document.activeElement?.closest('[data-testid="unsaved-guard-modal"]'))
+    );
+    expect(inGuard).toBe(true);
+    await expect(page.getByTestId('explorer-count')).toHaveText('1');
+
+    await page.getByTestId('unsaved-guard-cancel').click();
+    await expect(page.getByTestId('unsaved-guard-modal')).toHaveCount(0);
+    await expect
+      .poll(() => page.evaluate(() => document.activeElement?.getAttribute('data-testid')))
+      .toBe('btn-demos');
+
+    // N: Header Demo Guard Escape returns focus to btn-demos
+    await page.getByTestId('btn-demos').click();
+    await page.getByTestId('demo-item-demo-euler-line').click();
+    await expect(page.getByTestId('unsaved-guard-modal')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('unsaved-guard-modal')).toHaveCount(0);
+    await expect
+      .poll(() => page.evaluate(() => document.activeElement?.getAttribute('data-testid')))
+      .toBe('btn-demos');
+
+    // R & S: Guard -> Save transfers focus into UnifiedSaveModal, Ctrl+Shift+S cannot hijack it (V-R01),
+    // and Escape restores focus to btn-demos
+    await page.getByTestId('btn-demos').click();
+    await page.getByTestId('demo-item-demo-euler-line').click();
+    await page.getByTestId('unsaved-guard-save').click();
+    await expect(page.getByTestId('unified-save-modal')).toBeVisible();
+    await expect(page.getByTestId('unified-save-modal')).toHaveAttribute('data-mode', 'save');
+    await page.keyboard.press('Control+Shift+s');
+    await expect(page.getByTestId('unified-save-modal')).toHaveAttribute('data-mode', 'save');
+    await expect
+      .poll(() =>
+        page.evaluate(() => Boolean(document.activeElement?.closest('[data-testid="unified-save-modal"]')))
+      )
+      .toBe(true);
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('unified-save-modal')).toHaveCount(0);
+    await expect
+      .poll(() => page.evaluate(() => document.activeElement?.getAttribute('data-testid')))
+      .toBe('btn-demos');
+
+    // O & V-R04: Project Library Template Guard Cancel keeps Library open & restores focus inside Library;
+    // nested Save Modal Escape closes ONLY UnifiedSaveModal (not Library) & restores focus inside Library
+    await page.getByTestId('btn-file-menu').click();
+    await page.getByTestId('menu-open-library').click();
+    await expect(page.getByTestId('project-library-modal')).toBeVisible();
+    await page.getByTestId('library-tab-templates').click();
+    await page.getByTestId('template-item-demo-euler-line').click();
+    await expect(page.getByTestId('unsaved-guard-modal')).toBeVisible();
+    await page.getByTestId('unsaved-guard-cancel').click();
+    await expect(page.getByTestId('unsaved-guard-modal')).toHaveCount(0);
+    await expect(page.getByTestId('project-library-modal')).toBeVisible();
+    await expect
+      .poll(() =>
+        page.evaluate(() => Boolean(document.activeElement?.closest('[data-testid="project-library-modal"]')))
+      )
+      .toBe(true);
+
+    // Nested Save Modal opened from Library Template -> Escape closes ONLY Save Modal, Library stays open
+    await page.getByTestId('template-item-demo-euler-line').click();
+    await page.getByTestId('unsaved-guard-save').click();
+    await expect(page.getByTestId('unified-save-modal')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('unified-save-modal')).toHaveCount(0);
+    await expect(page.getByTestId('project-library-modal')).toBeVisible();
+    await expect
+      .poll(() =>
+        page.evaluate(() => Boolean(document.activeElement?.closest('[data-testid="project-library-modal"]')))
+      )
+      .toBe(true);
+
+    // V-R04 / F03: Library Template Guard -> Save -> verified Local Library continuation closes both modals
+    // and leaves focus on a logical visible connected control (not BODY / not unmounted Library item)
+    await page.getByTestId('template-item-demo-euler-line').click();
+    await page.getByTestId('unsaved-guard-save').click();
+    await expect(page.getByTestId('unified-save-modal')).toBeVisible();
+    await page.getByTestId('unified-save-filename').fill('F03-Lib-Template-Save');
+    await page.getByTestId('unified-save-to-file').uncheck();
+    await page.getByTestId('unified-save-confirm').click();
+    await expect(page.getByTestId('unified-save-modal')).toHaveCount(0);
+    await expect(page.getByTestId('project-library-modal')).toHaveCount(0);
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () =>
+            document.activeElement !== null &&
+            document.activeElement !== document.body &&
+            document.activeElement.isConnected
+        )
+      )
+      .toBe(true);
   });
 });

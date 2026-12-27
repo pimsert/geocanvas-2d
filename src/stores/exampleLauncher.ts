@@ -7,7 +7,7 @@ import {
 import type { UnifiedSaveResult } from '../persistence/unifiedSave';
 import { useDeckStore } from './deckStore';
 import { useDocumentStore } from './documentStore';
-import { useProjectStore } from './projectStore';
+import { hasInFlightBackgroundAutosave, useProjectStore } from './projectStore';
 import { useRuntimeStore } from './runtimeStore';
 import { useSaveDestinationStore } from './saveDestinationStore';
 import {
@@ -53,6 +53,8 @@ export interface ExampleLaunchTransaction {
   readonly onResetViewport?: () => void;
   readonly onLoaded?: () => void;
   readonly closeManual?: boolean;
+  readonly returnFocusSelector?: string;
+  readonly returnFocusFallbackSelector?: string;
   state: LaunchTransactionState;
   executed: boolean;
 }
@@ -62,13 +64,21 @@ export interface RequestExampleLaunchOptions {
   onResetViewport?: () => void;
   onLoaded?: () => void;
   closeManual?: boolean;
+  returnFocusSelector?: string;
+  returnFocusFallbackSelector?: string;
   /** Optional demo list override for deterministic unit testing */
   demos?: readonly DemoProject[];
   /** Optional save runners for deterministic async race-condition testing */
-  saveActiveGeometryFn?: (requestId: number) => Promise<TargetSaveWorkflowOutcome>;
+  saveActiveGeometryFn?: (
+    requestId: number,
+    repo?: never,
+    focusOpts?: { returnFocusSelector?: string; returnFocusFallbackSelector?: string }
+  ) => Promise<TargetSaveWorkflowOutcome>;
   saveGeometrySnapshotFn?: (
     snapshot: NonNullable<ReturnType<typeof getSavedGeometrySnapshot>>,
-    requestId: number
+    requestId: number,
+    repo?: never,
+    focusOpts?: { returnFocusSelector?: string; returnFocusFallbackSelector?: string }
   ) => Promise<TargetSaveWorkflowOutcome>;
 }
 
@@ -103,12 +113,14 @@ export function getActiveLaunchTransaction(): ExampleLaunchTransaction | null {
 export function resetExampleLauncherForTests(): void {
   activeTransaction = null;
   nextRequestId = 1;
+  useUIStore.getState().setAutosaveSuspended(false);
 }
 
 function getLocalizedMessage(
   isTh: boolean,
   key:
     | 'busy'
+    | 'autosave_in_flight'
     | 'presentation'
     | 'invalid_demo'
     | 'invalid_document'
@@ -125,6 +137,10 @@ function getLocalizedMessage(
       return isTh
         ? 'กำลังบันทึกงานจากคำขอก่อนหน้า กรุณารอให้เสร็จสิ้นก่อนเปิดตัวอย่างใหม่'
         : 'A save operation is currently in progress. Please wait for it to finish before opening another example.';
+    case 'autosave_in_flight':
+      return isTh
+        ? 'ระบบกำลังบันทึกงานอัตโนมัติในพื้นหลัง กรุณารอสักครู่แล้วลองเปิดตัวอย่างอีกครั้ง'
+        : 'Background autosave is currently finishing. Please wait a moment and try opening the example again.';
     case 'presentation':
       return isTh
         ? 'ไม่สามารถเปิดตัวอย่างขณะอยู่ในโหมดนำเสนอได้'
@@ -179,6 +195,8 @@ export function abortLaunchTransaction(requestId?: number, noticeText?: string):
   }
   activeTransaction.state = 'aborted';
   activeTransaction = null;
+  // UAT-R01.3: Release Autosave suspension when transaction aborts
+  useUIStore.getState().setAutosaveSuspended(false);
   if (noticeText) {
     useSaveDestinationStore.getState().setNotice({ kind: 'failed', text: noticeText });
   }
@@ -402,8 +420,10 @@ function revalidateAndCommit(
 
     tx.state = 'completed';
     activeTransaction = null;
+    // UAT-R01.4/R01.5: Release Autosave suspension now that the clean example is committed
+    useUIStore.getState().setAutosaveSuspended(false);
   } catch {
-    // V01 recovery: restore original document, project metadata, workspace, deck slide & snapshot
+    // V01 best-effort recovery (not claimed atomic if recovery itself throws)
     try {
       restoreSavedGeometrySnapshot(checkpoint.geometrySnapshot);
       useDocumentStore.setState({
@@ -424,10 +444,14 @@ function revalidateAndCommit(
       });
     } catch {
       // Best-effort recovery safeguard
-    }
-    tx.state = 'aborted';
-    if (activeTransaction === tx) {
-      activeTransaction = null;
+    } finally {
+      // F02: Guarantee the owning transaction releases autosaveSuspended even if rollback throws,
+      // while never allowing a stale transaction to release suspension owned by a newer transaction.
+      tx.state = 'aborted';
+      if (activeTransaction === tx) {
+        activeTransaction = null;
+        useUIStore.getState().setAutosaveSuspended(false);
+      }
     }
     return false;
   }
@@ -443,6 +467,39 @@ function revalidateAndCommit(
     tx.onLoaded?.();
   } catch {
     // Non-fatal caller callback error
+  }
+
+  // F03: After verified Save-and-Continue, Download Confirmation, or Discard closes modals
+  // through the coordinator, ensure keyboard focus lands on a logical visible connected control.
+  if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+    window.requestAnimationFrame(() => {
+      const uiNow = useUIStore.getState();
+      if (uiNow.pendingGuardAction || uiNow.unifiedSaveOpen || useProjectStore.getState().libraryOpen) {
+        return;
+      }
+      const active = document.activeElement;
+      if (
+        active instanceof HTMLElement &&
+        active !== document.body &&
+        active.isConnected &&
+        active.getClientRects().length > 0
+      ) {
+        return;
+      }
+      const candidates = [
+        ...(tx.returnFocusSelector ? [tx.returnFocusSelector] : []),
+        ...(tx.returnFocusFallbackSelector ? [tx.returnFocusFallbackSelector] : []),
+        '[data-testid="btn-demos"]',
+        '[data-testid="command-input"]',
+      ];
+      for (const sel of candidates) {
+        const el = document.querySelector<HTMLElement>(sel);
+        if (el && el.isConnected && !el.hasAttribute('disabled') && el.getClientRects().length > 0) {
+          el.focus();
+          return;
+        }
+      }
+    });
   }
   return true;
 }
@@ -551,6 +608,14 @@ export function requestExampleLaunch(
     return { status: 'busy', message };
   }
 
+  // 2b. UAT-R01.6: Reject deterministically if a background Autosave write is already in flight
+  // so the actual persistence outcome is known before any Guard decision is presented.
+  if (hasInFlightBackgroundAutosave()) {
+    const message = getLocalizedMessage(isTh, 'autosave_in_flight');
+    useSaveDestinationStore.getState().setNotice({ kind: 'failed', text: message });
+    return { status: 'busy', message };
+  }
+
   // 3. Resolve demo ID before any destructive operation
   const catalog = options.demos ?? DEMO_PROJECTS;
   const demo = catalog.find((d) => d.id === demoId);
@@ -629,6 +694,8 @@ export function requestExampleLaunch(
     onResetViewport: options.onResetViewport,
     onLoaded: options.onLoaded,
     closeManual: options.closeManual,
+    returnFocusSelector: options.returnFocusSelector,
+    returnFocusFallbackSelector: options.returnFocusFallbackSelector,
     state: 'awaiting_guard_decision',
     executed: false,
   };
@@ -648,9 +715,16 @@ export function requestExampleLaunch(
     };
   }
 
+  // UAT-R01.2: Suspend background project persistence while the destructive Guard / Save workflow is active
+  ui.setAutosaveSuspended(true);
+
   const demoTitle = isTh ? demo.titleTh : demo.titleEn;
   const saveActiveFn = options.saveActiveGeometryFn ?? saveActiveGeometryForTransaction;
   const saveSnapshotFn = options.saveGeometrySnapshotFn ?? saveGeometrySnapshotForTransaction;
+  const focusOpts = {
+    returnFocusSelector: options.returnFocusSelector,
+    returnFocusFallbackSelector: options.returnFocusFallbackSelector,
+  };
 
   ui.setPendingGuardAction({
     label: getLocalizedMessage(isTh, 'guard_label', demoTitle),
@@ -660,6 +734,8 @@ export function requestExampleLaunch(
     ),
     requestId,
     targetScope: guardScope,
+    returnFocusSelector: options.returnFocusSelector,
+    returnFocusFallbackSelector: options.returnFocusFallbackSelector,
     onCancel: () => {
       abortLaunchTransaction(requestId);
     },
@@ -688,9 +764,9 @@ export function requestExampleLaunch(
             abortLaunchTransaction(requestId);
             return;
           }
-          outcome = await saveSnapshotFn(snap, requestId);
+          outcome = await saveSnapshotFn(snap, requestId, undefined, focusOpts);
         } else {
-          outcome = await saveActiveFn(requestId);
+          outcome = await saveActiveFn(requestId, undefined, focusOpts);
         }
 
         const postSaveState = tx.state as LaunchTransactionState;

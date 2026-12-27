@@ -18,7 +18,11 @@ import {
   requestExampleLaunch,
   resetExampleLauncherForTests,
 } from '../../src/stores/exampleLauncher';
-import { useProjectStore } from '../../src/stores/projectStore';
+import {
+  hasInFlightBackgroundAutosave,
+  runBackgroundAutosave,
+  useProjectStore,
+} from '../../src/stores/projectStore';
 import { projectSaveKey, useSaveDestinationStore } from '../../src/stores/saveDestinationStore';
 import {
   evaluateSaveVerification,
@@ -86,6 +90,9 @@ function resetAllStores(): void {
     unifiedSaveMode: 'save',
     unifiedSaveTargetScope: 'active',
     unifiedSaveRequestId: null,
+    unifiedSaveReturnFocusSelector: null,
+    unifiedSaveReturnFocusFallbackSelector: null,
+    autosaveSuspended: false,
     pendingGuardAction: null,
   });
   useDeckStore.setState({
@@ -1278,6 +1285,404 @@ describe('Phase A8.3a — Safe Example Launch Foundation', () => {
       expect(useDeckStore.getState().activeSlideIndex).toBe(1);
       expect(useDocumentStore.getState().document.objects['p_s2']).toBeDefined();
       expect(useDeckStore.getState().saveStatus).toBe('unsaved');
+    });
+  });
+
+  // ---------------------------------------------------------------------------
+  // UAT-R01 — Background Autosave & Unsaved Changes Guard Coordination
+  // ---------------------------------------------------------------------------
+  describe('UAT-R01 — Background Autosave Coordination', () => {
+    it('A/B/C/D: preserves normal Autosave when idle, suspends during Guard, and Discard protects original persisted revision', async () => {
+      const persistedByRev: Array<{ rev: number; objectCount: number }> = [];
+      let revCounter = 1;
+      const mockRepo = {
+        saveProject: vi.fn(async (input: { document: { objects: Record<string, unknown> } }) => {
+          revCounter += 1;
+          persistedByRev.push({
+            rev: revCounter,
+            objectCount: Object.keys(input.document.objects).length,
+          });
+          return {
+            ok: true as const,
+            data: {
+              projectId: 'proj_user_work',
+              title: 'User Work',
+              revision: revCounter,
+              updatedAt: '2026-12-27T00:00:00.000Z',
+            },
+          };
+        }),
+        listProjects: vi.fn(async () => ({ ok: true as const, data: [] })),
+      } as unknown as ProjectRepository;
+
+      // A. Ordinary previously saved dirty project still autosaves without an active transaction
+      makeDirtyGeometry({ savedBefore: true });
+      const pNormal = runBackgroundAutosave(useDocumentStore.getState().document, mockRepo);
+      expect(pNormal).not.toBeNull();
+      await pNormal;
+      expect(persistedByRev).toHaveLength(1);
+      expect(useProjectStore.getState().saveStatus).toBe('saved');
+
+      // B/C. Delete all objects (0 objects) -> launch Demo -> Guard opens & Autosave is suspended
+      makeDirtyGeometry({ savedBefore: true, deleteAllAfter: true });
+      const res = requestExampleLaunch('demo-euler-line', { source: 'header' });
+      expect(res.status).toBe('guard_opened');
+      expect(useUIStore.getState().autosaveSuspended).toBe(true);
+
+      // Background Autosave MUST NOT fire while Guard is open
+      const pBlocked = runBackgroundAutosave(useDocumentStore.getState().document, mockRepo);
+      expect(pBlocked).toBeNull();
+      expect(persistedByRev).toHaveLength(1); // Still only the earlier save!
+
+      // D. Discard loads example with dbRevision=0; stale Autosave cannot overwrite original project
+      const guard = useUIStore.getState().pendingGuardAction!;
+      useUIStore.getState().setPendingGuardAction(null);
+      guard.onDiscard();
+      expect(useUIStore.getState().autosaveSuspended).toBe(false);
+      expect(useProjectStore.getState().dbRevision).toBe(0);
+
+      // Even if a stale timer callback fires after Discard, runBackgroundAutosave is a no-op
+      const pAfterDiscard = runBackgroundAutosave(useDocumentStore.getState().document, mockRepo);
+      expect(pAfterDiscard).toBeNull();
+      expect(persistedByRev).toHaveLength(1);
+    });
+
+    it('E/F/K: Cancel/Escape releases Autosave suspension and resumes normal Autosave for both Header and Library Template', async () => {
+      const saveSpy = vi.fn(async () => ({
+        ok: true as const,
+        data: {
+          projectId: 'proj_user_work',
+          title: 'User Work',
+          revision: 3,
+          updatedAt: '2026-12-27T00:00:00.000Z',
+        },
+      }));
+      const mockRepo = {
+        saveProject: saveSpy,
+        listProjects: vi.fn(async () => ({ ok: true as const, data: [] })),
+      } as unknown as ProjectRepository;
+
+      // K: Project Library Template source suspends Autosave identically
+      makeDirtyGeometry({ savedBefore: true, deleteAllAfter: true });
+      const res = requestExampleLaunch('demo-euler-line', { source: 'library_template' });
+      expect(res.status).toBe('guard_opened');
+      expect(useUIStore.getState().autosaveSuspended).toBe(true);
+      expect(runBackgroundAutosave(useDocumentStore.getState().document, mockRepo)).toBeNull();
+
+      // Cancel / Escape aborts transaction & releases suspension
+      const guard = useUIStore.getState().pendingGuardAction!;
+      useUIStore.getState().setPendingGuardAction(null);
+      guard.onCancel?.();
+      expect(useUIStore.getState().autosaveSuspended).toBe(false);
+      expect(getActiveLaunchTransaction()).toBeNull();
+
+      // Normal Autosave resumes if document is still dirty
+      const pResumed = runBackgroundAutosave(useDocumentStore.getState().document, mockRepo);
+      expect(pResumed).not.toBeNull();
+      await pResumed;
+      expect(saveSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it('G/H: Explicit Save succeeds while Autosave is suspended, and failed explicit Save releases suspension without launching', async () => {
+      makeDirtyGeometry({ savedBefore: true, deleteAllAfter: true });
+      const resFail = requestExampleLaunch('demo-euler-line', {
+        source: 'header',
+        saveActiveGeometryFn: async () => {
+          expect(useUIStore.getState().autosaveSuspended).toBe(true);
+          throw new Error('save failed');
+        },
+      });
+      expect(resFail.status).toBe('guard_opened');
+      await useUIStore.getState().pendingGuardAction!.onSave?.();
+      expect(useUIStore.getState().autosaveSuspended).toBe(false);
+      expect(useProjectStore.getState().projectId).toBe('proj_user_work');
+
+      // Explicit verified Save succeeds while background Autosave is suspended
+      const onLoaded = vi.fn();
+      const resOk = requestExampleLaunch('demo-euler-line', {
+        source: 'header',
+        onLoaded,
+        saveActiveGeometryFn: async () => {
+          expect(useUIStore.getState().autosaveSuspended).toBe(true);
+          return {
+            kind: 'completed',
+            result: { file: { status: 'skipped' }, library: { status: 'saved' } },
+            requested: { saveToFile: false, saveToLibrary: true },
+            verification: evaluateSaveVerification(
+              { file: { status: 'skipped' }, library: { status: 'saved' } },
+              { saveToFile: false, saveToLibrary: true }
+            ),
+            targetProjectId: 'proj_user_work',
+            savedRevision: 3,
+          };
+        },
+      });
+      expect(resOk.status).toBe('guard_opened');
+      await useUIStore.getState().pendingGuardAction!.onSave?.();
+      expect(onLoaded).toHaveBeenCalledTimes(1);
+      expect(useUIStore.getState().autosaveSuspended).toBe(false);
+    });
+
+    it('I: In-flight background Autosave blocks overlapping launch deterministically and preserves newer edits', async () => {
+      makeDirtyGeometry({ savedBefore: true });
+      let resolveAutosave!: (v: unknown) => void;
+      const mockRepo = {
+        saveProject: vi.fn(
+          () =>
+            new Promise((resolve) => {
+              resolveAutosave = resolve;
+            })
+        ),
+        listProjects: vi.fn(async () => ({ ok: true, data: [] })),
+      } as unknown as ProjectRepository;
+
+      const pInFlight = runBackgroundAutosave(useDocumentStore.getState().document, mockRepo);
+      expect(pInFlight).not.toBeNull();
+      expect(hasInFlightBackgroundAutosave()).toBe(true);
+
+      // Launch request while Autosave is actively writing -> deterministically rejected as 'busy'
+      const res = requestExampleLaunch('demo-euler-line', { source: 'header' });
+      expect(res.status).toBe('busy');
+      expect(useUIStore.getState().pendingGuardAction).toBeNull();
+
+      // Newer edit arrives before in-flight Autosave finishes
+      useProjectStore.getState().markDirty();
+      resolveAutosave({
+        ok: true,
+        data: {
+          projectId: 'proj_user_work',
+          title: 'User Work',
+          revision: 3,
+          updatedAt: '2026-12-27T00:00:00.000Z',
+        },
+      });
+      await pInFlight;
+
+      expect(hasInFlightBackgroundAutosave()).toBe(false);
+      // Newer edit stays unsaved and no stale example launch occurred
+      expect(useProjectStore.getState().saveStatus).toBe('unsaved');
+      expect(useDocumentStore.getState().document.objects['p_user']).toBeDefined();
+    });
+
+    it('V-R02: synchronizes inactive Geometry snapshot revision when in-flight Autosave completes after switching to Lesson Deck Slide 2 (both success and failure)', async () => {
+      // 1. Success path: Autosave starts in Geometry Studio -> user switches to Lesson Deck Slide 2 before completion
+      makeDirtyGeometry({ savedBefore: true }); // dbRevision=2, currentRevision=3, lastSavedRevision=2
+      const s1Doc = createEmptyDocument('en');
+      s1Doc.objects['p_s1'] = makePoint('p_s1', 'S1', 0, 0);
+      s1Doc.constructionOrder = ['p_s1'];
+      const s2Doc = createEmptyDocument('en');
+      s2Doc.objects['p_s2'] = makePoint('p_s2', 'S2', 4, -2);
+      s2Doc.constructionOrder = ['p_s2'];
+      useDeckStore.setState({
+        activeDeck: {
+          deckId: 'deck_vr02',
+          title: 'VR02 Deck',
+          description: '',
+          createdAt: '2026-12-27T00:00:00.000Z',
+          updatedAt: '2026-12-27T00:00:00.000Z',
+          revision: 1,
+          slides: [
+            createLessonSlide({ title: 'Slide 1', document: s1Doc }),
+            createLessonSlide({ title: 'Slide 2', document: s2Doc }),
+          ],
+        },
+        activeSlideIndex: 1,
+        saveStatus: 'unsaved',
+      });
+
+      let resolveAutosave!: (v: unknown) => void;
+      const mockRepo = {
+        saveProject: vi.fn(
+          () =>
+            new Promise((resolve) => {
+              resolveAutosave = resolve;
+            })
+        ),
+        listProjects: vi.fn(async () => ({ ok: true as const, data: [] })),
+      } as unknown as ProjectRepository;
+
+      const pInFlight = runBackgroundAutosave(useDocumentStore.getState().document, mockRepo);
+      expect(pInFlight).not.toBeNull();
+
+      // Switch to Lesson Deck Studio on Slide 2 while Autosave is in flight
+      switchWorkspace('deck');
+      expect(useUIStore.getState().activeWorkspace).toBe('deck');
+      expect(useDeckStore.getState().activeSlideIndex).toBe(1);
+
+      // Launch during in-flight Autosave -> busy, zero mutation to either workspace
+      expect(requestExampleLaunch('demo-euler-line', { source: 'header' }).status).toBe('busy');
+      expect(useUIStore.getState().activeWorkspace).toBe('deck');
+      expect(useDeckStore.getState().activeSlideIndex).toBe(1);
+
+      resolveAutosave({
+        ok: true,
+        data: {
+          projectId: 'proj_user_work',
+          title: 'User Work',
+          revision: 3,
+          updatedAt: '2026-12-27T00:00:00.000Z',
+        },
+      });
+      await pInFlight;
+
+      // Snapshot metadata is now synchronized with actual IndexedDB persistence (clean at dbRevision 3, lastSavedRevision 3)
+      const snapAfterOk = getSavedGeometrySnapshot()!;
+      expect(snapAfterOk.projectId).toBe('proj_user_work');
+      expect(snapAfterOk.dbRevision).toBe(3);
+      expect(snapAfterOk.currentRevision).toBe(3);
+      expect(snapAfterOk.lastSavedRevision).toBe(3);
+      expect(isSavedGeometrySnapshotDirty()).toBe(false);
+      expect(useUIStore.getState().activeWorkspace).toBe('deck');
+      expect(useDeckStore.getState().activeSlideIndex).toBe(1);
+
+      // Next request after clean completion loads directly without misleading Guard
+      expect(requestExampleLaunch('demo-euler-line', { source: 'header' }).status).toBe('loaded');
+
+      // 2. Failure path: Autosave fails after switching to Deck Studio -> snapshot remains dirty!
+      resetAllStores();
+      makeDirtyGeometry({ savedBefore: true });
+      attachActiveDeck(true);
+      let resolveFail!: (v: unknown) => void;
+      const failRepo = {
+        saveProject: vi.fn(
+          () =>
+            new Promise((resolve) => {
+              resolveFail = resolve;
+            })
+        ),
+        listProjects: vi.fn(async () => ({ ok: true as const, data: [] })),
+      } as unknown as ProjectRepository;
+
+      const pFail = runBackgroundAutosave(useDocumentStore.getState().document, failRepo);
+      switchWorkspace('deck');
+      resolveFail({ ok: false, code: 'storage_unavailable', message: 'Quota exceeded' });
+      await pFail;
+
+      expect(isSavedGeometrySnapshotDirty()).toBe(true);
+      expect(getSavedGeometrySnapshot()?.dbRevision).toBe(2);
+      expect(requestExampleLaunch('demo-euler-line', { source: 'header' }).status).toBe('guard_opened');
+    });
+
+    it('V-R03: stale transaction abort cannot release autosaveSuspended owned by a newer transaction', () => {
+      makeDirtyGeometry({ savedBefore: true });
+      const r1 = requestExampleLaunch('demo-euler-line', { source: 'header' });
+      expect(r1.status).toBe('guard_opened');
+      if (r1.status !== 'guard_opened') return;
+      expect(useUIStore.getState().autosaveSuspended).toBe(true);
+
+      // Stale requestId abort must NOT clear autosaveSuspended owned by r1
+      abortLaunchTransaction(r1.requestId + 99);
+      expect(useUIStore.getState().autosaveSuspended).toBe(true);
+      expect(getActiveLaunchTransaction()?.requestId).toBe(r1.requestId);
+
+      // Invalid/overlapping requests while r1 is active must NOT clear autosaveSuspended
+      expect(requestExampleLaunch('demo-does-not-exist', { source: 'header' }).status).toBe('busy');
+      expect(useUIStore.getState().autosaveSuspended).toBe(true);
+
+      // Matching abort cleanly releases suspension
+      abortLaunchTransaction(r1.requestId);
+      expect(useUIStore.getState().autosaveSuspended).toBe(false);
+    });
+
+    it('F01: synchronizes inactive Geometry snapshot at persistence-success boundary BEFORE pending refreshProjects resolves', async () => {
+      makeDirtyGeometry({ savedBefore: true }); // dbRevision=2, currentRevision=3, lastSavedRevision=2
+      attachActiveDeck(true);
+
+      let resolveSave!: (v: unknown) => void;
+      let resolveList!: (v: unknown) => void;
+      const mockRepo = {
+        saveProject: vi.fn(
+          () =>
+            new Promise((resolve) => {
+              resolveSave = resolve;
+            })
+        ),
+        listProjects: vi.fn(
+          () =>
+            new Promise((resolve) => {
+              resolveList = resolve;
+            })
+        ),
+      } as unknown as ProjectRepository;
+
+      // 1. Start background Autosave at dbRevision=2
+      const pAutosave = runBackgroundAutosave(useDocumentStore.getState().document, mockRepo);
+      expect(pAutosave).not.toBeNull();
+
+      // 2. Switch Geometry -> Lesson Deck while saveProject is pending
+      switchWorkspace('deck');
+      expect(useUIStore.getState().activeWorkspace).toBe('deck');
+      expect(getSavedGeometrySnapshot()?.dbRevision).toBe(2);
+
+      // 3. Resolve saveProject at dbRevision=3 while listProjects (refreshProjects) remains PENDING
+      resolveSave({
+        ok: true,
+        data: {
+          projectId: 'proj_user_work',
+          title: 'User Work',
+          revision: 3,
+          updatedAt: '2026-12-27T00:00:00.000Z',
+        },
+      });
+      await Promise.resolve();
+      await Promise.resolve();
+
+      // Snapshot MUST already reflect dbRevision=3 & lastSavedRevision=3 BEFORE refreshProjects resolves!
+      expect(getSavedGeometrySnapshot()?.dbRevision).toBe(3);
+      expect(getSavedGeometrySnapshot()?.lastSavedRevision).toBe(3);
+
+      // 4. Switch back to Geometry BEFORE listProjects resolves -> restores dbRevision=3 (NOT stale 2!)
+      switchWorkspace('geometry');
+      expect(useProjectStore.getState().dbRevision).toBe(3);
+      expect(useProjectStore.getState().lastSavedRevision).toBe(3);
+      expect(useProjectStore.getState().conflict).toBeNull();
+
+      // Make a newer edit while listProjects is still pending -> newer edit stays dirty
+      useProjectStore.getState().markDirty();
+      expect(useProjectStore.getState().currentRevision).toBe(4);
+      expect(useProjectStore.getState().saveStatus).toBe('unsaved');
+
+      // 5. Finish listProjects -> dbRevision=3, lastSavedRevision=3, newer edit remains dirty, no conflict
+      resolveList({ ok: true, data: [] });
+      await pAutosave;
+
+      expect(useProjectStore.getState().dbRevision).toBe(3);
+      expect(useProjectStore.getState().lastSavedRevision).toBe(3);
+      expect(useProjectStore.getState().currentRevision).toBe(4);
+      expect(useProjectStore.getState().saveStatus).toBe('unsaved');
+      expect(useProjectStore.getState().conflict).toBeNull();
+      expect(getActiveLaunchTransaction()).toBeNull();
+    });
+
+    it('F02: releases autosaveSuspended via owning transaction finally block even when rollback itself throws', () => {
+      makeDirtyGeometry({ savedBefore: true });
+      const res = requestExampleLaunch('demo-euler-line', { source: 'header' });
+      expect(res.status).toBe('guard_opened');
+      expect(useUIStore.getState().autosaveSuspended).toBe(true);
+
+      const origLoad = useDocumentStore.getState().loadDocument;
+      const origProjSetState = useProjectStore.setState;
+      useDocumentStore.setState({
+        loadDocument: () => {
+          throw new Error('core commit failure');
+        },
+      });
+      useProjectStore.setState = (() => {
+        throw new Error('rollback failure');
+      }) as typeof origProjSetState;
+
+      try {
+        const guard = useUIStore.getState().pendingGuardAction!;
+        useUIStore.getState().setPendingGuardAction(null);
+        guard.onDiscard();
+      } finally {
+        useDocumentStore.setState({ loadDocument: origLoad });
+        useProjectStore.setState = origProjSetState;
+      }
+
+      // Even though both commit and rollback threw, owning transaction MUST release autosaveSuspended
+      expect(getActiveLaunchTransaction()).toBeNull();
+      expect(useUIStore.getState().autosaveSuspended).toBe(false);
     });
   });
 });

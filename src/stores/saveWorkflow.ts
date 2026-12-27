@@ -275,7 +275,8 @@ export async function triggerSmartSave(
  */
 export async function saveActiveGeometryForTransaction(
   requestId: number,
-  repo: ProjectRepository = defaultProjectRepository
+  repo: ProjectRepository = defaultProjectRepository,
+  focusOpts?: { returnFocusSelector?: string; returnFocusFallbackSelector?: string }
 ): Promise<TargetSaveWorkflowOutcome> {
   const ui = useUIStore.getState();
   const isTh = ui.locale === 'th';
@@ -291,7 +292,12 @@ export async function saveActiveGeometryForTransaction(
     (!remembered.saveToFile && !remembered.saveToLibrary) ||
     (remembered.saveToFile && !remembered.fileHandle)
   ) {
-    ui.openUnifiedSave('save', { targetScope: 'active', requestId });
+    ui.openUnifiedSave('save', {
+      targetScope: 'active',
+      requestId,
+      returnFocusSelector: focusOpts?.returnFocusSelector ?? null,
+      returnFocusFallbackSelector: focusOpts?.returnFocusFallbackSelector ?? null,
+    });
     return { kind: 'dialog_opened' };
   }
 
@@ -380,7 +386,8 @@ export async function saveActiveGeometryForTransaction(
 export async function saveGeometrySnapshotForTransaction(
   snapshot: GeometryWorkspaceSnapshot,
   requestId: number,
-  repo: ProjectRepository = defaultProjectRepository
+  repo: ProjectRepository = defaultProjectRepository,
+  focusOpts?: { returnFocusSelector?: string; returnFocusFallbackSelector?: string }
 ): Promise<TargetSaveWorkflowOutcome> {
   const ui = useUIStore.getState();
   const isTh = ui.locale === 'th';
@@ -395,7 +402,12 @@ export async function saveGeometrySnapshotForTransaction(
     (!remembered.saveToFile && !remembered.saveToLibrary) ||
     (remembered.saveToFile && !remembered.fileHandle)
   ) {
-    ui.openUnifiedSave('save', { targetScope: 'geometry_snapshot', requestId });
+    ui.openUnifiedSave('save', {
+      targetScope: 'geometry_snapshot',
+      requestId,
+      returnFocusSelector: focusOpts?.returnFocusSelector ?? null,
+      returnFocusFallbackSelector: focusOpts?.returnFocusFallbackSelector ?? null,
+    });
     return { kind: 'dialog_opened' };
   }
 

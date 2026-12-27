@@ -123,6 +123,7 @@ export function Header({ onResetViewport }: HeaderProps) {
     if (ds.activeDeck && ds.saveStatus === 'unsaved') {
       setPendingGuardAction({
         label: isTh ? 'สร้างชุดสื่อการสอนใหม่' : 'Create New Lesson Deck',
+        returnFocusSelector: '[data-testid="btn-file-menu"]',
         onDiscard: createNew,
       });
     } else {
@@ -137,6 +138,7 @@ export function Header({ onResetViewport }: HeaderProps) {
     if (ds.saveStatus === 'unsaved') {
       setPendingGuardAction({
         label: isTh ? 'ปิดชุดสื่อการสอน' : 'Close Lesson Deck',
+        returnFocusSelector: '[data-testid="btn-file-menu"]',
         onDiscard: () => ds.closeDeck(),
       });
     } else {
@@ -378,6 +380,7 @@ export function Header({ onResetViewport }: HeaderProps) {
                         ) {
                           setPendingGuardAction({
                             label: isTh ? 'สร้างโครงงานใหม่' : 'Create New Project',
+                            returnFocusSelector: '[data-testid="btn-file-menu"]',
                             onDiscard: handleNewCanvas,
                           });
                         } else {
@@ -542,6 +545,7 @@ export function Header({ onResetViewport }: HeaderProps) {
               ) {
                 setPendingGuardAction({
                   label: isTh ? 'สร้างโครงงานใหม่' : 'Create New Project',
+                  returnFocusSelector: '[data-testid="btn-new-canvas"]',
                   onDiscard: handleNewCanvas,
                 });
               } else {
@@ -659,6 +663,7 @@ export function Header({ onResetViewport }: HeaderProps) {
                       requestExampleLaunch(demo.id, {
                         source: 'header',
                         onResetViewport,
+                        returnFocusSelector: '[data-testid="btn-demos"]',
                       });
                     }}
                     className="w-full text-left px-3 py-2 text-xs text-slate-700 dark:text-slate-200 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 cursor-pointer"

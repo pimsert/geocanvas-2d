@@ -75,6 +75,8 @@ export interface PendingGuardAction {
   detail?: string;
   requestId?: number;
   targetScope?: GuardTargetScope;
+  returnFocusSelector?: string;
+  returnFocusFallbackSelector?: string;
   onDiscard: () => void;
   onCancel?: () => void;
   /** Optional transactional save handler (e.g. ExampleLauncher). Legacy callers omit this. */
@@ -210,6 +212,9 @@ export interface UIStoreState {
   unifiedSaveMode: 'save' | 'save_as';
   unifiedSaveTargetScope: UnifiedSaveTargetScope;
   unifiedSaveRequestId: number | null;
+  unifiedSaveReturnFocusSelector: string | null;
+  unifiedSaveReturnFocusFallbackSelector: string | null;
+  autosaveSuspended: boolean;
   pendingGuardAction: PendingGuardAction | null;
   batchImportOpen: boolean;
   protocolOpen: boolean;
@@ -254,8 +259,14 @@ export interface UIStoreState {
   setUnifiedSaveOpen: (open: boolean) => void;
   openUnifiedSave: (
     mode?: 'save' | 'save_as',
-    opts?: { targetScope?: UnifiedSaveTargetScope; requestId?: number | null }
+    opts?: {
+      targetScope?: UnifiedSaveTargetScope;
+      requestId?: number | null;
+      returnFocusSelector?: string | null;
+      returnFocusFallbackSelector?: string | null;
+    }
   ) => void;
+  setAutosaveSuspended: (suspended: boolean) => void;
   setPendingGuardAction: (action: PendingGuardAction | null) => void;
   setBatchImportOpen: (open: boolean) => void;
   setProtocolOpen: (open: boolean) => void;
@@ -317,6 +328,9 @@ export const useUIStore = create<UIStoreState>((set) => ({
   unifiedSaveMode: 'save',
   unifiedSaveTargetScope: 'active',
   unifiedSaveRequestId: null,
+  unifiedSaveReturnFocusSelector: null,
+  unifiedSaveReturnFocusFallbackSelector: null,
+  autosaveSuspended: false,
   pendingGuardAction: null,
   batchImportOpen: false,
   protocolOpen: false,
@@ -450,7 +464,12 @@ export const useUIStore = create<UIStoreState>((set) => ({
       unifiedSaveOpen,
       ...(unifiedSaveOpen
         ? {}
-        : { unifiedSaveTargetScope: 'active' as UnifiedSaveTargetScope, unifiedSaveRequestId: null }),
+        : {
+            unifiedSaveTargetScope: 'active' as UnifiedSaveTargetScope,
+            unifiedSaveRequestId: null,
+            unifiedSaveReturnFocusSelector: null,
+            unifiedSaveReturnFocusFallbackSelector: null,
+          }),
       // Keep mode intact until next open
       unifiedSaveMode: s.unifiedSaveMode,
     })),
@@ -460,7 +479,10 @@ export const useUIStore = create<UIStoreState>((set) => ({
       unifiedSaveMode: mode,
       unifiedSaveTargetScope: opts?.targetScope ?? 'active',
       unifiedSaveRequestId: opts?.requestId ?? null,
+      unifiedSaveReturnFocusSelector: opts?.returnFocusSelector ?? null,
+      unifiedSaveReturnFocusFallbackSelector: opts?.returnFocusFallbackSelector ?? null,
     }),
+  setAutosaveSuspended: (autosaveSuspended) => set({ autosaveSuspended }),
   setPendingGuardAction: (pendingGuardAction) => set({ pendingGuardAction }),
   setBatchImportOpen: (batchImportOpen) => set({ batchImportOpen }),
   setProtocolOpen: (protocolOpen) => set({ protocolOpen }),

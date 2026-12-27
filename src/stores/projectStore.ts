@@ -88,6 +88,75 @@ export interface ProjectStoreState {
 const TAB_ID = `tab_${Math.random().toString(36).slice(2, 10)}`;
 let syncChannel: BroadcastChannel | null = null;
 
+/**
+ * UAT-R01.6: Tracks an actively running background Autosave write so that a
+ * destructive example-launch request never races against an in-flight IndexedDB
+ * persistence call or presents a misleading Guard decision.
+ */
+let inFlightBackgroundAutosave: Promise<boolean> | null = null;
+
+export function hasInFlightBackgroundAutosave(): boolean {
+  return inFlightBackgroundAutosave !== null;
+}
+
+export function getInFlightBackgroundAutosave(): Promise<boolean> | null {
+  return inFlightBackgroundAutosave;
+}
+
+type SnapshotSyncFn = (
+  expectedProjectId: string,
+  expectedDocumentId: string,
+  savedRevision: number,
+  patch: { dbRevision: number; lastSavedRevision: number }
+) => boolean;
+
+let snapshotSyncCallback: SnapshotSyncFn | null = null;
+
+/**
+ * F01: Registers a synchronous hook from workspaceManager so saveCurrentProject can
+ * synchronize the inactive Geometry snapshot immediately at the persistence-success
+ * boundary (before awaiting refreshProjects) with zero async gap.
+ */
+export function registerGeometrySnapshotSync(fn: SnapshotSyncFn): void {
+  snapshotSyncCallback = fn;
+}
+
+/**
+ * Runs a debounced background Autosave only when Geometry Studio is active,
+ * Autosave is not suspended by a pending Guard/Save/Launch transaction, and
+ * the previously saved project still has unsaved edits.
+ */
+export function runBackgroundAutosave(
+  doc: GeometryDocument,
+  repo: ProjectRepository = defaultProjectRepository
+): Promise<boolean> | null {
+  const ui = useUIStore.getState();
+  if (
+    ui.activeWorkspace !== 'geometry' ||
+    ui.autosaveSuspended ||
+    ui.pendingGuardAction !== null ||
+    ui.unifiedSaveOpen
+  ) {
+    return null;
+  }
+  const ps = useProjectStore.getState();
+  if (
+    ps.dbRevision <= 0 ||
+    ps.currentRevision <= ps.lastSavedRevision ||
+    ps.conflict !== null ||
+    inFlightBackgroundAutosave !== null
+  ) {
+    return null;
+  }
+  const p = ps.saveCurrentProject(doc, { repo }).finally(() => {
+    if (inFlightBackgroundAutosave === p) {
+      inFlightBackgroundAutosave = null;
+    }
+  });
+  inFlightBackgroundAutosave = p;
+  return p;
+}
+
 function getSyncChannel(): BroadcastChannel | null {
   if (typeof BroadcastChannel === 'undefined') return null;
   if (!syncChannel) {
@@ -266,6 +335,12 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
     // Guard against in-flight async save completing after user switched to another project
     if (get().projectId !== targetProjectId) {
       if (res.ok) {
+        // F01: Synchronize inactive Geometry snapshot immediately at persistence-success boundary
+        // (before awaiting refreshProjects) using authoritative res.data.revision.
+        snapshotSyncCallback?.(targetProjectId, doc.id, targetRev, {
+          dbRevision: res.data.revision,
+          lastSavedRevision: targetRev,
+        });
         broadcastProjectSaved(targetProjectId, res.data.revision);
         await get().refreshProjects('updatedAt', repo);
       }
@@ -304,6 +379,13 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
       saveError: null,
       conflict: null,
       recoveryDraft: null,
+    });
+
+    // F01: Also synchronize inactive Geometry snapshot synchronously BEFORE awaiting refreshProjects
+    // in case user switched to Lesson Deck Studio while this save was in flight.
+    snapshotSyncCallback?.(targetProjectId, doc.id, targetRev, {
+      dbRevision: res.data.revision,
+      lastSavedRevision: targetRev,
     });
 
     broadcastProjectSaved(targetProjectId, res.data.revision);

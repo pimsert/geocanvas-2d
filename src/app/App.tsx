@@ -15,7 +15,7 @@ import { MESSAGES } from '../i18n/messages';
 import { defaultProjectRepository } from '../persistence/projectRepository';
 import { subscribeDeckCrossTabSync, useDeckStore } from '../stores/deckStore';
 import { useDocumentStore } from '../stores/documentStore';
-import { subscribeCrossTabSync, useProjectStore } from '../stores/projectStore';
+import { subscribeCrossTabSync, runBackgroundAutosave, useProjectStore } from '../stores/projectStore';
 import { useRuntimeStore } from '../stores/runtimeStore';
 import { useUIStore } from '../stores/uiStore';
 import { triggerSmartSave } from '../stores/saveWorkflow';
@@ -48,6 +48,43 @@ const BatchImportModal = lazy(() =>
   import('../components/BatchImportModal').then((m) => ({ default: m.BatchImportModal }))
 );
 
+function isVisibleFocusable(el: HTMLElement | null): el is HTMLElement {
+  if (!el || !el.isConnected || el === document.body) return false;
+  if (el.hasAttribute('disabled') || el.getAttribute('aria-disabled') === 'true') return false;
+  return el.offsetParent !== null || el.getClientRects().length > 0;
+}
+
+/**
+ * UAT-R02: Deterministic focus restoration that prefers the original invoker
+ * when still mounted, falls back to the caller-specified stable trigger or
+ * active modal control, and never leaves focus stranded on document.body.
+ */
+function restoreLogicalFocus(
+  primaryEl: HTMLElement | null,
+  primarySelector?: string | null,
+  fallbackSelector?: string | null
+): void {
+  if (isVisibleFocusable(primaryEl)) {
+    primaryEl.focus();
+    return;
+  }
+  const selectors: string[] = [];
+  if (primarySelector) selectors.push(primarySelector);
+  if (fallbackSelector) selectors.push(fallbackSelector);
+  if (useProjectStore.getState().libraryOpen) {
+    selectors.push('[data-testid="library-tab-templates"]', '[data-testid="btn-close-library"]');
+  } else {
+    selectors.push('[data-testid="btn-demos"]', '[data-testid="command-input"]');
+  }
+  for (const sel of selectors) {
+    const candidate = document.querySelector<HTMLElement>(sel);
+    if (isVisibleFocusable(candidate)) {
+      candidate.focus();
+      return;
+    }
+  }
+}
+
 export function App() {
   const engineRef = useRef<GeometryEngine | null>(null);
   const toolControllerRef = useRef<ToolController>(new ToolController());
@@ -76,6 +113,7 @@ export function App() {
   const helpOpen = useUIStore((s) => s.helpOpen);
   const activeWorkspace = useUIStore((s) => s.activeWorkspace);
   const unifiedSaveOpen = useUIStore((s) => s.unifiedSaveOpen);
+  const autosaveSuspended = useUIStore((s) => s.autosaveSuspended);
   const batchImportOpen = useUIStore((s) => s.batchImportOpen);
   const pendingGuardAction = useUIStore((s) => s.pendingGuardAction);
   const setPendingGuardAction = useUIStore((s) => s.setPendingGuardAction);
@@ -121,28 +159,44 @@ export function App() {
     };
   }, []);
 
-  // Debounced autosave + crash recovery draft snapshot (never fires on transient drags/animations or inside Deck Studio)
+  // Debounced autosave + crash recovery draft snapshot
+  // UAT-R01: Suspended while an Unsaved Changes Guard, Unified Save Modal, or
+  // example-launch transaction is active; releases and resumes cleanly on Cancel/Escape.
   useEffect(() => {
     if (activeWorkspace !== 'geometry') return;
     if (currentRevision <= lastSavedRevision) return;
+    if (autosaveSuspended || pendingGuardAction !== null || unifiedSaveOpen) return;
+
     const draftTimer = window.setTimeout(() => {
-      if (useUIStore.getState().activeWorkspace !== 'geometry') return;
+      const ui = useUIStore.getState();
+      if (
+        ui.activeWorkspace !== 'geometry' ||
+        ui.autosaveSuspended ||
+        ui.pendingGuardAction !== null ||
+        ui.unifiedSaveOpen
+      ) {
+        return;
+      }
       void useProjectStore.getState().saveDraftSnapshot(useDocumentStore.getState().document);
     }, 600);
 
     const autosaveTimer = window.setTimeout(() => {
-      if (useUIStore.getState().activeWorkspace !== 'geometry') return;
-      const ps = useProjectStore.getState();
-      if (ps.dbRevision > 0 && ps.currentRevision > ps.lastSavedRevision && !ps.conflict) {
-        void ps.saveCurrentProject(useDocumentStore.getState().document);
-      }
+      void runBackgroundAutosave(useDocumentStore.getState().document);
     }, 1800);
 
     return () => {
       window.clearTimeout(draftTimer);
       window.clearTimeout(autosaveTimer);
     };
-  }, [activeWorkspace, currentRevision, lastSavedRevision, dbRevision]);
+  }, [
+    activeWorkspace,
+    currentRevision,
+    lastSavedRevision,
+    dbRevision,
+    autosaveSuspended,
+    pendingGuardAction,
+    unifiedSaveOpen,
+  ]);
 
   // Warn before closing/reloading tab if Geometry Studio or active Lesson Deck has unsaved changes
   useEffect(() => {
@@ -178,21 +232,35 @@ export function App() {
     return () => window.clearTimeout(id);
   }, [explorerOpen, inspectorOpen, historyOpen, protocolOpen, presentationMode, activeDeck, deckRailOpen]);
 
-  // H07: Focus management & restoration for Unsaved Changes Guard dialog
+  // H07 / UAT-R02: Deterministic focus management & restoration for Unsaved Changes Guard dialog
   useEffect(() => {
     if (!pendingGuardAction) {
       return;
     }
-    guardPrevFocusRef.current =
-      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const prevEl =
+      document.activeElement instanceof HTMLElement && document.activeElement !== document.body
+        ? document.activeElement
+        : null;
+    guardPrevFocusRef.current = prevEl;
+    const primarySelector = pendingGuardAction.returnFocusSelector ?? null;
+    const fallbackSelector = pendingGuardAction.returnFocusFallbackSelector ?? null;
+
     const frame = window.requestAnimationFrame(() => {
       guardDialogRef.current?.focus();
     });
     return () => {
       window.cancelAnimationFrame(frame);
-      if (guardPrevFocusRef.current && guardPrevFocusRef.current.isConnected) {
-        guardPrevFocusRef.current.focus();
+      // UAT-R02.3: If Guard transitioned into UnifiedSaveModal, do not steal focus from it.
+      if (useUIStore.getState().unifiedSaveOpen) {
+        return;
       }
+      window.requestAnimationFrame(() => {
+        const ui = useUIStore.getState();
+        if (ui.unifiedSaveOpen || ui.pendingGuardAction) {
+          return;
+        }
+        restoreLogicalFocus(guardPrevFocusRef.current, primarySelector, fallbackSelector);
+      });
     };
   }, [pendingGuardAction]);
 
@@ -204,6 +272,16 @@ export function App() {
       if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key.toLowerCase() === 's' || e.code === 'KeyS')) {
         e.preventDefault();
         e.stopPropagation();
+        const ui = useUIStore.getState();
+        // V-R01: Never allow global Ctrl+S / Ctrl+Shift+S to bypass an active Guard,
+        // suspended Autosave transaction, or transaction-scoped UnifiedSaveModal.
+        if (
+          ui.pendingGuardAction !== null ||
+          ui.autosaveSuspended ||
+          ui.unifiedSaveRequestId !== null
+        ) {
+          return;
+        }
         if (e.repeat || saveInFlight) return;
         saveInFlight = true;
         const mode = e.shiftKey ? 'save_as' : 'save';

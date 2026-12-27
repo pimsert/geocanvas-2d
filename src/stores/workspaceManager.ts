@@ -2,7 +2,7 @@ import type { GeometryCommand } from '../commands/commandSystem';
 import type { GeometryDocument, ObjectId } from '../geometry/model/document';
 import { useDeckStore } from './deckStore';
 import { useDocumentStore } from './documentStore';
-import { useProjectStore } from './projectStore';
+import { registerGeometrySnapshotSync, useProjectStore } from './projectStore';
 import { useRuntimeStore } from './runtimeStore';
 import { useUIStore, type WorkspaceMode } from './uiStore';
 
@@ -68,9 +68,16 @@ export function updateSavedGeometrySnapshotAfterSave(
     title?: string;
     dbRevision?: number;
     lastSavedRevision?: number;
+    expectedDocumentId?: string;
   }
 ): boolean {
   if (!savedGeometrySnapshot || savedGeometrySnapshot.projectId !== expectedProjectId) {
+    return false;
+  }
+  if (
+    patch.expectedDocumentId !== undefined &&
+    savedGeometrySnapshot.document.id !== patch.expectedDocumentId
+  ) {
     return false;
   }
   const nextLastSaved =
@@ -86,6 +93,14 @@ export function updateSavedGeometrySnapshotAfterSave(
   };
   return true;
 }
+
+// F01: Wire synchronous snapshot sync at persistence-success boundary (before refreshProjects)
+registerGeometrySnapshotSync((expectedProjectId, expectedDocumentId, savedRevision, patch) =>
+  updateSavedGeometrySnapshotAfterSave(expectedProjectId, savedRevision, {
+    ...patch,
+    expectedDocumentId,
+  })
+);
 
 export function clearSavedGeometrySnapshot(): void {
   savedGeometrySnapshot = null;

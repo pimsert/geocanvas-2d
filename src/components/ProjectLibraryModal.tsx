@@ -139,6 +139,8 @@ export function ProjectLibraryModal({ onResetViewport }: ProjectLibraryModalProp
     const res = requestExampleLaunch(demoId, {
       source: 'library_template',
       onResetViewport,
+      returnFocusSelector: `[data-testid="template-item-${demoId}"]`,
+      returnFocusFallbackSelector: '[data-testid="library-tab-templates"]',
       onLoaded: () => {
         setFeedback(null);
         setLibraryOpen(false);
