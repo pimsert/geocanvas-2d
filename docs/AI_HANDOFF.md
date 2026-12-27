@@ -89,7 +89,8 @@ Full governance rules are in [AGENTS.md](../AGENTS.md). Every change MUST preser
   - **Phase A8.0 — Manual Preflight & Architecture Audit**: Completed.
   - **Phase A8.1 — Authoritative Thai/English Manual & Reference Modernization**: Product Owner Accepted (UAT 5/5 PASS), merged via PR #20 (`4ffd77d881e08683831cb35a46474aa62848a2fc`), post-merge CI `51928615718` green, and closed.
   - **Phase A8.2 — Integrated Online Manual UI**: Product Owner Accepted (UAT **14/14 PASS**), merged via PR #21 (`a40c076b22d3a83209c68724289b5e90927c3b66`), `52/52` Vitest files (`222/222` tests), `60/60` Chromium, post-merge Cross-Browser CI `51947196238` green, and closed.
-- **Next Planned Phases**: **Phase A8.3** (Curated Learning Tutorials & 3 `v1.3` Demos — Not Started) and **Phase A8.4** (Final Integration & Cross-Browser QA — Planned).
+  - **Phase A8.3a — Safe Example Launch Foundation**: Formally accepted and **CLOSED** via PR #23 (`0de5c93532cc84d26b6c19a6dbd690ef850d7d8d`, approved feature HEAD `189154a7f05bda624ca086730223e516974f5eb0`); Independent Targeted Preview Re-UAT **8/8 PASS**; post-merge CI `52060097987` green (`53/53` Vitest files / `254/254` CI tests; `204/204` E2E: `68/68` Chromium, `68/68` Firefox, `68/68` WebKit); Production deployed (`84P8fWn1zGM2mEJu6MHMNvAkZUfD`).
+- **Next Planned Phases**: **Phase A8.3b** (Mathematical Content & Demos — **Not Started / Next**), **Phase A8.3c** (Tutorial UI Integration — **Not Started**), and **Phase A8.4** (Final Integration & Cross-Browser QA — **Planned**).
 
 ---
 
@@ -106,12 +107,12 @@ See [docs/PHASE_STATUS.md](PHASE_STATUS.md) and [CHANGELOG.md](../CHANGELOG.md) 
 
 ## 9. Pending Phases & Recommended Next Action
 
-- **Phase A8 (A8.0–A8.2 Complete; A8.3–A8.4 Planned)**: **Thai/English Online User Manual & Learning Examples** — A8.1 (`main` @ `4ffd77d`, PR #20) and A8.2 (`main` @ `a40c076`, PR #21) are complete and closed; **A8.3** (Next Planned Phase — Not Started) and **A8.4** remain planned.
+- **Phase A8 (A8.0–A8.3a Closed; A8.3b–A8.4 Planned)**: **Thai/English Online User Manual & Learning Examples** — A8.1 (`main` @ `4ffd77d`, PR #20), A8.2 (`main` @ `a40c076`, PR #21), and A8.3a (`main` @ `0de5c93`, PR #23) are closed; **A8.3b** (Mathematical Content & Demos — **Not Started / Next**), **A8.3c** (Tutorial UI Integration — **Not Started**), and **A8.4** (Final Integration & Cross-Browser QA — **Planned**, including targeted non-blocking investigation of an observed initial `NaN %` zoom display at `1280 × 800`, which did not reproduce in real Chrome at `1363 × 936` where startup zoom showed `100%`).
 - **`v1.4+` (Deferred / Future Backlog)**:
   - **Advanced Geometry Tools**: Polygon × Conic intersections, dynamic slider `n` for Regular Polygons, Locus, Circle Inversion, Rigid/Vector Polygon, Polyline, Attach/Detach Point, Vector from Point shortcut, and embeddable interactive widget (see [docs/GEOMETRY_TOOL_COVERAGE_MATRIX.md](GEOMETRY_TOOL_COVERAGE_MATRIX.md) and [ROADMAP.md](../ROADMAP.md)).
   - **`FR-GRID-01` — Adaptive Grid Snapping** *(Proposed / Not Started — Post-A8 / v1.4+ Geometry UX Enhancement, High Priority within Geometry UX)*: Current snapping uses `doc.viewport.gridStep || 1` independently of visible adaptive square-grid spacing (`src/tools/toolController.ts`, `src/geometry/adapters/jsxgraph/JSXGraphAdapter.ts`, `src/geometry/validation/gridMetrics.ts`). Proposed modes: `Off`, `Integer`, and `Adaptive` (snapping consistently across point creation and dragging to visible square-grid spacing without moving existing geometry on zoom and preserving exact Command Bar input; floating-point cleanup, negative-coordinate rounding policy, and legacy document/preference precedence require architecture review before implementation).
 - **`v2.0+` (Future Vision)**: 3D Geometry (separate app), CAS, Automatic Geometry Theorem Proving, AI-assisted construction.
-- **Recommended Next Action**: Await external Software Architect's **Phase A8.3 Planning Specification** and explicit Product Owner authorization before starting A8.3.
+- **Recommended Next Action**: Await external Software Architect specification and explicit Product Owner authorization before starting **Phase A8.3b — Mathematical Content & Demos**.
 
 ---
 
@@ -153,8 +154,16 @@ See [docs/TEST_STRATEGY.md](TEST_STRATEGY.md), [docs/GEOMETRY_MODEL.md](GEOMETRY
 
 ---
 
-## 13. Latest Verified Automated Test Results (`v1.3.0`)
+## 13. Latest Verified Automated Test Results
 
+### Post-A8.3a `main` CI Baseline (`0de5c93`, Run `52060097987` — Authoritative CI)
+- **ESLint (`npm run lint`)**: `0` errors
+- **TypeScript Strict (`npm run typecheck`)**: `0` errors
+- **Production Build (`npm run build`)**: Passed
+- **Vitest (`npm run test`)**: `53/53` test files, **`254/254`** public CI tests passing *(local runs with the 7 `.gitignore`d private `.ggb` corpus tests in `tests/unit/geogebraImport.test.ts` execute `261/261` tests across the same `53/53` files)*
+- **Playwright Cross-Browser E2E**: **`204/204`** total passing (**`68/68`** Chromium, **`68/68`** Firefox, **`68/68`** WebKit)
+
+### Historical `v1.3.0` Official Release Baseline (`2bf3cc7`)
 Recorded in [docs/RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md) and [docs/RELEASE_NOTES_1.3.0.md](RELEASE_NOTES_1.3.0.md):
 
 - **ESLint (`npm run lint`)**: `0` errors
@@ -171,6 +180,9 @@ Recorded in [docs/RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md) and [docs/RELEASE_
 
 ## 14. Product Owner Manual UAT Results
 
+- **Phase A8.3a (`189154a`, PR #23) Independent Targeted Preview Re-UAT**: **8/8 PASS** (Normal Autosave, Delete-All-Objects Guard + Wait + Discard preserving 9-object rev 2, Escape resuming Autosave, `Ctrl+S`/`Ctrl+Shift+S` isolation, Focus trap & non-`BODY` restoration, Header Save & Continue, Library Template nested modal handling, Both-Workspaces-Dirty Slide 2 preservation). *(Native File Picker and download-only fallback were not manually revalidated in the final Preview session and rely on reviewed automated coverage.)*
+- **Phase A8.2 (`a40c076`, PR #21) Preview UAT**: **14/14 PASS** (Integrated Bilingual Online Manual UI).
+- **Phase A8.1 (`4ffd77d`, PR #20) Documentation UAT**: **5/5 PASS**.
 - **`v1.3.0-rc.1` (`f1ff2e3`) Final Manual UAT**: **10/10 PASS, 0 FAIL** across Geometry & GeoGebra, Save & Recovery, Lesson Deck, Hybrid Publication PDF, and Multipage Deck PDF — **GO Approved** for official `v1.3.0` release.
 - **Historical `v1.3` Milestone UATs**: Phase A5.4 (`9/9 PASS`), Phase A5.3 Arc/Sector (`17/17 PASS`), Phase A4.7 (`21/21 PASS`), Phase A4.1 (`9/9 PASS`).
 - **Prior Release UATs**: `v1.2.0-rc.1` (`17/17 PASS`), `v1.1.0-rc.3` (`13/13 PASS`).
